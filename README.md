@@ -73,12 +73,14 @@ or other supported audio file.
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
   local discovery. The device picker shows a hint when nothing is found.
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
-- **Audio-only HLS** is detected as an HLS stream, so it plays without the generated audio
-  artwork. The black/white audio artwork is attached to progressive audio streams (MP3, M4A,
-  AAC, OGG, FLAC, WAV) and local audio files.
-- **Audio artwork on receivers:** Chromecast was verified to fetch the generated image. AirPlay
-  (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the same artwork, but visual
-  confirmation needs a real AirPlay or DLNA receiver.
+- **Audio-only HLS** shows a black TV screen on Chromecast. The Default Media Receiver treats
+  HLS as video and ignores the artwork image, even though it downloads it. Progressive audio
+  streams (MP3, M4A, AAC, OGG, FLAC, WAV) and local audio files show the black screen with the
+  white headphones icon.
+- **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
+  progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
+  for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the
+  same artwork, but visual confirmation needs a real AirPlay or DLNA receiver.
 
 ## Build from source
 

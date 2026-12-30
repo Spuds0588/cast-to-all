@@ -89,19 +89,20 @@ def generate_media(force: bool = False) -> None:
     for sub in ("hls/low", "hls/high", "hls/audio", "hls/enc", "hls/fmp4", "dash"):
         (MEDIA / sub).mkdir(parents=True, exist_ok=True)
 
-    # Progressive MP4 + audio-only file (same color-bar pattern as the phone test clip).
+    # Progressive MP4 (30 s) + audio-only files (90 s so short casts stay on screen long enough
+    # to watch/review, including with a camera pointed at the TV).
     run([ffmpeg, "-y", "-loglevel", "error",
          "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
          "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
-         "-t", "8", "-c:v", "libx264", "-preset", "veryfast", "-crf", "30",
+         "-t", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "30",
          "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
          "-movflags", "+faststart", str(sample)])
     run([ffmpeg, "-y", "-loglevel", "error",
          "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100",
-         "-t", "8", "-c:a", "aac", "-b:a", "64k", str(MEDIA / "audio.m4a")])
+         "-t", "90", "-c:a", "aac", "-b:a", "64k", str(MEDIA / "audio.m4a")])
     run([ffmpeg, "-y", "-loglevel", "error",
          "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100",
-         "-t", "8", "-c:a", "libmp3lame", "-b:a", "96k", str(audio_mp3)])
+         "-t", "90", "-c:a", "libmp3lame", "-b:a", "96k", str(audio_mp3)])
     # Audio-only HLS: one variant playlist with MPEG-TS segments that carry only AAC audio.
     run([ffmpeg, "-y", "-loglevel", "error", "-i", str(MEDIA / "audio.m4a"),
          "-c:a", "copy", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod",

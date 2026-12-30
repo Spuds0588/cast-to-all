@@ -4,8 +4,9 @@ A small local server with realistic stream setups for testing and tuning the app
 sniffer detection, the local proxy (CORS, header injection, HLS rewrite, Range), login /
 session carryover, anti-hotlink checks, and query tokens.
 
-Media is generated locally on first run with `ffmpeg` (small 8-second color-bar clips) and
-written to `testpages/media/` (gitignored).
+Media is generated locally on first run with `ffmpeg` (30-second color-bar video and
+90-second audio clips, long enough to review on a TV) and written to `testpages/media/`
+(gitignored).
 
 ## Quick start
 

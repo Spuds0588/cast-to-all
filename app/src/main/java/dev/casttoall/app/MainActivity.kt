@@ -483,7 +483,7 @@ class MainActivity : AppCompatActivity() {
                 title = candidate.title,
                 isHls = false,
                 isDash = false,
-                artworkUrl = if (candidate.kind == MediaKind.AUDIO) session.artworkUrl else null,
+                artworkUrl = if (wantsArtwork(candidate.kind)) session.artworkUrl else null,
             )
         }
         val rawUrl = candidate.url ?: return null
@@ -501,11 +501,11 @@ class MainActivity : AppCompatActivity() {
                 title = candidate.title,
                 isHls = candidate.isHls,
                 isDash = candidate.isDash,
-                artworkUrl = if (candidate.kind == MediaKind.AUDIO) session.artworkUrl else null,
+                artworkUrl = if (wantsArtwork(candidate.kind)) session.artworkUrl else null,
             )
         }
-        // Direct audio still gets artwork: start the proxy only to host the generated icon.
-        val artworkUrl = if (candidate.kind == MediaKind.AUDIO) {
+        // Direct audio/HLS still gets artwork: start the proxy only to host the generated icon.
+        val artworkUrl = if (wantsArtwork(candidate.kind)) {
             app.localHttpProxy.ensureStarted()?.artworkUrl
         } else {
             null
@@ -519,6 +519,9 @@ class MainActivity : AppCompatActivity() {
             artworkUrl = artworkUrl,
         )
     }
+
+    /** Audio cards and HLS streams carry the generated artwork (HLS can be audio-only). */
+    private fun wantsArtwork(kind: MediaKind): Boolean = kind == MediaKind.AUDIO || kind == MediaKind.HLS
 
     private fun openExternal(candidate: MediaCandidate) {
         lifecycleScope.launch {

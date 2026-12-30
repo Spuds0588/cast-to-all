@@ -3,6 +3,43 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-30 — Session 7: TV camera verification and audio visual tuning
+
+**Setup:** user aimed the laptop camera (`/dev/video0`) at Basement TV; only Basement TV was
+cast to. Frames captured with ffmpeg (crop 330x230 at 580,450, scaled 3x), alongside Cast
+media-status logs. Test media lengthened in `testpages/server.py`: sample video 8 s -> 30 s;
+audio.m4a, audio.mp3 and audio-only HLS 8 s -> 90 s (46 segments). Server rerun with `--regen`.
+
+**Findings (camera + logs):**
+- M4A via Proxy (90 s): TV shows the black screen with the white headphones artwork and title
+  from t=1 s through t=75 s. Before a cast the TV shows the Chromecast Backdrop.
+- MP3 via Proxy: artwork at 2, 8, 16 s. Local MP3: artwork at 3 s (and icon/title on the
+  audio card confirmed in the phone screenshot).
+- Audio-only HLS was BLACK on TV. HLS had been excluded from artwork; changed
+  `MainActivity.wantsArtwork(kind)` (`AUDIO` or `HLS`), Cast adds `WebImage` whenever
+  `artworkUrl != null`, AirPlay sends artwork bytes for `isAudio || isHls`. After the change
+  the Chromecast fetches `/art` twice and status reaches PLAYING, but the TV still stays
+  black: Default Media Receiver treats HLS as video and ignores metadata artwork. Video HLS
+  still displays fullscreen with the artwork metadata attached (regression checked).
+- Added `media status state=... idle=... pos=... dur=...` debug log in
+  `GoogleCastBackend.updateFromMediaStatus`: 5=LOADING, 4=BUFFERING, 2=PLAYING.
+- Test harness lesson: `uiautomator dump` can fail during a playing cast and leave the old
+  `/sdcard/ui.xml`; that looked like the device picker reopening on its own and caused false
+  `pick failed` / `stop not found` results. Casts were actually starting and playing. Delete
+  the file before dumping; stop via the panel button (content-desc Stop casting, ~652,1112).
+
+**Audio visual status:** progressive streams and local audio -> headphones artwork reliable on
+Chromecast TV. Audio-only HLS -> black screen on Chromecast (receiver limitation, not fixable
+with metadata; a future Phase 5 video pipeline could render the icon into frames). AirPlay and
+DLNA artwork remain untested on real receivers.
+
+**Checks:** build17 (wantsArtwork + artwork metadata for HLS): 37 tests pass, assembleDebug
+OK, lint 0 errors. build18 adds the status debug log (assembleDebug OK; full check rerun
+before commit).
+
+**Cleanup:** cast stopped, server stopped, adb reverse removed, stay-on restored to 0,
+temporary MP3 and MediaStore entry removed, camera frames deleted. App left installed.
+
 ## 2026-12-30 — Session 6: Audio casting support (streaming + local) and audio artwork
 
 **Scope:** user asked to expand support for streaming audio and local audio files, and to show

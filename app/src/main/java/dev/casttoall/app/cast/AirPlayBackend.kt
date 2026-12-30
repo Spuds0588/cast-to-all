@@ -119,7 +119,7 @@ class AirPlayBackend(private val app: CastToAllApp) : CastBackend {
         val metadata = MediaMetadata.Builder()
             .setTitle(media.title)
             .apply {
-                if (media.isAudio) {
+                if (media.isAudio || media.isHls) {
                     // AirPlay now-playing artwork travels as bytes (black square + white audio icon).
                     setArtworkData(AudioArtwork.png(app))
                     media.artworkUrl?.let { setArtworkUri(it.toUri()) }

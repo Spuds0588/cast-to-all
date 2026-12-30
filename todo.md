@@ -192,7 +192,19 @@
   - Local MP3 (`cast-to-all-audio.mp3` via MediaStore content URI with read grant): Audio
     candidate with icon and real title, cast to Basement TV: artwork fetched twice, proxy served
     `local 206 len=96906 mime=audio/mpeg`, playing (0:02/0:08), stop OK.
-- [x] Rerun: 37 tests pass, `assembleDebug` OK, lint 0 errors / 17 warnings (build16.log).
+- [x] Camera-on-TV verification (camera pointed at Basement TV; only Basement TV cast to):
+      test media lengthened to 30 s video / 90 s audio so casts stay on screen for review.
+  - M4A via Proxy (90 s): headphones artwork on black visible from t=1 s through t=75 s; idle
+    TV shows Chromecast Backdrop.
+  - MP3 via Proxy: artwork at 2, 8, 16 s. Local MP3: artwork at 3 s.
+  - Audio-only HLS: artwork fetched by receiver and status reaches PLAYING, but TV stays black
+    (Default Media Receiver treats HLS as video and ignores metadata artwork). Video HLS still
+    displays fullscreen with artwork metadata attached.
+  - Added `media status state=... idle=... pos=... dur=...` debug log in GoogleCastBackend
+    (5=LOADING, 4=BUFFERING, 2=PLAYING).
+  - Harness lesson: delete `/sdcard/ui.xml` before `uiautomator dump`; dumps can fail during a
+    playing cast and leave a stale sheet dump behind.
+- [x] Rerun: 37 tests pass, `assembleDebug` OK, lint 0 errors / 17 warnings (build16.log, build17).
 
 ## Phase 4 — Release & Public Repo (in progress)
 
@@ -248,9 +260,9 @@ Initial design notes (to refine before coding):
   previous cast failed transiently with `error=2156` (`session ended error=2156`); retry worked.
 - **Test pages** (`testpages/`) are dev-only, not in the APK. AirPlay/DLNA still need real
   receivers for hardware verification.
-- **Audio:** audio-only HLS is detected as HLS, so it gets no generated artwork (only
-  `MediaKind.AUDIO` streams and local audio do). The MP3 stream via Proxy was not cast
-  separately (local MP3 with the same mime was). Chromecast fetched `/art` for audio casts;
-  whether the TV visibly shows the black icon was not observed directly (no TV camera).
-  AirPlay/DLNA artwork is wired but untested on real receivers. Default Media Receiver shows
-  its own screen for audio-only HLS.
+- **Audio:** progressive audio (MP3/M4A streams, local audio) shows the generated headphones
+  artwork reliably on a Chromecast TV (camera-verified for 90 s clips). Audio-only HLS plays
+  with a BLACK TV screen on Chromecast: the Default Media Receiver treats HLS as video and
+  ignores metadata artwork (it still fetches `/art`). A possible future fix is to render the
+  icon inside the Phase 5 video pipeline. AirPlay/DLNA artwork is wired but untested on real
+  receivers.

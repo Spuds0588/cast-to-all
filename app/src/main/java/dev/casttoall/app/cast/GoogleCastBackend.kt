@@ -228,6 +228,10 @@ class GoogleCastBackend(context: Context) : CastBackend {
     private fun updateFromMediaStatus() {
         val remote = currentRemote ?: return
         val status = remote.mediaStatus ?: return
+        AppLog.d(
+            "Cast",
+            "media status state=${status.playerState} idle=${status.idleReason} pos=${remote.approximateStreamPosition} dur=${remote.streamDuration}",
+        )
         val playback = when (status.playerState) {
             MediaStatus.PLAYER_STATE_PLAYING -> PlaybackStatus.PLAYING
             MediaStatus.PLAYER_STATE_PAUSED -> PlaybackStatus.PAUSED
@@ -259,10 +263,9 @@ class GoogleCastBackend(context: Context) : CastBackend {
         val info = try {
             val metadata = MediaMetadata().apply {
                 putString(MediaMetadata.KEY_TITLE, media.title)
-                // Audio casts show the generated black square with the white audio icon.
-                if (media.isAudio) {
-                    media.artworkUrl?.let { addImage(WebImage(Uri.parse(it))) }
-                }
+                // Audio and HLS casts get the generated black square with the white audio icon.
+                // Video HLS still plays fullscreen; the receiver ignores artwork for video.
+                media.artworkUrl?.let { addImage(WebImage(Uri.parse(it))) }
             }
             MediaInfo.Builder(media.url)
                 .setContentType(media.mimeType)

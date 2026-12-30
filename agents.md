@@ -196,8 +196,12 @@
     with `@androidx.annotation.OptIn(UnstableApi::class)` or lint fails with an error.
   - DLNA: `DlnaSoap.didlLite(title, url, mime, artworkUrl)` adds `<upnp:albumArtURI>`; pass
     `media.artworkUrl` from `DlnaBackend` via `setAvTransportUri`.
-- Audio-only HLS is still `MediaKind.HLS` (no art, `audio=false`); Default Media Receiver
-  plays it. Only progressive audio and local audio carry the generated artwork.
+- `wantsArtwork(kind)` (`AUDIO` or `HLS`) in `MainActivity` sets `CastMedia.artworkUrl`; Cast
+  adds `WebImage` whenever `artworkUrl != null` (not only for audio); AirPlay attaches artwork
+  bytes for `isAudio || isHls`. Video HLS still displays fullscreen with this metadata.
+- Audio-only HLS: the receiver fetches `/art` and reports PLAYING, but the TV stays BLACK.
+  Default Media Receiver treats HLS as video and ignores metadata artwork. Receiver
+  limitation; metadata cannot give audio-only HLS a visual.
 - Verified on the S7 edge (Basement TV only): `audio.html` -> two Audio candidates with icon;
   `audio.m4a` via Proxy played with Chromecast fetching `/art` twice; `audio-hls.html` played
   (5 audio-only segments fetched); local MP3 via MediaStore URI played (`local 206` + art).
@@ -206,6 +210,19 @@
   Use `am start -f 0x1 -a android.intent.action.VIEW -d content://media/external/audio/media/<id>
   -t audio/mpeg -n dev.casttoall.app/.MainActivity` (real `am start ... EXTRA_STREAM`-style
   shares work when the sender grants the URI). File-picker grants arrive via DocumentsUI.
+- Camera-on-TV verification (host webcam aimed at Basement TV; only Basement TV cast to):
+  frames captured with `ffmpeg -f v4l2 -i /dev/video0 -frames:v 1 -vf
+  crop=330:230:580:450,scale=990:690` (TV fills that crop). Test media is 30 s video /
+  90 s audio (`testpages/server.py`) so casts last long enough to review.
+  - Progressive audio shows the artwork reliably: M4A visible t=1..75 s; MP3 at 2, 8, 16 s;
+    local MP3 at 3 s. An idle TV shows Chromecast Backdrop.
+  - `GoogleCastBackend.updateFromMediaStatus` logs `media status state=N idle=N pos=N dur=N`
+    (seen: 5=LOADING, 4=BUFFERING, 2=PLAYING). Default Media Receiver ignores artwork for
+    HLS video and audio-only HLS.
+  - `uiautomator dump` can fail while a cast UI is animating and leave the old
+    `/sdcard/ui.xml`, which looks like the device sheet reopened. Delete the file before
+    dumping and check the result; stop via the panel button (content-desc Stop casting,
+    ~652,1112 on 720x1280).
 - Do not log artwork bytes or cookies. `AppLog` summary only.
 
 ## 4. Logging & Diagnostics Rules
