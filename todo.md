@@ -226,13 +226,56 @@
       verification, versionName/versionCode.
 - [ ] Attach release APK to a GitHub Release, tag `v0.1.0`.
 
-## Phase 5 — Cast a web page as a video stream (next; not started)
+## Phase 5 — Cast a web page as video + audio-only HLS icon wrapper (done)
+
+- [x] **Cast a web page as video**: top-bar `Cast page as video` button opens a fullscreen
+      landscape preview overlay (`pageCastOverlay`, preview WebView, Cancel/Stop, Cast,
+      heartbeat view to keep frames flowing). Cast → `DevicePickerSheet` ("Page · <host>") →
+      MediaProjection consent → `PageCastController` (API 29+ `PageCastService` foreground
+      service with `mediaProjection` type; API 26 runs directly).
+- [x] **Pipeline**: `MediaProjection` + `VirtualDisplay` → `PageCastEncoder` (H.264 Surface,
+      1280x720, 2 Mbps, 15 fps, IDR requested every 2 s) → `LiveSegmenter` (segments closed on a
+      keyframe after ≥1.5 s) → `TsMuxer` (PAT/PMT/PES/PCR MPEG-TS) → `LiveHlsChannel` →
+      `LocalHttpProxy` routes `/<token>/live/<id>/index.m3u8` and `seg<N>.ts`.
+- [x] **Live playlist specifics** (Chromecast Default Media Receiver now uses Shaka, which anchors
+      its live edge on the newest segment of the first playlist it parses): wait for 3 segments
+      before the first playlist, hide the newest segment in that first response, list all
+      available segments afterwards; rolling window of 16 segments; `#EXT-X-TARGETDURATION` =
+      ceil(max EXTINF) + 1 (min 3); segment `EXTINF` = keyframe-to-keyframe timestamp span so the
+      playlist timeline matches the TS PTS timeline; 90 kHz PTS conversion `µs * 9 / 100`.
+- [x] **Clean stop**: overlay Stop/Back stops the page cast **and** the cast session; logs show
+      `page cast stopped`, `session ended error=2161`, `live channel removed`, `page preview
+      closed`; overlay closes, main screen returns to portrait, status "Page cast stopped.",
+      notification count 0, encoder/segmenter released.
+- [x] **Audio-only HLS icon wrapper**: proxy detects audio-only masters (`CODECS` all audio) and
+      media playlists (`.aac` segment URL or TS probe via `Adts.fromTsSegment`), rejects
+      KEY/MAP/BYTERANGE/DISCONTINUITY; wrapped playlist segments point at `/<token>/wraps?u=..&d=..&k=..`;
+      `handleWrappedSegment` fetches the source, extracts ADTS AAC, encodes still icon frames
+      (`IconVideo`: black + 360px white `ic_audio`, 1280x720 H.264, 5 fps, cached per frame
+      count), muxes audio + video with `TsMuxer`, chains PTS per playlist key via `wrapPts`.
+- [x] Unit tests for `TsMuxer`, `H264AnnexB`, `Adts`, `AudioHlsWrapper`, `LiveSegmenter` (60 total).
+- [x] **Real-device verification (S7 edge, Basement TV only, camera + logs):**
+  - Page cast of `slideshow.html`: preview overlay landscape (1280x720), consent dialog, TV
+    showed the captured page with the clock advancing over 60+ s (camera frames 16:22:13 →
+    16:22:36; earlier run 16:18:17 → 16:18:40), receiver fetched every live segment
+    continuously (44+ fetches in one run, 0 segment misses), state=2 PLAYING.
+  - Stop in overlay: `page cast stopped`, `session ended error=2161`, `live channel removed`,
+    `page preview closed`; TV returned to its home screen; portrait main screen with status
+    "Page cast stopped."; Cast disconnected; notification cleared; Emby process untouched.
+  - Audio wrapper on `audio-hls.html`: `audioOnly=true`, `wrapped audio HLS playlist`,
+    `wrapped audio segment audioFrames=86-87 videoFrames=10-11`; Chromecast fetched all
+    segments; camera showed white headphones icon on black at 12 s, 26 s and 46 s; position
+    reached 80.8 s of 90.0 s then media ended IDLE; UI "Cast stopped.".
+- [ ] Not verified: page cast over AirPlay/DLNA; page audio capture (not implemented; API 26
+      has no AudioPlaybackCapture); API 29+ `PageCastService` foreground-service path (code
+      builds/lints, phone is API 26); live audio-only HLS wrapper with NPR's live playlist
+      (same wrap path, only the local VOD audio-only HLS was tested).
+
+## Phase 5 — Original design notes (implemented above)
 
 User goal: cast the actual web page (dashboards, animated home pages, slideshow websites) as a
 video stream to a display, using an on-device proxy/server for sampling and encoding. Remove
 third-party dependencies where possible.
-
-Initial design notes (to refine before coding):
 - Capture: `MediaProjection` (user consent per session) of the hidden/visible WebView page or
   screen; Android 14+ requires a foreground service with `mediaProjection` type and a
   `MediaProjection.Callback`; API 26 phone needs the foreground service started before capture.
@@ -259,6 +302,11 @@ Initial design notes (to refine before coding):
   playlist (audio-only CODECS / no video variant); keep it behind the same Proxy path.
 
 ## Known Unverified / Follow-ups
+
+- **Phase 5 follow-ups:** page cast is video-only (no page audio capture); the capture includes
+  the preview's own top bar and the phone status bar; AirPlay/DLNA untested for the live page
+  stream and the audio-only HLS wrapper; Android 10+ foreground service (`PageCastService`)
+  not run on a real device yet; NPR live audio-only HLS not re-tested with the wrapper.
 
 - AirPlay (discovery, connect, playback, PIN/password prompt, media3 notification/background) and
   DLNA playback are not yet tested against a real receiver. No AirPlay or DLNA renderer was

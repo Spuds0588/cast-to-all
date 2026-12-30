@@ -166,7 +166,8 @@
   Referer from `/pages/hotlink.html`; `/hls/token/*` needs `?token=SECRET123` on every URL;
   `/nocors/hls/*` has no ACAO header; `/login`, `/logout`.
 - Pages: simple, hls, encrypted (AES-128 EXT-X-KEY), fmp4 (EXT-X-MAP), multi, relative,
-  iframe, dash (.mpd), click-to-play, hotlink, token, nocors, blob (not castable), vip.
+  iframe, dash (.mpd), click-to-play, hotlink, token, nocors, blob (not castable), vip,
+  audio-hls, audio, slideshow (live clock page with no media streams, for page casting).
 - Verified sniffing on all pages. Camera + log verified playback on Basement TV via Proxy for:
   simple MP4, multi-variant HLS, AES-128 (key fetched via proxy), fMP4 (`EXT-X-MAP` init +
   .m4s), relative, iframe, multi-media, click-to-play, hotlink (Referer), token chain, nocors,
@@ -255,6 +256,52 @@
     dumping and check the result; stop via the panel button (content-desc Stop casting,
     ~652,1112 on 720x1280).
 - Do not log artwork bytes or cookies. `AppLog` summary only.
+
+## 3e. Page as Video & Audio-Only HLS Wrapper (Phase 5, verified)
+
+- **Flow:** top-bar `Cast page as video` opens a fullscreen landscape overlay (`pageCastOverlay`
+  in `activity_main.xml`: preview WebView, Cancel/Stop, Cast, `castHeartbeat` view whose colour
+  animator (200 ms reverse) keeps frames flowing). Cast -> `DevicePickerSheet` (title
+  `Page · <host>`) -> MediaProjection consent -> `PageCastController` -> `PageCastEncoder`
+  (H.264 Surface, 1280x720, 2 Mbps, 15 fps, requests a sync frame every 2 s) ->
+  `LiveSegmenter` -> `TsMuxer` -> `LiveHlsChannel` served by `LocalHttpProxy`.
+- **API split:** API 29+ starts `PageCastService` (foreground service, `mediaProjection` type,
+  notification id 4202/channel `casting`); API 26 runs the session directly. `PageCastController`
+  watchdog (500 ms ticks, 25 s start timeout) matches the active cast by protocol + device id OR
+  name + title (route id from the picker differs from Cast SDK device id).
+- **Live HLS constraints (found on Basement TV, Chromecast Default Media Receiver = Shaka):**
+  - Shaka anchors its live edge on the newest segment of the **first** playlist it parses and
+    moves it with wall-clock time; with a 1-segment first answer it stalls after 1–2 segments
+    even while polling the playlist. Fix: wait for 3 segments before the first playlist response,
+    hide the newest segment in that response (`HOLD_BACK_FIRST_SEGMENTS = 1`), list all segments
+    in later responses; ring `MAX_SEGMENTS = 16`; `#EXT-X-TARGETDURATION` = ceil(max EXTINF)+1
+    (min 3) stored monotonically.
+  - `EXTINF` must match the TS PTS timeline: `LiveSegmenter` uses the closing keyframe's
+    timestamp as the previous segment's end boundary (`publishLocked(endRelUs = rel)`); using
+    last-frame + frame duration made the playlist run ~20 % faster than PTS and froze playback.
+  - 90 kHz conversion is `µs * 9 / 100` (not `* 90 / 1_000_000`), in `LiveSegmenter` and
+    `wrapPts`.
+  - `handleLive` logs `live playlist id=... segs=N first=M len=...`, `live segment id=... seq=N`,
+    and warns on misses/unknown files (useful to tell fetching from polling).
+- **Stop semantics:** overlay Stop/Cancel (while casting) and Back call `pageCast.stop()` AND
+  `castManager.stop()`; cleanup order on a background thread: `segmenter.finish()` ->
+  `encoder.release()` -> `removeLiveChannel` -> `onEnded` -> `teardownPageCastPreview` (overlay
+  GONE, system bars shown, `requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` because Samsung
+  persists the forced landscape as system `user_rotation`). Logs: `page cast stopped`,
+  `session ended error=2161`, `live channel removed`, `page preview closed`.
+- **Audio-only HLS wrapper (`stream/AudioHlsWrapper`, `Adts`, `IconVideo`, `TsMuxer`):**
+  `LocalHttpProxy.tryWrapPlaylist` wraps masters whose `CODECS` are all audio and media
+  playlists whose first segment is `.aac` or probes as ADTS/TS audio (`audioProbeCache`); rejects
+  KEY/MAP/BYTERANGE/DISCONTINUITY. Wrapped playlist segments -> `/<token>/wraps?u=..&d=..&k=..`;
+  each wrapped segment fetches the source (bounded `MAX_WRAP_SOURCE_BYTES`), extracts ADTS AAC,
+  encodes still icon frames (`IconVideo`: 1280x720 H.264, 5 fps, 360 px white `ic_audio` on
+  black, cached per frame count), muxes with `TsMuxer` and chains PTS per playlist key via
+  `wrapPts`. Verified on Basement TV: icon visible on black, 86–87 audio frames / 10–11 video
+  frames per 2 s segment, position reached 80.8 s of 90 s.
+- **Not verified:** page cast over AirPlay/DLNA; page audio capture (video only; API 26 has no
+  AudioPlaybackCapture); API 29+ `PageCastService` on hardware; NPR live audio-only HLS with
+  the wrapper.
+- Capture includes the preview overlay's top bar and the phone status bar; that is expected.
 
 ## 4. Logging & Diagnostics Rules
 

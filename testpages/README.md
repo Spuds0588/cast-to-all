@@ -44,7 +44,8 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/iframe.html` | Media inside an iframe |
 | `/pages/dash.html` | MPEG-DASH `.mpd` manifest (Chromecast Default Media Receiver rejects it: IDLE error 4; DLNA untested) |
 | `/pages/audio.html` | Two progressive audio streams (M4A + MP3); audio icon + generated artwork |
-| `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments) |
+| `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments); the proxy wraps it with an icon video track |
+| `/pages/slideshow.html` | Live clock/colour page with no media streams (for **Cast page as video**) |
 | `/pages/click-to-play.html` | Media loads only after clicking Play (auto-click) |
 | `/pages/hotlink.html` | HLS requires a `Referer` from this page (else 403) |
 | `/pages/token.html` | HLS requires `?token=SECRET123` on manifest and every child URL |
@@ -91,6 +92,23 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    generated on the phone (no external image). Logs show `stream 200 ... audio.m4a` (or `.mp3`).
 3. Local audio: copy `testpages/media/audio.mp3` (or `.m4a`) to the phone, use **File**, and
    cast it. Local audio is served by the proxy with the same generated artwork.
-4. `audio-hls.html` tests audio-only HLS (rewritten playlist + audio-only segments).
+4. `audio-hls.html` tests audio-only HLS: the proxy detects it is audio-only and serves a wrapped
+   playlist; each segment is the AAC audio muxed with a still H.264 video track (black screen,
+   white headphones icon). Logs show `audio HLS probe audioOnly=true`, `wrapped audio HLS
+   playlist`, and `wrapped audio segment audioFrames=... videoFrames=...`; the TV shows the icon.
 5. Artwork is also sent to AirPlay (media3 metadata `artworkData`) and DLNA
    (`upnp:albumArtURI`); these need a real receiver for visual confirmation.
+
+## Page cast test (phone)
+
+1. Share `http://127.0.0.1:8099/pages/slideshow.html`. The page has no media streams; it shows a
+   clock, colour and frame counter that change twice per second.
+2. Tap **Cast page as video** in the top bar. A landscape preview overlay opens with the page,
+   plus **Cancel** and **Cast**.
+3. Tap **Cast**, pick a Chromecast, then accept the system screen-capture consent dialog.
+4. After a few seconds the TV shows the page as live video (the clock advances); the phone
+   overlay shows **Stop**. Expected logs: `live channel created`, `segment seq=0 ...`, `live
+   playlist ... first=0`, repeated `live segment ... seq=N`, `load accepted by receiver`.
+5. Tap **Stop**: logs show `page cast stopped`, `session ended error=2161`, `live channel
+   removed`, `page preview closed`; the overlay closes, the phone returns to portrait and the
+   status reads "Page cast stopped.".

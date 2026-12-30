@@ -2,15 +2,19 @@ package dev.casttoall.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.animation.ValueAnimator
+import android.app.Activity
 import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +24,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -32,6 +37,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -39,6 +45,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -76,6 +85,10 @@ class MainActivity : AppCompatActivity() {
     private var askedNotificationPermission = false
     private var lastActive: ActiveCast? = null
     private var lastPageUrl: String? = null
+    private var pendingPageCastProtocol: CastProtocol? = null
+    private var pendingPageCastDevice: CastDevice? = null
+    private var pendingPageCastTitle: String? = null
+    private var heartbeatAnimator: ValueAnimator? = null
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) addLocalFile(uri)
@@ -86,6 +99,17 @@ class MainActivity : AppCompatActivity() {
             AppLog.i("Ingress", "notification permission granted=$granted")
         }
 
+    private val pageCastLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            handlePageCastConsent(result.resultCode, result.data)
+        }
+
+    private val pageCastBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            closePageCastOverlay(stopIfCasting = true)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app = application as CastToAllApp
@@ -94,9 +118,12 @@ class MainActivity : AppCompatActivity() {
         AppLog.i("Ingress", "activity created action=${intent?.action ?: "none"}")
 
         setupTopBar()
+        setupPageCast()
         setupIngress()
         setupSniffer()
         setupNowPlaying()
+        onBackPressedDispatcher.addCallback(this, pageCastBackCallback)
+        app.pageCast.onEnded = { message -> handlePageCastEnded(message) }
         setDesktopMode(false, reload = false)
         renderCandidates()
         handleIntent(intent)
@@ -152,6 +179,11 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         secretDialog?.dismiss()
         secretDialog = null
+        stopHeartbeat()
+        if (app.pageCast.running.value) app.pageCast.stop()
+        app.pageCast.onEnded = null
+        binding.pageWebView.stopLoading()
+        binding.pageWebView.destroy()
         binding.snifferWebView.stopLoading()
         binding.snifferWebView.destroy()
         super.onDestroy()
@@ -169,6 +201,19 @@ class MainActivity : AppCompatActivity() {
         }
         binding.signInButton.setOnClickListener { startSignIn() }
         binding.logButton.setOnClickListener { showLogsDialog() }
+    }
+
+    private fun setupPageCast() {
+        binding.pageCastButton.setOnClickListener { startPageCastOverlay() }
+        binding.pageCastCancelButton.setOnClickListener {
+            if (app.pageCast.running.value) {
+                app.pageCast.stop()
+                app.castManager.stop()
+            } else {
+                closePageCastOverlay(stopIfCasting = false)
+            }
+        }
+        binding.pageCastCastButton.setOnClickListener { startPageCastFlow() }
     }
 
     private fun setupIngress() {
@@ -759,6 +804,179 @@ class MainActivity : AppCompatActivity() {
         val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
         if (cookie.isNullOrBlank()) return candidate.headers
         return candidate.headers + ("Cookie" to cookie)
+    }
+
+    // ---------------------------------------------------------------- page as video
+
+    private fun startPageCastOverlay() {
+        val url = signInTargetUrl()
+        if (url == null) {
+            setStatus(getString(R.string.status_need_page_cast))
+            return
+        }
+        binding.pageCastTitle.text = getString(R.string.page_cast_title_host, hostOf(url))
+        configurePageWebView()
+        updatePageCastUi(casting = false)
+        binding.pageCastOverlay.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        pageCastBackCallback.isEnabled = true
+        setPageCastSystemBarsHidden(true)
+        AppLog.i("PageCast", "page preview open ${AppLog.safeUrl(url)}")
+        binding.pageWebView.loadUrl(url)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configurePageWebView() {
+        val webView = binding.pageWebView
+        webView.setBackgroundColor(Color.BLACK)
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, true)
+        }
+        webView.webViewClient = WebViewClient()
+    }
+
+    private fun startPageCastFlow() {
+        if (app.pageCast.running.value) return
+        val url = signInTargetUrl()
+        if (url == null) {
+            setStatus(getString(R.string.status_need_page_cast))
+            return
+        }
+        val mediaTitle = getString(R.string.page_cast_media_title, hostOf(url))
+        val sheet = DevicePickerSheet(
+            activity = this,
+            castManager = app.castManager,
+            mediaTitle = mediaTitle,
+            scope = lifecycleScope,
+            onPick = pick@{ protocol, device ->
+                val manager = getSystemService(MediaProjectionManager::class.java)
+                if (manager == null) {
+                    setStatus(getString(R.string.status_page_cast_failed))
+                    return@pick
+                }
+                pendingPageCastProtocol = protocol
+                pendingPageCastDevice = device
+                pendingPageCastTitle = mediaTitle
+                requestNotificationPermissionIfNeeded()
+                try {
+                    pageCastLauncher.launch(manager.createScreenCaptureIntent())
+                } catch (e: Exception) {
+                    AppLog.w("PageCast", "screen capture intent failed: ${e.javaClass.simpleName}: ${e.message}")
+                    clearPendingPageCast()
+                    setStatus(getString(R.string.status_page_cast_failed))
+                }
+            },
+        )
+        sheet.show()
+    }
+
+    private fun handlePageCastConsent(resultCode: Int, data: Intent?) {
+        val protocol = pendingPageCastProtocol
+        val device = pendingPageCastDevice
+        val title = pendingPageCastTitle
+        clearPendingPageCast()
+        if (resultCode != Activity.RESULT_OK || data == null || protocol == null || device == null || title == null) {
+            AppLog.i("PageCast", "screen capture consent not granted (result=$resultCode)")
+            closePageCastOverlay(stopIfCasting = false)
+            setStatus(getString(R.string.status_page_cast_denied))
+            return
+        }
+        val metrics = resources.displayMetrics
+        app.pageCast.requestStart(
+            resultCode = resultCode,
+            data = data,
+            protocol = protocol,
+            device = device,
+            title = title,
+            width = metrics.widthPixels,
+            height = metrics.heightPixels,
+            dpi = metrics.densityDpi,
+        )
+        updatePageCastUi(casting = true)
+    }
+
+    private fun clearPendingPageCast() {
+        pendingPageCastProtocol = null
+        pendingPageCastDevice = null
+        pendingPageCastTitle = null
+    }
+
+    private fun handlePageCastEnded(message: String?) {
+        if (binding.pageCastOverlay.visibility != View.VISIBLE) return
+        teardownPageCastPreview()
+        setStatus(message ?: getString(R.string.status_page_cast_stopped))
+    }
+
+    private fun closePageCastOverlay(stopIfCasting: Boolean) {
+        if (app.pageCast.running.value) {
+            app.pageCast.stop()
+            if (stopIfCasting) {
+                app.castManager.stop()
+                return
+            }
+        }
+        if (binding.pageCastOverlay.visibility != View.VISIBLE) return
+        teardownPageCastPreview()
+    }
+
+    private fun teardownPageCastPreview() {
+        stopHeartbeat()
+        pageCastBackCallback.isEnabled = false
+        binding.pageCastOverlay.visibility = View.GONE
+        binding.pageWebView.stopLoading()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setPageCastSystemBarsHidden(false)
+        // Some devices (e.g. Samsung) persist the activity-forced landscape as the system
+        // user rotation, so plain UNSPECIFIED leaves the main screen rotated. Return to the
+        // portrait main screen explicitly.
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        AppLog.i("PageCast", "page preview closed")
+    }
+
+    private fun updatePageCastUi(casting: Boolean) {
+        binding.pageCastCastButton.visibility = if (casting) View.GONE else View.VISIBLE
+        binding.pageCastCancelButton.text = getString(if (casting) R.string.action_stop else R.string.action_cancel)
+        if (casting) startHeartbeat() else stopHeartbeat()
+    }
+
+    private fun startHeartbeat() {
+        stopHeartbeat()
+        val animator = ValueAnimator.ofArgb(Color.BLACK, 0xFF010101.toInt()).apply {
+            duration = 200
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { animation ->
+                binding.castHeartbeat.setBackgroundColor(animation.animatedValue as Int)
+            }
+        }
+        heartbeatAnimator = animator
+        animator.start()
+    }
+
+    private fun stopHeartbeat() {
+        heartbeatAnimator?.cancel()
+        heartbeatAnimator = null
+        binding.castHeartbeat.setBackgroundColor(Color.BLACK)
+    }
+
+    private fun setPageCastSystemBarsHidden(hidden: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (hidden) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     // ---------------------------------------------------------------- logs & helpers

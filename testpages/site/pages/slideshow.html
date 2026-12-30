@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page Cast Slideshow — Cast to All</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: sans-serif; overflow: hidden; }
+  #stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; }
+  #clock { font-size: 14vw; font-weight: 700; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+  #label { font-size: 4vw; opacity: 0.85; }
+  #bar { position: absolute; left: 0; bottom: 0; height: 1.2vh; width: 100%; background: #fff; transform-origin: left center; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="clock">--:--:--</div>
+  <div id="label">no media on this page — cast the page as video</div>
+</div>
+<div id="bar"></div>
+<script>
+  var palette = ['#000000', '#101820', '#1b1035', '#0f2a1f', '#2a1010', '#102030'];
+  var step = 0;
+  function tick() {
+    var now = new Date();
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    document.getElementById('clock').textContent = pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    step++;
+    document.body.style.background = palette[Math.floor(step / 3) % palette.length];
+    document.getElementById('bar').style.transform = 'scaleX(' + ((step % 20) / 20) + ')';
+    document.getElementById('label').textContent = 'frame ' + step + ' — no media streams on this page';
+  }
+  tick();
+  setInterval(tick, 500);
+</script>
+</body>
+</html>

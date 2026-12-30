@@ -3,6 +3,69 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-30 — Session 10: Phase 5 — cast a page as live video + audio-only HLS icon wrapper
+
+**User request:** build the Phase 5 features (cast a web page as a video stream; audio-only HLS
+wrapped with a static headphones-icon H.264 track) and test them like the rest.
+
+**Built (Feature A — page as video):** `pagecast/` (`PageCastEncoder`, `LiveSegmenter`,
+`PageCastController`, `PageCastService`), `proxy/LiveHlsChannel`, `stream/` (`H264AnnexB`,
+`TsMuxer`), overlay UI (`pageCastOverlay`, top-bar `pageCastButton`, `castHeartbeat`),
+`LocalHttpProxy` live routes `/<token>/live/<id>/index.m3u8` + `seg<N>.ts`, manifest
+`FOREGROUND_SERVICE_MEDIA_PROJECTION` + `PageCastService`, `testpages/site/pages/slideshow.html`.
+Flow: preview overlay -> Cast -> DevicePickerSheet ("Page · host") -> MediaProjection consent ->
+MediaProjection/VirtualDisplay -> Surface H.264 encoder (1280x720, 2 Mbps, 15 fps, sync frame
+requested every 2 s) -> live segmenter (segments closed on keyframe after >=1.5 s) -> TS muxer
+-> live HLS channel -> cast. API 29+ uses the foreground service; API 26 runs directly.
+
+**Built (Feature B — audio-only HLS wrapper):** `stream/AudioHlsWrapper`, `stream/Adts`,
+`stream/IconVideo`; proxy detects audio-only masters (`CODECS` all audio) and media playlists
+(`.aac` URL or audio-only TS probe), rejects KEY/MAP/BYTERANGE/DISCONTINUITY, rewrites segments
+to `/<token>/wraps?u=..&d=..&k=..`; each wrapped segment extracts ADTS AAC and muxes it with
+cached still H.264 icon frames (black + white headphones icon) into MPEG-TS; `wrapPts` chains
+PTS per playlist key.
+
+**Bugs found while verifying Feature A on Basement TV:**
+- 90 kHz conversion was 1000x too small (`* 90 / 1_000_000`); every segment started at the
+  same PTS. Fixed to `µs * 9 / 100` in `LiveSegmenter` and `wrapPts`; added `LiveSegmenterTest`.
+- Watchdog did not match the Cast session when the picker's route id differed from the Cast
+  SDK device id; now matches id OR name + protocol + title.
+- Receiver stopped requesting segments after 1–2 while still polling the playlist. Added proxy
+  logging of live requests/misses; found the Chromecast Default Media Receiver now runs Shaka,
+  which anchors its live edge on the newest segment of the first playlist it parses and can
+  starve forever. Fix: first playlist waits for 3 segments and hides the newest one, later
+  responses list everything; ring raised 8 -> 16 segments; `TARGETDURATION` = ceil(max EXTINF)
+  + 1 (min 3), monotonic.
+- Segment `EXTINF` used last-frame + frame duration although keyframes arrive on wall-clock
+  sync requests, so the playlist timeline drifted ~20 % from the TS PTS and playback froze
+  around 15 s. `LiveSegmenter` now uses the closing keyframe timestamp as the segment end
+  boundary, so EXTINF matches the PTS deltas exactly.
+- Overlay Stop only stopped the page cast, leaving the receiver polling a removed channel and
+  the main UI on "Playing on Basement TV". Stop/Back now also call `castManager.stop()`.
+- Samsung persisted the forced landscape as system `user_rotation`, so `UNSPECIFIED` left the
+  main screen landscape; teardown now requests `SCREEN_ORIENTATION_PORTRAIT` explicitly.
+
+**Verification (S7 edge, Basement TV only, camera + logs):**
+- Page cast `slideshow.html`: overlay landscape (1280x720), consent dialog, TV showed the
+  captured page with the clock advancing over 60+ s (camera 16:22:13 -> 16:22:36; earlier run
+  16:18:17 -> 16:18:40), receiver fetched every segment continuously (44+ fetches, 0 misses),
+  state=2.
+- Stop from overlay: `page cast stopped`, `session ended error=2161`, `live channel removed`,
+  `page preview closed`; TV returned to home; main screen portrait with "Page cast stopped.",
+  Cast disconnected, 0 notifications, Emby pid unchanged.
+- Audio wrapper via `audio-hls.html`: `audioOnly=true`, `wrapped audio HLS playlist`,
+  `wrapped audio segment audioFrames=86-87 videoFrames=10-11` for every segment; camera showed
+  the white headphones icon on black at 12 s, 26 s, 46 s; position reached 80.8 s of 90 s and
+  ended IDLE; UI "Cast stopped.".
+- Unit tests 60 pass, `assembleDebug` OK, `lintDebug` 0 errors / 17 warnings.
+
+**Unverified / notes:** page cast is video-only (no page audio on API 26); capture includes
+preview top bar + status bar; AirPlay/DLNA page cast and wrapper untested; API 29+
+`PageCastService` path not run on hardware; NPR live audio-only HLS not re-tested with wrapper.
+
+**Cleanup:** cast stopped, app force-stopped, test server stopped, adb reverse removed,
+`stay_on_while_plugged_in` restored to 0, temporary camera/UI files removed, app left installed.
+
 ## 2026-12-30 — Session 9: Camera + log playback confirmation for all synthetic video pages
 
 **User request:** use the current setup to confirm video playback for all synthetic test pages,

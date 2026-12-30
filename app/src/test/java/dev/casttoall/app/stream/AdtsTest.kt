@@ -1,0 +1,86 @@
+package dev.casttoall.app.stream
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AdtsTest {
+    private fun adtsFrame(payloadSize: Int, sfi: Int = 4, channels: Int = 1, seed: Int = 1): ByteArray {
+        val frameLength = 7 + payloadSize
+        val out = ByteArray(frameLength)
+        out[0] = 0xFF.toByte()
+        out[1] = 0xF1.toByte() // MPEG-4, layer 00, protection_absent = 1
+        out[2] = (((1 shl 6) or (sfi shl 2) or ((channels shr 2) and 1))).toByte()
+        out[3] = (((channels and 0x03) shl 6) or ((frameLength shr 11) and 0x03)).toByte()
+        out[4] = ((frameLength shr 3) and 0xFF).toByte()
+        out[5] = (((frameLength and 0x07) shl 5) or 0x1F).toByte()
+        out[6] = 0xFC.toByte()
+        for (i in 0 until payloadSize) out[7 + i] = ((i + seed) and 0xFF).toByte()
+        return out
+    }
+
+    @Test
+    fun parsesSingleFrame() {
+        val frame = adtsFrame(16)
+        val stream = Adts.parse(frame)
+        assertNotNull(stream)
+        stream!!
+        assertEquals(1, stream.frames.size)
+        assertEquals(44100, stream.sampleRate)
+        assertEquals(1, stream.channels)
+        assertEquals(1024, stream.frames[0].samples)
+        assertTrue(frame.contentEquals(stream.frames[0].data))
+        assertEquals(1024L * 1_000_000L / 44100L, stream.durationUs())
+    }
+
+    @Test
+    fun parsesMultipleFramesAndTrailingZeros() {
+        val a = adtsFrame(10, seed = 1)
+        val b = adtsFrame(12, seed = 2)
+        val data = a + b + ByteArray(3)
+        val stream = Adts.parse(data)
+        assertNotNull(stream)
+        stream!!
+        assertEquals(2, stream.frames.size)
+        assertTrue(b.contentEquals(stream.frames[1].data))
+        assertEquals(2L * 1024L * 1_000_000L / 44100L, stream.durationUs())
+    }
+
+    @Test
+    fun rejectsGarbageAndTruncatedFrames() {
+        assertNull(Adts.parse(ByteArray(20)))
+        assertNull(Adts.parse(adtsFrame(10) + byteArrayOf(0x12, 0x34)))
+        assertNull(Adts.parse(adtsFrame(20).copyOf(15)))
+        assertNull(Adts.parse(ByteArray(0)))
+    }
+
+    @Test
+    fun audioOnlyTsRoundTripRecoversAdtsFrames() {
+        val a = adtsFrame(30, seed = 3)
+        val b = adtsFrame(40, seed = 5)
+        val ts = TsMuxer.muxSegment(900_000, emptyList(), listOf(TsMuxer.AudioFrame(a), TsMuxer.AudioFrame(b)), 44100)
+        val stream = Adts.fromTsSegment(ts)
+        assertNotNull(stream)
+        stream!!
+        assertEquals(2, stream.frames.size)
+        assertTrue(a.contentEquals(stream.frames[0].data))
+        assertTrue(b.contentEquals(stream.frames[1].data))
+        assertEquals(44100, stream.sampleRate)
+        assertEquals(1, stream.channels)
+    }
+
+    @Test
+    fun videoTsSegmentReturnsNull() {
+        val video = byteArrayOf(0, 0, 0, 1, 0x65, 1, 2, 3, 4, 5, 6, 7)
+        val ts = TsMuxer.muxSegment(
+            900_000,
+            listOf(TsMuxer.VideoFrame(video, 0)),
+            listOf(TsMuxer.AudioFrame(adtsFrame(20))),
+            44100,
+        )
+        assertNull(Adts.fromTsSegment(ts))
+        assertNull(Adts.fromTsSegment(ByteArray(500)))
+    }
+}

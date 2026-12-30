@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
+import dev.casttoall.app.stream.AudioHlsWrapper
+import dev.casttoall.app.stream.IconVideo
+import dev.casttoall.app.stream.TsMuxer
 import dev.casttoall.app.util.AppLog
 import dev.casttoall.app.util.AudioArtwork
 import dev.casttoall.app.util.MediaUrlMatcher
@@ -36,6 +39,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -44,6 +48,9 @@ import java.util.concurrent.TimeUnit
  *  - GET/HEAD /<token>/proxy?url=<encoded>  -> OkHttp upstream with captured headers, CORS, HLS rewrite
  *  - GET/HEAD /<token>/local?uri=<encoded>  -> streams a content:// or file:// URI with Range support
  *  - GET/HEAD /<token>/art                  -> generated audio artwork PNG (black + white icon)
+ *  - GET/HEAD /<token>/wrap?u=<encoded>     -> audio-only HLS playlist wrapped for an icon video track
+ *  - GET/HEAD /<token>/wraps?u=..&d=..&k=.. -> wrapped audio segment (AAC + still H.264 icon frames)
+ *  - GET/HEAD /<token>/live/<id>/...        -> page-cast live HLS playlist and segments (in memory)
  *  - OPTIONS (any route under the token)    -> CORS preflight
  */
 class LocalHttpProxy(private val context: Context) {
@@ -52,12 +59,25 @@ class LocalHttpProxy(private val context: Context) {
         val baseUrl: String get() = "http://$lanIp:$port/$token"
         fun proxyUrl(target: String): String = "$baseUrl/proxy?url=${encodeQueryValue(target)}"
         fun localUrl(uri: String): String = "$baseUrl/local?uri=${encodeQueryValue(uri)}"
+        fun wrapUrl(target: String): String = "$baseUrl/wrap?u=${encodeQueryValue(target)}"
+        fun wrapSegmentUrl(segUrl: String, durationMs: Long, key: String): String =
+            "$baseUrl/wraps?u=${encodeQueryValue(segUrl)}&d=$durationMs&k=${encodeQueryValue(key)}"
+        fun liveUrl(id: String): String = "$baseUrl/live/$id/index.m3u8"
         val artworkUrl: String get() = "$baseUrl/art"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val random = SecureRandom()
+
+    private val liveChannels = ConcurrentHashMap<String, LiveHlsChannel>()
+    private val wrapLock = Any()
+    private val wrapCache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
+            size > MAX_WRAP_CACHE
+    }
+    private val wrapPts = HashMap<String, Long>()
+    private val audioProbeCache = HashMap<String, Boolean>()
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -142,6 +162,31 @@ class LocalHttpProxy(private val context: Context) {
         acceptJob = null
         runCatching { serverSocket?.close() }
         serverSocket = null
+        liveChannels.values.forEach { it.finish() }
+        liveChannels.clear()
+        synchronized(wrapLock) {
+            wrapCache.clear()
+            wrapPts.clear()
+            audioProbeCache.clear()
+        }
+    }
+
+    /** Creates an in-memory live HLS channel for a page cast (requires an active proxy session). */
+    fun createLiveChannel(): LiveHlsChannel? {
+        if (session == null) return null
+        val bytes = ByteArray(6)
+        random.nextBytes(bytes)
+        val id = bytes.joinToString("") { "%02x".format(it) }
+        val channel = LiveHlsChannel(id)
+        liveChannels[id] = channel
+        AppLog.i("Proxy", "live channel created id=$id")
+        return channel
+    }
+
+    fun removeLiveChannel(id: String) {
+        val channel = liveChannels.remove(id) ?: return
+        channel.finish()
+        AppLog.i("Proxy", "live channel removed id=$id")
     }
 
     private suspend fun acceptLoop(socket: ServerSocket, active: Session) {
@@ -241,7 +286,31 @@ class LocalHttpProxy(private val context: Context) {
                         mapOf("Cache-Control" to "public, max-age=86400"),
                     )
                 }
-                else -> writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
+                "wrap" -> {
+                    val target = params["u"]
+                    if (target.isNullOrBlank()) {
+                        writeBytes(output, 400, "Bad Request", "text/plain", "Missing url".toByteArray(), headOnly)
+                    } else {
+                        handleWrapPlaylist(output, active, target, headOnly)
+                    }
+                }
+                "wraps" -> {
+                    val segUrl = params["u"]
+                    if (segUrl.isNullOrBlank()) {
+                        writeBytes(output, 400, "Bad Request", "text/plain", "Missing url".toByteArray(), headOnly)
+                    } else {
+                        val durationMs = params["d"]?.toLongOrNull() ?: 2000L
+                        handleWrappedSegment(output, segUrl, durationMs, params["k"] ?: segUrl, headOnly)
+                    }
+                }
+                else -> {
+                    val route = path.substring(prefix.length)
+                    if (route.startsWith("live/")) {
+                        handleLive(output, route.substring(5), headOnly)
+                    } else {
+                        writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
+                    }
+                }
             }
         } catch (_: SocketException) {
             // Client went away.
@@ -323,6 +392,21 @@ class LocalHttpProxy(private val context: Context) {
                     }
                     val playlistText = body.string()
                     val finalUrl = response.request.url.toString()
+                    val wrapped = tryWrapPlaylist(playlistText, finalUrl, active)
+                    if (wrapped != null) {
+                        val bytes = wrapped.toByteArray(Charsets.UTF_8)
+                        AppLog.d("Proxy", "wrapped audio HLS playlist (${bytes.size} bytes) ${AppLog.safeUrl(url)}")
+                        writeBytes(
+                            output,
+                            200,
+                            "OK",
+                            "application/vnd.apple.mpegurl",
+                            bytes,
+                            false,
+                            mapOf("Cache-Control" to "no-cache"),
+                        )
+                        return
+                    }
                     val rewritten = HlsPlaylistRewriter.rewrite(playlistText, finalUrl) { child -> active.proxyUrl(child) }
                     val bytes = rewritten.toByteArray(Charsets.UTF_8)
                     AppLog.d("Proxy", "rewrote HLS playlist (${bytes.size} bytes) ${AppLog.safeUrl(url)}")
@@ -354,6 +438,243 @@ class LocalHttpProxy(private val context: Context) {
         } catch (e: IOException) {
             AppLog.w("Proxy", "upstream fetch failed ${AppLog.safeUrl(url)}: ${e.javaClass.simpleName}: ${e.message}")
             runCatching { writeBytes(output, 502, "Bad Gateway", "text/plain", "Upstream fetch failed".toByteArray(), headOnly) }
+        }
+    }
+
+    // ---------------------------------------------------------------- audio-only HLS wrapping
+
+    /**
+     * Wraps an audio-only HLS playlist (master or media) so segments go through the wrap route
+     * (AAC audio + still icon video track). Returns null to fall back to normal HLS rewriting.
+     */
+    private fun tryWrapPlaylist(text: String, finalUrl: String, active: Session): String? {
+        if (AudioHlsWrapper.isMasterPlaylist(text)) {
+            if (!AudioHlsWrapper.masterIsAudioOnly(text)) return null
+            return HlsPlaylistRewriter.rewrite(text, finalUrl) { child -> active.wrapUrl(child) }
+        }
+        val playlist = AudioHlsWrapper.parseMediaPlaylist(text, finalUrl) ?: return null
+        if (!isAudioOnlySource(playlist)) return null
+        return AudioHlsWrapper.wrappedPlaylist(playlist) { segment ->
+            active.wrapSegmentUrl(segment.url, segment.durationMs, finalUrl)
+        }
+    }
+
+    private fun isAudioOnlySource(playlist: AudioHlsWrapper.Playlist): Boolean {
+        val first = playlist.segments.first()
+        if (AudioHlsWrapper.isLikelyAdtsUrl(first.url)) return true
+        val cached = synchronized(wrapLock) { audioProbeCache[first.url] }
+        if (cached != null) return cached
+        val data = fetchUpstreamBytes(first.url, MAX_WRAP_SOURCE_BYTES)
+        val audioOnly = data != null && AudioHlsWrapper.isAudioOnlySegment(data)
+        if (data != null) {
+            synchronized(wrapLock) { audioProbeCache[first.url] = audioOnly }
+            AppLog.d("Proxy", "audio HLS probe audioOnly=$audioOnly ${AppLog.safeUrl(first.url)}")
+        }
+        return audioOnly
+    }
+
+    private fun handleWrapPlaylist(output: OutputStream, active: Session, targetUrl: String, headOnly: Boolean) {
+        if (targetUrl.toHttpUrlOrNull() == null) {
+            writeBytes(output, 400, "Bad Request", "text/plain", "Invalid url".toByteArray(), headOnly)
+            return
+        }
+        val fetched = fetchUpstreamText(targetUrl, MAX_PLAYLIST_BYTES)
+        if (fetched == null) {
+            writeBytes(output, 502, "Bad Gateway", "text/plain", "Upstream fetch failed".toByteArray(), headOnly)
+            return
+        }
+        val (finalUrl, text) = fetched
+        val wrapped = tryWrapPlaylist(text, finalUrl, active)
+        val outputText = wrapped ?: HlsPlaylistRewriter.rewrite(text, finalUrl) { child -> active.proxyUrl(child) }
+        val bytes = outputText.toByteArray(Charsets.UTF_8)
+        if (wrapped != null) {
+            AppLog.d("Proxy", "wrapped audio HLS playlist (${bytes.size} bytes) ${AppLog.safeUrl(targetUrl)}")
+        } else {
+            AppLog.d("Proxy", "rewrote HLS playlist (${bytes.size} bytes) ${AppLog.safeUrl(targetUrl)}")
+        }
+        writeBytes(
+            output,
+            200,
+            "OK",
+            "application/vnd.apple.mpegurl",
+            bytes,
+            headOnly,
+            mapOf("Cache-Control" to "no-cache"),
+        )
+    }
+
+    private fun handleWrappedSegment(
+        output: OutputStream,
+        segUrl: String,
+        durationMs: Long,
+        keyUrl: String,
+        headOnly: Boolean,
+    ) {
+        if (segUrl.toHttpUrlOrNull() == null) {
+            writeBytes(output, 400, "Bad Request", "text/plain", "Invalid url".toByteArray(), headOnly)
+            return
+        }
+        val cached = synchronized(wrapLock) { wrapCache[segUrl] }
+        val ts = cached ?: buildWrappedSegment(segUrl, durationMs, keyUrl)
+        if (ts == null) {
+            writeBytes(output, 502, "Bad Gateway", "text/plain", "Could not wrap audio segment".toByteArray(), headOnly)
+            return
+        }
+        writeBytes(output, 200, "OK", "video/mp2t", ts, headOnly, mapOf("Cache-Control" to "no-store"))
+    }
+
+    private fun buildWrappedSegment(segUrl: String, durationMs: Long, keyUrl: String): ByteArray? {
+        val data = fetchUpstreamBytes(segUrl, MAX_WRAP_SOURCE_BYTES) ?: return null
+        val audio = AudioHlsWrapper.extractAudio(data)
+        if (audio == null) {
+            AppLog.w("Proxy", "wrapped audio segment: no ADTS audio in ${AppLog.safeUrl(segUrl)}")
+            return null
+        }
+        val audioUs = audio.durationUs()
+        val targetUs = maxOf(audioUs, durationMs * 1000L)
+        val frameCount = ((targetUs + FRAME_INTERVAL_US - 1) / FRAME_INTERVAL_US).toInt().coerceIn(1, 600)
+        val video = IconVideo.encodeFrames(context, frameCount)
+        if (video == null || video.isEmpty()) {
+            AppLog.w("Proxy", "wrapped audio segment: icon video encode failed")
+            return null
+        }
+        val videoEndUs = video.last().ptsUs + FRAME_INTERVAL_US
+        val spanUs = maxOf(audioUs, videoEndUs)
+        val ts: ByteArray
+        synchronized(wrapLock) {
+            val start = wrapPts[keyUrl] ?: WRAP_BASE_PTS_90K
+            val audioFrames = audio.frames.map { TsMuxer.AudioFrame(it.data, it.samples) }
+            ts = TsMuxer.muxSegment(start, video, audioFrames, audio.sampleRate)
+            wrapPts[keyUrl] = start + spanUs * 9 / 100
+            wrapCache[segUrl] = ts
+        }
+        AppLog.d(
+            "Proxy",
+            "wrapped audio segment audioFrames=${audio.frames.size} videoFrames=${video.size} " +
+                "dur=${audioUs / 1000}ms sr=${audio.sampleRate} len=${ts.size} ${AppLog.safeUrl(segUrl)}",
+        )
+        return ts
+    }
+
+    // ---------------------------------------------------------------- page-cast live HLS
+
+    private fun handleLive(output: OutputStream, rest: String, headOnly: Boolean) {
+        val slash = rest.indexOf('/')
+        if (slash <= 0) {
+            writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
+            return
+        }
+        val id = rest.substring(0, slash)
+        val file = rest.substring(slash + 1)
+        val channel = liveChannels[id]
+        if (channel == null) {
+            AppLog.w("Proxy", "live request for unknown channel id=$id file=$file")
+            writeBytes(output, 404, "Not Found", "text/plain", "No live channel".toByteArray(), headOnly)
+            return
+        }
+        if (file == "index.m3u8") {
+            val playlist = channel.playlist(LIVE_PLAYLIST_WAIT_MS)
+            if (playlist == null) {
+                writeBytes(output, 404, "Not Found", "text/plain", "No live segments yet".toByteArray(), headOnly)
+                return
+            }
+            val bytes = playlist.toByteArray(Charsets.UTF_8)
+            val first = playlist.lineSequence().firstOrNull { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") }
+                ?.substringAfter(':') ?: "?"
+            AppLog.d("Proxy", "live playlist id=$id segs=${channel.segmentCount} first=$first len=${bytes.size}")
+            writeBytes(
+                output,
+                200,
+                "OK",
+                "application/vnd.apple.mpegurl",
+                bytes,
+                headOnly,
+                mapOf("Cache-Control" to "no-cache"),
+            )
+            return
+        }
+        if (file.startsWith("seg") && file.endsWith(".ts")) {
+            val seq = file.substring(3, file.length - 3).toLongOrNull()
+            val data = if (seq != null) channel.segment(seq) else null
+            if (data == null) {
+                AppLog.w("Proxy", "live segment miss id=$id file=$file")
+                writeBytes(output, 404, "Not Found", "text/plain", "No live segment".toByteArray(), headOnly)
+                return
+            }
+            AppLog.d("Proxy", "live segment id=$id seq=$seq len=${data.size}")
+            writeBytes(output, 200, "OK", "video/mp2t", data, headOnly, mapOf("Cache-Control" to "no-store"))
+            return
+        }
+        AppLog.w("Proxy", "live request unknown file id=$id file=$file")
+        writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
+    }
+
+    // ---------------------------------------------------------------- upstream helpers (wrap route)
+
+    private fun upstreamGet(url: String): Request? {
+        val parsed = url.toHttpUrlOrNull() ?: return null
+        val builder = Request.Builder().url(parsed)
+        for ((name, value) in profile) {
+            if (name.equals("Cookie", ignoreCase = true) && !parsed.host.equals(cookieHost, ignoreCase = true)) continue
+            builder.header(name, value)
+        }
+        return builder.build()
+    }
+
+    private fun fetchUpstreamBytes(url: String, maxBytes: Long): ByteArray? {
+        val request = upstreamGet(url) ?: return null
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    AppLog.w("Proxy", "upstream ${response.code} ${AppLog.safeUrl(url)}")
+                    return null
+                }
+                val body = response.body ?: return null
+                if (body.contentLength() > maxBytes) {
+                    AppLog.w("Proxy", "upstream body too large (${body.contentLength()} bytes) ${AppLog.safeUrl(url)}")
+                    return null
+                }
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                val input = body.byteStream()
+                var total = 0L
+                input.use { stream ->
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read == -1) break
+                        total += read
+                        if (total > maxBytes) return null
+                        out.write(buffer, 0, read)
+                    }
+                }
+                out.toByteArray()
+            }
+        } catch (e: IOException) {
+            AppLog.w("Proxy", "upstream fetch failed ${AppLog.safeUrl(url)}: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
+    }
+
+    private fun fetchUpstreamText(url: String, maxBytes: Long): Pair<String, String>? {
+        val request = upstreamGet(url) ?: return null
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    AppLog.w("Proxy", "upstream ${response.code} ${AppLog.safeUrl(url)}")
+                    return null
+                }
+                val body = response.body ?: return null
+                if (body.contentLength() > maxBytes) {
+                    AppLog.w("Proxy", "playlist too large (${body.contentLength()} bytes) ${AppLog.safeUrl(url)}")
+                    return null
+                }
+                val text = body.string()
+                if (text.length > maxBytes) return null
+                response.request.url.toString() to text
+            }
+        } catch (e: IOException) {
+            AppLog.w("Proxy", "upstream fetch failed ${AppLog.safeUrl(url)}: ${e.javaClass.simpleName}: ${e.message}")
+            null
         }
     }
 
@@ -598,6 +919,11 @@ class LocalHttpProxy(private val context: Context) {
     companion object {
         private const val MAX_PLAYLIST_BYTES = 5L * 1024 * 1024
         private const val MAX_LINE_LENGTH = 16 * 1024
+        private const val MAX_WRAP_SOURCE_BYTES = 16L * 1024 * 1024
+        private const val MAX_WRAP_CACHE = 8
+        private const val WRAP_BASE_PTS_90K = 900_000L
+        private const val FRAME_INTERVAL_US = 200_000L
+        private const val LIVE_PLAYLIST_WAIT_MS = 8_000L
 
         fun encodeQueryValue(value: String): String =
             URLEncoder.encode(value, "UTF-8").replace("+", "%20")

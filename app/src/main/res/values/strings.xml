@@ -6,10 +6,17 @@
     <string name="cast_dialog">Cast dialog</string>
     <string name="action_logs">Logs</string>
     <string name="action_sign_in">Sign in to page</string>
+    <string name="action_page_cast">Cast page as video</string>
+    <string name="page_cast_title_host">Page video · %1$s</string>
+    <string name="page_cast_media_title">Page · %1$s</string>
     <string name="sign_in_title">Sign in</string>
     <string name="sign_in_hint">Sign in on this page. Tap Done to reload it with your session.</string>
     <string name="action_done">Done</string>
     <string name="status_need_page">Load a web page first, then sign in.</string>
+    <string name="status_need_page_cast">Load a web page first, then cast it as video.</string>
+    <string name="status_page_cast_denied">Screen capture permission was denied.</string>
+    <string name="status_page_cast_failed">Could not cast the page as video.</string>
+    <string name="status_page_cast_stopped">Page cast stopped.</string>
 
     <!-- Ingress -->
     <string name="url_hint">Paste video page or stream URL</string>
@@ -77,6 +84,7 @@
     <string name="prompt_rejected">That code was not accepted. Try again.</string>
     <string name="prompt_hint">Code or password</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_stop">Stop</string>
     <string name="action_ok">OK</string>
 
     <!-- AirPlay / DLNA / Cast errors -->

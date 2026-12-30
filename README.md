@@ -23,6 +23,14 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   Audio streams show a white headphones icon on a black square in the stream list. On the TV,
   Cast, AirPlay, and DLNA receivers get artwork generated on the phone: a black screen with the
   same white audio icon, served by the local proxy at `/<token>/art` (no bundled image files).
+  For **audio-only HLS** (which Chromecast would show as a black screen), the proxy wraps each
+  segment in a video track with the same still headphones icon, so the TV shows the icon while
+  the audio plays.
+- **Cast a web page as video** — Tap the page icon in the top bar to open a landscape preview
+  of the current page, then **Cast**: the app captures the preview on-device with `MediaProjection`
+  (system consent once per session), encodes H.264, packages MPEG-TS segments and serves a live
+  HLS playlist from the local proxy. Chromecast plays it as a live video stream; **Stop** ends the
+  cast and returns to the portrait main screen.
 - **Three cast protocols**
   - **Google Cast** — Chromecast and Google TV via the Cast SDK Default Media Receiver.
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
@@ -76,16 +84,21 @@ or other supported audio file.
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
   local discovery. The device picker shows a hint when nothing is found.
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
-- **Audio-only HLS** shows a black TV screen on Chromecast. The Default Media Receiver treats
-  HLS as video and ignores the artwork image, even though it downloads it. Progressive audio
-  streams (MP3, M4A, AAC, OGG, FLAC, WAV) and local audio files show the black screen with the
-  white headphones icon. Future: an on-device video wrapper can put the icon into a video track
-  with the same audio (see `todo.md`, Phase 5).
+- **Audio-only HLS** is wrapped on the proxy: each audio segment is muxed with a still H.264
+  video track (black screen, white headphones icon) and served as MPEG-TS, so Chromecast shows
+  the icon while the audio plays (verified on a Chromecast TV). Wrapping is skipped when the
+  playlist uses encryption, `EXT-X-MAP`, byte ranges or discontinuities. Progressive audio
+  streams (MP3, M4A, AAC, OGG, FLAC, WAV) and local audio files keep using the artwork image.
 - **Live/endless streams** (for example NPR's Icecast MP3/AAC streams and its live HLS stream)
   work through the proxy: they play with no total duration and a moving position, and stop
-  works. Live progressive streams show the headphones artwork. Live audio-only HLS plays with
-  a black screen until the video-wrapper pipeline exists. Forward/rewind during a live stream
-  only moves within the buffered window.
+  works. Live progressive streams show the headphones artwork; audio-only live HLS playlists
+  that use ADTS `.aac` segments are wrapped like VOD audio-only HLS. Forward/rewind during a
+  live stream only moves within the buffered window.
+- **Page as video** captures the landscape page preview (including its top bar and the phone
+  status bar) and outputs video only — page audio is not captured on Android 8 (the test phone);
+  Android 10+ could use `AudioPlaybackCapture`, not implemented. AirPlay and DLNA playback of
+  the live page stream are untested (Chromecast verified). The live playlist keeps a rolling
+  window of 16 segments (~30 s).
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
   for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the
@@ -112,8 +125,8 @@ instead of AGP's built-in Kotlin).
 `testpages/` contains a small local server with generated media and realistic stream setups:
 plain MP4, multi-variant HLS, AES-128 HLS, fMP4 HLS, DASH, progressive audio (MP3 + M4A),
 audio-only HLS, click-to-play, Referer (hotlink) protection, query-token chains, no-CORS HLS,
-a blob/MSE page, iframe/relative/multi-media pages, and a login-protected "VIP" page
-(demo / demo123).
+a blob/MSE page, iframe/relative/multi-media pages, a live clock slideshow page (for page
+casting), and a login-protected "VIP" page (demo / demo123).
 
 ```bash
 python3 testpages/server.py          # http://127.0.0.1:8099/ (needs ffmpeg on first run)

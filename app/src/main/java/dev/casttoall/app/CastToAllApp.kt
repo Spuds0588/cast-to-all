@@ -8,6 +8,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dev.casttoall.app.cast.AirPlayPlaybackService
 import dev.casttoall.app.cast.CastManager
+import dev.casttoall.app.pagecast.PageCastController
 import dev.casttoall.app.proxy.LocalHttpProxy
 import dev.casttoall.app.util.AppLog
 import io.github.aivanyuk.airkast.Airkast
@@ -51,6 +52,8 @@ class CastToAllApp : Application() {
     val localHttpProxy: LocalHttpProxy by lazy { LocalHttpProxy(this) }
 
     val castManager: CastManager by lazy { CastManager(this) }
+
+    val pageCast: PageCastController by lazy { PageCastController(this) }
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
