@@ -1,0 +1,374 @@
+package dev.casttoall.app.cast
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import dev.casttoall.app.R
+import dev.casttoall.app.util.AppLog
+import dev.casttoall.app.util.NetworkUtils
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.util.Collections
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * DLNA/UPnP fallback: pure-Kotlin SSDP discovery (M-SEARCH) + device description fetch +
+ * SOAP AVTransport control (SetAVTransportURI, Play, Pause, Stop, Seek, GetTransportInfo,
+ * GetPositionInfo).
+ */
+class DlnaBackend(context: Context) : CastBackend {
+    override val protocol: CastProtocol = CastProtocol.DLNA
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _state = MutableStateFlow(CastBackendState())
+    override val state: StateFlow<CastBackendState> = _state.asStateFlow()
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .writeTimeout(4, TimeUnit.SECONDS)
+        .build()
+
+    private data class Renderer(val device: CastDevice, val controlUrl: String)
+
+    private val renderers = Collections.synchronizedMap(LinkedHashMap<String, Renderer>())
+    private var discoveryJob: Job? = null
+    private var pollJob: Job? = null
+    private var ssdpSocket: DatagramSocket? = null
+    private val pollFailures = AtomicInteger(0)
+
+    override fun startDiscovery() {
+        if (discoveryJob?.isActive == true) return
+        _state.update { it.copy(scanning = true, scanComplete = false, discoveryNote = null) }
+        discoveryJob = scope.launch {
+            while (isActive) {
+                try {
+                    scanOnce()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.w("DLNA", "scan failed: ${e.javaClass.simpleName}: ${e.message}")
+                }
+                _state.update { it.copy(scanComplete = true) }
+                delay(SCAN_INTERVAL_MS)
+            }
+        }
+    }
+
+    override fun stopDiscovery() {
+        discoveryJob?.cancel()
+        discoveryJob = null
+        runCatching { ssdpSocket?.close() }
+        ssdpSocket = null
+        _state.update { it.copy(scanning = false) }
+    }
+
+    private suspend fun scanOnce() {
+        if (NetworkUtils.localIpv4Address() == null) {
+            AppLog.w("DLNA", "no Wi-Fi/Ethernet IPv4 address; skipping SSDP")
+            return
+        }
+        val lock = acquireMulticastLock()
+        val locations = LinkedHashMap<String, SsdpResponse>()
+        var socket: DatagramSocket? = null
+        try {
+            socket = DatagramSocket().apply {
+                reuseAddress = true
+                soTimeout = SSDP_POLL_MS
+            }
+            ssdpSocket = socket
+            val group = InetAddress.getByName(SSDP_ADDRESS)
+            for (target in listOf(SEARCH_MEDIA_RENDERER, "ssdp:all")) {
+                val message = mSearch(target).toByteArray(Charsets.UTF_8)
+                runCatching { socket.send(DatagramPacket(message, message.size, group, SSDP_PORT)) }
+            }
+            val deadline = System.currentTimeMillis() + SSDP_WAIT_MS
+            val buffer = ByteArray(4096)
+            while (System.currentTimeMillis() < deadline) {
+                val packet = DatagramPacket(buffer, buffer.size)
+                try {
+                    socket.receive(packet)
+                } catch (_: SocketTimeoutException) {
+                    continue
+                }
+                val text = String(packet.data, packet.offset, packet.length, Charsets.UTF_8)
+                val parsed = SsdpResponseParser.parse(text) ?: continue
+                locations.putIfAbsent(parsed.location, parsed)
+            }
+            AppLog.i("DLNA", "SSDP scan saw ${locations.size} location(s)")
+            resolveLocations(locations.keys.toList())
+        } finally {
+            runCatching { socket?.close() }
+            if (ssdpSocket === socket) ssdpSocket = null
+            releaseMulticastLock(lock)
+        }
+    }
+
+    private suspend fun resolveLocations(locations: List<String>) {
+        coroutineScope {
+            locations.take(MAX_LOCATIONS).map { location ->
+                async {
+                    val info = fetchDeviceInfo(location) ?: return@async
+                    val id = info.udn ?: location
+                    val device = CastDevice(
+                        id = id,
+                        name = info.friendlyName,
+                        detail = listOfNotNull(info.modelName, "DLNA").distinct().joinToString(" · "),
+                        protocol = CastProtocol.DLNA,
+                    )
+                    renderers[id] = Renderer(device, info.controlUrl)
+                    AppLog.i(
+                        "DLNA",
+                        "renderer found: ${info.friendlyName} (${info.modelName ?: "unknown model"}) " +
+                            "control=${AppLog.safeUrl(info.controlUrl)}",
+                    )
+                }
+            }.awaitAll()
+        }
+        val devices = synchronized(renderers) {
+            renderers.values.map { it.device }.sortedBy { it.name.lowercase(Locale.US) }
+        }
+        _state.update { it.copy(devices = devices, scanComplete = true) }
+    }
+
+    private fun fetchDeviceInfo(location: String): DlnaDeviceInfo? {
+        return try {
+            val request = Request.Builder()
+                .url(location)
+                .header("User-Agent", "CastToAll/1.0 UPnP/1.1")
+                .build()
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val body = response.body?.string() ?: return null
+                DlnaXmlParser.parseDeviceDescription(body, response.request.url.toString())
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun cast(device: CastDevice, media: CastMedia) {
+        val renderer = renderers[device.id]
+        if (renderer == null) {
+            _state.update {
+                it.copy(status = PlaybackStatus.ERROR, error = appContext.getString(R.string.error_dlna_no_device))
+            }
+            return
+        }
+        AppLog.i("DLNA", "cast to ${device.name} mime=${media.mimeType} url=${AppLog.safeUrl(media.url)}")
+        _state.update {
+            it.copy(
+                activeDevice = device,
+                status = PlaybackStatus.CONNECTING,
+                mediaTitle = media.title,
+                positionMs = null,
+                durationMs = null,
+                prompt = null,
+                error = null,
+            )
+        }
+        pollJob?.cancel()
+        pollJob = scope.launch {
+            val setResult = soap(
+                renderer.controlUrl,
+                "SetAVTransportURI",
+                DlnaSoap.setAvTransportUri(media.url, media.title, media.mimeType),
+            )
+            if (setResult == null) {
+                _state.update {
+                    it.copy(
+                        activeDevice = null,
+                        status = PlaybackStatus.ERROR,
+                        error = appContext.getString(R.string.error_receiver_unreachable),
+                    )
+                }
+                return@launch
+            }
+            val playResult = soap(renderer.controlUrl, "Play", DlnaSoap.play())
+            if (playResult == null) {
+                _state.update {
+                    it.copy(
+                        activeDevice = null,
+                        status = PlaybackStatus.ERROR,
+                        error = appContext.getString(R.string.error_receiver_unreachable),
+                    )
+                }
+                return@launch
+            }
+            AppLog.i("DLNA", "playback started on ${device.name}")
+            _state.update { it.copy(status = PlaybackStatus.PLAYING) }
+            pollFailures.set(0)
+            while (isActive && _state.value.activeDevice?.id == device.id) {
+                val infoXml = soap(renderer.controlUrl, "GetTransportInfo", DlnaSoap.getTransportInfo())
+                if (infoXml == null) {
+                    if (pollFailures.incrementAndGet() >= MAX_POLL_FAILURES) {
+                        AppLog.w("DLNA", "lost connection to ${device.name}")
+                        _state.update {
+                            it.copy(status = PlaybackStatus.ERROR, error = appContext.getString(R.string.error_lost_connection))
+                        }
+                    }
+                } else {
+                    pollFailures.set(0)
+                    val transport = DlnaSoapParser.transportState(infoXml)
+                    val status = when (transport) {
+                        "PLAYING" -> PlaybackStatus.PLAYING
+                        "PAUSED_PLAYBACK", "PAUSED" -> PlaybackStatus.PAUSED
+                        "TRANSITIONING" -> PlaybackStatus.LOADING
+                        "STOPPED", "NO_MEDIA_PRESENT" -> PlaybackStatus.IDLE
+                        else -> _state.value.status
+                    }
+                    val posXml = soap(renderer.controlUrl, "GetPositionInfo", DlnaSoap.getPositionInfo())
+                    val position = DlnaSoapParser.position(posXml)
+                    _state.update { s ->
+                        if (s.activeDevice?.id != device.id) {
+                            s
+                        } else {
+                            s.copy(
+                                status = if (s.status == PlaybackStatus.ERROR) PlaybackStatus.ERROR else status,
+                                positionMs = position.positionMs?.takeIf { it >= 0 } ?: s.positionMs,
+                                durationMs = position.durationMs?.takeIf { it > 0 } ?: s.durationMs,
+                            )
+                        }
+                    }
+                }
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    override fun play() = sendCommand("Play", DlnaSoap.play(), PlaybackStatus.PLAYING)
+
+    override fun pause() = sendCommand("Pause", DlnaSoap.pause(), PlaybackStatus.PAUSED)
+
+    override fun seekTo(positionMs: Long) = sendCommand("Seek", DlnaSoap.seek(positionMs), null)
+
+    private fun sendCommand(action: String, body: String, optimistic: PlaybackStatus?) {
+        val renderer = activeRenderer() ?: return
+        scope.launch {
+            val result = soap(renderer.controlUrl, action, body)
+            if (result == null) {
+                _state.update {
+                    it.copy(status = PlaybackStatus.ERROR, error = appContext.getString(R.string.error_receiver_unreachable))
+                }
+            } else if (optimistic != null) {
+                _state.update { if (it.activeDevice != null) it.copy(status = optimistic) else it }
+            }
+        }
+    }
+
+    private fun activeRenderer(): Renderer? {
+        val id = _state.value.activeDevice?.id ?: return null
+        return renderers[id]
+    }
+
+    override fun stop() {
+        val renderer = activeRenderer()
+        AppLog.i("DLNA", "stop casting")
+        pollJob?.cancel()
+        pollJob = null
+        _state.update {
+            it.copy(
+                activeDevice = null,
+                status = PlaybackStatus.IDLE,
+                mediaTitle = null,
+                positionMs = null,
+                durationMs = null,
+                error = null,
+            )
+        }
+        if (renderer != null) {
+            scope.launch { soap(renderer.controlUrl, "Stop", DlnaSoap.stop()) }
+        }
+    }
+
+    override fun release() {
+        stopDiscovery()
+        pollJob?.cancel()
+        pollJob = null
+        http.dispatcher.cancelAll()
+    }
+
+    private fun soap(controlUrl: String, action: String, body: String): String? {
+        return try {
+            val request = Request.Builder()
+                .url(controlUrl)
+                .header("SOAPACTION", DlnaSoap.soapAction(action))
+                .header("Content-Type", "text/xml; charset=\"utf-8\"")
+                .header("User-Agent", "CastToAll/1.0 UPnP/1.1")
+                .post(body.toRequestBody(XML_MEDIA_TYPE))
+                .build()
+            http.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    AppLog.w("DLNA", "SOAP $action failed: HTTP ${response.code}")
+                    null
+                } else {
+                    text
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.w("DLNA", "SOAP $action error: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
+    }
+
+    private fun acquireMulticastLock(): WifiManager.MulticastLock? {
+        return try {
+            val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val lock = wifi?.createMulticastLock("CastToAllDLNA")
+            lock?.setReferenceCounted(false)
+            lock?.acquire()
+            lock
+        } catch (e: Exception) {
+            AppLog.w("DLNA", "multicast lock unavailable: ${e.message}")
+            null
+        }
+    }
+
+    private fun releaseMulticastLock(lock: WifiManager.MulticastLock?) {
+        runCatching { if (lock?.isHeld == true) lock.release() }
+    }
+
+    private fun mSearch(searchTarget: String): String =
+        "M-SEARCH * HTTP/1.1\r\n" +
+            "HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n" +
+            "MAN: \"ssdp:discover\"\r\n" +
+            "MX: 2\r\n" +
+            "ST: $searchTarget\r\n" +
+            "USER-AGENT: Android/1.0 UPnP/1.1 CastToAll/1.0\r\n\r\n"
+
+    companion object {
+        private const val SSDP_ADDRESS = "239.255.255.250"
+        private const val SSDP_PORT = 1900
+        private const val SEARCH_MEDIA_RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
+        private const val SSDP_WAIT_MS = 3200L
+        private const val SSDP_POLL_MS = 300
+        private const val SCAN_INTERVAL_MS = 7000L
+        private const val POLL_INTERVAL_MS = 1000L
+        private const val MAX_LOCATIONS = 24
+        private const val MAX_POLL_FAILURES = 3
+        private val XML_MEDIA_TYPE = "text/xml; charset=utf-8".toMediaType()
+    }
+}

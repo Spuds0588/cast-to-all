@@ -1,0 +1,194 @@
+# agents.md — AI Coding Agent Guidelines for Cast to All
+
+> Read this file, `todo.md`, and `history.md` before any work. Update `todo.md` and
+> `history.md` aggressively after each step, finding, or decision. Never backtrack silently:
+> record why a choice changed.
+
+## 1. Project Identity
+
+- **Name:** Cast to All
+- **Package / applicationId:** `dev.casttoall.app`
+- **Type:** Android app (Kotlin, Gradle Kotlin DSL, ViewBinding, AppCompat + Material Components)
+- **MVP goal:** Share or paste a video page / stream URL / local media file, sniff the stream,
+  proxy it locally when needed (CORS + header injection + HLS rewrite), and cast it to
+  **Google Cast (Chromecast)**, **AirPlay 2**, or **DLNA/UPnP** receivers with no app on the TV.
+- **UI language:** minimalist black background with white elements (dark-theme power users).
+- **License:** MIT.
+
+## 2. Role & Engineering Principles
+
+- **YAGNI strictly enforced.** Do NOT add a full browser UI (tabs, bookmarks, history, home
+  page, ad-block lists), accounts, analytics, DRM bypass, screen mirroring, server-side
+  rendering, FFmpeg transcoding, or a Play-Services-free flavor in v1.
+- **Prefer simple, concise solutions.** Kotlin stdlib + coroutines + ViewBinding. No Hilt/Dagger,
+  no Room, no RxJava, no Jetpack Compose.
+- Every feature must serve: **Ingress -> Sniff/Proxy -> Cast**.
+- Read the relevant files first, then edit. Keep changes scoped to the request.
+
+## 3. Hard Technical Constraints (Do Not Violate)
+
+1. **SDK levels:** `minSdk = 24`, `targetSdk = 35`, `compileSdk = 37`.
+   - `compileSdk 37` is required by `airkast 0.6.0` (AAR metadata).
+   - `minSdk 24` is required by `play-services-cast-framework 23.0.0` (spec originally said 23;
+     raised because the pinned Cast SDK declares minSdk 24).
+   - If `targetSdk` is ever bumped to 37 (Android 17), add `ACCESS_LOCAL_NETWORK` and request it
+     through `LocalNetworkPermission(context)` before airkast/DLNA discovery.
+2. **Toolchain (verified on this machine):**
+   - Gradle 9.6.1 (wrapper), AGP **9.3.1**, Kotlin Gradle plugin **2.4.21**.
+   - `gradle.properties` MUST keep `android.builtInKotlin=false` and `android.newDsl=false`:
+     - Cast SDK 23.0.0 ships Kotlin **2.4 metadata**; AGP 9.3.1's built-in Kotlin (2.2.10)
+       cannot read it, so the project uses KGP 2.4.21 instead of built-in Kotlin.
+     - The legacy `org.jetbrains.kotlin.android` plugin requires the legacy AGP DSL
+       (`android.newDsl=false`).
+   - JDK 17 at `~/android-dev/jdk-17`; Android SDK at `~/android-dev/sdk`
+     (platforms android-35/36/37.0, build-tools 35/36/37). `local.properties` holds `sdk.dir`
+     (gitignored). Set `JAVA_HOME` when invoking Gradle.
+   - Java/Kotlin bytecode target: 11 (`kotlin { compilerOptions { jvmTarget = JVM_11 } }`).
+   - If AGP is later upgraded to a version bundling Kotlin 2.4+ (e.g. AGP 9.6+), the project can
+     go back to built-in Kotlin (`android.builtInKotlin=true`, `android.newDsl=true`, drop the
+     Kotlin plugin). Verify first; do not mix.
+3. **Pinned dependency versions (do not drift without a recorded reason):**
+   - `io.github.aivanyuk:airkast-android:0.6.0` (Maven Central)
+   - `io.github.aivanyuk:airkast-media3:0.6.0` (Maven Central)
+   - `androidx.media3:media3-common:1.11.1`, `androidx.media3:media3-session:1.11.1`
+   - `com.google.android.gms:play-services-cast-framework:23.0.0`
+   - `androidx.mediarouter:mediarouter:1.9.1` (pinned to avoid `BadParcelableException` and
+     output-switcher race crashes)
+   - `com.squareup.okhttp3:okhttp:4.12.0`
+   - `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2`
+   - `androidx.appcompat:appcompat:1.7.1`, `com.google.android.material:material:1.12.0`,
+     `androidx.core:core-ktx:1.13.1`, `androidx.lifecycle:lifecycle-runtime-ktx:2.10.0`
+4. **AppCompat theme requirement:** `MainActivity` extends `AppCompatActivity` with an
+   AppCompat-compatible Material theme so `MediaRouteButton` / Cast dialogs never crash.
+5. **airkast lifecycle rule:** `Airkast` and `AirkastPlayer` MUST be process-wide singletons in
+   `CastToAllApp`, never owned by an Activity or by `AirkastSessionService`. The service only
+   hosts the `MediaSession`.
+   - Preserve `identity.deviceId` across launches (`Airkast(context)` default does this from
+     `ANDROID_ID` + package).
+6. **Proxy & network rules:**
+   - `LocalHttpProxy` emits `Access-Control-Allow-Origin: *` and answers `OPTIONS` preflight on
+     every route (needed for Chromecast Default Media Receiver and LG webOS AirPlay).
+   - Every request must carry the per-session random path token; otherwise `403`.
+   - Bind the proxy to the Wi-Fi/Ethernet IPv4 address on an ephemeral port. Restart it if the
+     IP address changes. Refuse when no LAN address exists.
+   - Never buffer large media in RAM; stream with bounded (32 KB) buffers.
+   - Never log raw cookies, authorization tokens, or AirPlay PINs/passwords. Log presence/len.
+   - `DlnaBackend` XML-escapes URLs and titles (`&` -> `&amp;`, etc.) before embedding them in
+     SOAP `AVTransport` XML. SOAP action goes in the `SOAPACTION` header.
+7. **Verified library API facts (do not re-research):**
+   - **airkast 0.6.0:**
+     - `io.github.aivanyuk.airkast.android.Airkast(context) { logger = ... }` is a factory
+       function returning `io.github.aivanyuk.airkast.Airkast`.
+     - `io.github.aivanyuk.airkast.android.ReceiverDiscovery(context, logger)`:
+       `receivers: Flow<List<Receiver>>` (scan while collected), `known: StateFlow`.
+       `Receiver` has `name, host, port, properties, id, model, isSupported, compatibility, audioCompatibility`.
+     - `io.github.aivanyuk.airkast.media3.AirkastPlayer(context, airkast) { ... }` returns a
+       media3 `Player` with `connection: StateFlow<Connection>` (`Idle`, `Connecting`,
+       `AwaitingSecret`, `Connected`, `Streaming`), `connect(receiver, pairWith)`,
+       `enterSecret(value)`, `disconnect()`, `session`.
+     - `io.github.aivanyuk.airkast.media3.AirkastSessionService`: abstract `MediaSessionService`;
+       subclass with `override val player: AirkastPlayer`. Manifest needs
+       `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `foregroundServiceType="mediaPlayback"`
+       and intent-filter action `androidx.media3.session.MediaSessionService`.
+     - **Starting the playback service:** connect a media3 `MediaController` with
+       `SessionToken(app, ComponentName(app, AirPlayPlaybackService::class.java))`. The
+       `CastToAllApp` holds this controller for the process lifetime; it starts the service,
+       whose MediaSession shows the cast notification while playing.
+     - `Airkast.connect(receiver, ask)` handles `NeedsPin`/`NeedsPassword` discovered receivers
+       automatically through `AirkastPlayer.connect(receiver)`; `AwaitingSecret(receiver, secret, rejected)`
+       drives the prompt; wrong secrets keep the prompt and increment `rejected`.
+     - `MediaFormat.of(url, mimeType)` -> `Hls` or `File`. airkast does NOT support MPEG-DASH
+       (`.mpd`), AirPlay 1-only receivers, "Current User" receivers, or Apple TV (unverified).
+     - `AirkastException` subclasses: `PairingFailed`, `SecretRejected`, `Rejected`, `Timeout`,
+       `Unreachable`, `UnexpectedReply`, `Disconnected`, `MasterUnreadable`, `NotPermitted`,
+       `DiscoveryFailed`.
+     - `Airkast.Logger` is a fun interface `log(level, tag, message, error)` with `minLevel`.
+   - **Google Cast SDK 23.0.0:**
+     - There is NO `CastOptionsProvider` class. Implement
+       `com.google.android.gms.cast.framework.OptionsProvider` (`getCastOptions`,
+       `getAdditionalSessionProviders`) and register it in the manifest with meta-data
+       `com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME`.
+     - Default receiver id: `com.google.android.gms.cast.CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID`.
+     - Discovery/routes: `CastContext.getSharedInstance(context).mergedSelector` +
+       `MediaRouter.getInstance(context)` (`addCallback(selector, cb, CALLBACK_FLAG_REQUEST_DISCOVERY)`,
+       `getRoutes`, `selectRoute`).
+     - Session: `CastContext.getSharedInstance().sessionManager` with
+       `SessionManagerListener<CastSession>`. In 23.0.0 `onSessionStarted(session, sessionId)`
+       and `onSessionResuming(session, sessionId)` take a **non-null `String`**.
+     - **`MediaMetadata` has no `Builder` in 23.0.0.** Use
+       `MediaMetadata().apply { putString(MediaMetadata.KEY_TITLE, title) }`.
+     - Load: `RemoteMediaClient.load(MediaLoadRequestData.Builder().setMediaInfo(MediaInfo.Builder(url)
+       .setContentType(mime).setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+       .setMetadata(metadata).build()).setAutoplay(true).build())`.
+     - Controls: `remoteMediaClient.play()/pause()/seek(ms)/stop()`,
+       `MediaStatus.PLAYER_STATE_IDLE/PLAYING/PAUSED/BUFFERING/LOADING`,
+       `RemoteMediaClient.registerCallback/unregisterCallback(Callback)` (`onStatusUpdated`,
+       `onQueueStatusUpdated`), `addProgressListener(ProgressListener, intervalMs)`,
+       `getApproximateStreamPosition()`, `getStreamDuration()`.
+     - `MediaRouteButton.setRouteSelector(...)`; tint with `app:mediaRouteButtonTint="@color/white"`.
+   - **Renames from the original master doc:** project codename `ShareCast` became
+     **Cast to All**; log tags are `[CastToAll:<Module>]`; classes live under
+     `dev.casttoall.app`.
+
+## 4. Logging & Diagnostics Rules
+
+- All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
+  shown in the in-app Logs dialog with Copy / Clear.
+- Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `AirPlay`, `DLNA`.
+  Format: `CastToAll:<Module>`.
+- NEVER log raw cookies, `Authorization` headers, or PINs/passwords. Use
+  `AppLog.headerSummary(headers)` and `AppLog.safeUrl(url)`.
+- Include actionable context: HTTP status, target protocol, MIME type, proxied vs direct,
+  receiver id/name, error class/message.
+
+## 5. Build, Test & Verification Commands
+
+Run from the project root with the machine toolchain:
+
+```bash
+export JAVA_HOME="$HOME/android-dev/jdk-17"
+export ANDROID_HOME="$HOME/android-dev/sdk"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+
+./gradlew testDebugUnitTest assembleDebug lintDebug
+```
+
+- Do not claim a code change is complete before the relevant Gradle tasks pass.
+- Real-hardware verification is done over ADB with the user's older Android phone. Ask the user
+  to connect it when the build, tests, and lint pass and on-device validation is next.
+- **Emulator smoke testing (optional, before hardware):**
+  - AVD `handheld-phone` exists (Android 16 / API 36, `google_apis`, x86_64). KVM works despite
+    no `kvm` group membership (ACL). Headless command:
+    `emulator -avd handheld-phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-save`.
+  - The emulator could not reach the host via `10.0.2.2`; use `adb reverse tcp:<port> tcp:<port>`
+    and `http://127.0.0.1:<port>/` on the device instead.
+  - `adb shell su 0 …` works on this `google_apis` image. `toybox nc` is available for raw HTTP
+    checks against the on-device proxy. The proxy binds to the Wi-Fi IP (e.g. `10.0.2.15`) on a
+    random port; the session token is never logged (read it from the URL bar if a test needs it).
+  - `MainActivity.openExternal` excludes our own component from the chooser
+    (`Intent.EXTRA_EXCLUDE_COMPONENTS`); keep that or the chooser will offer Cast to All itself.
+  - After testing, kill the emulator and host test servers; keep temp files in `/tmp`.
+- **Test phone (real hardware):** Samsung Galaxy S7 edge `SM-G935T` (Android 8.0 / API 26,
+  arm64), screen override 720x1280 @ 320 dpi. **It also runs other personal services — do not change phone settings, data, or other apps, and do not reboot it.** Only install the
+  debug APK; tell the user about anything else you change. If you temporarily change a setting
+  (e.g. `stay_on_while_plugged_in`) or push a test file, record the original value and restore/
+  delete it when done. Do not cast the user's personal media; use a public test stream or a
+  temporary generated test clip. The phone's screen lock is swipe-only and times out quickly;
+  wake with `input keyevent 224` + swipe up when needed.
+  - **CAST TARGET RULE: use only "Basement TV" (the primary test Chromecast) for all
+    casting tests. Never cast to any other receiver (including other Chromecasts on the LAN)
+    without asking the user first.**
+- **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
+  (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Do not push, force-push, or
+  rewrite history without the user's request; never commit `local.properties`, keystores, or
+  build output.
+
+## 6. Repo Etiquette
+
+- Never silently drop a feature or stub protocol logic with `TODO` without telling the user.
+- If a change adds a permission or ProGuard rule, update `AndroidManifest.xml` /
+  `proguard-rules.pro` in the same turn.
+- Push back on scope creep that violates YAGNI; propose the simpler alternative first.
+- Never log or commit secrets. Do not push, deploy, or create remote repos without the user's
+  explicit request.
+- Keep `todo.md` and `history.md` current: tick tasks, record findings, note unverified items.

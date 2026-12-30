@@ -1,0 +1,717 @@
+package dev.casttoall.app
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.button.MaterialButton
+import dev.casttoall.app.cast.ActiveCast
+import dev.casttoall.app.cast.CastDevice
+import dev.casttoall.app.cast.CastMedia
+import dev.casttoall.app.cast.CastProtocol
+import dev.casttoall.app.cast.PlaybackStatus
+import dev.casttoall.app.cast.SecretKind
+import dev.casttoall.app.databinding.ActivityMainBinding
+import dev.casttoall.app.databinding.ItemCandidateBinding
+import dev.casttoall.app.sniffer.MediaCandidate
+import dev.casttoall.app.sniffer.SniffEvent
+import dev.casttoall.app.sniffer.SnifferEngine
+import dev.casttoall.app.ui.DevicePickerSheet
+import dev.casttoall.app.util.AppLog
+import dev.casttoall.app.util.DetectedMedia
+import dev.casttoall.app.util.MediaKind
+import dev.casttoall.app.util.MediaUrlMatcher
+import kotlinx.coroutines.launch
+import java.net.URI
+import java.util.Locale
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var app: CastToAllApp
+    private lateinit var sniffer: SnifferEngine
+    private val candidates = ArrayList<MediaCandidate>()
+    private var desktopMode = false
+    private var isUserSeeking = false
+    private var secretDialog: AlertDialog? = null
+    private var secretDialogKey: String? = null
+    private var askedNotificationPermission = false
+    private var lastActive: ActiveCast? = null
+
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) addLocalFile(uri)
+    }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            AppLog.i("Ingress", "notification permission granted=$granted")
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        app = application as CastToAllApp
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        AppLog.i("Ingress", "activity created action=${intent?.action ?: "none"}")
+
+        setupTopBar()
+        setupIngress()
+        setupSniffer()
+        setupNowPlaying()
+        setDesktopMode(false, reload = false)
+        renderCandidates()
+        handleIntent(intent)
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    app.castManager.active.collect { active ->
+                        val hadActiveCast = lastActive != null
+                        lastActive = active
+                        renderActive(active)
+                        handleSecretPrompt(active)
+                        if (active == null && hadActiveCast && app.castManager.errors.value.isNullOrBlank()) {
+                            setStatus(getString(R.string.status_cast_stopped))
+                        }
+                    }
+                }
+                launch {
+                    app.castManager.errors.collect { error ->
+                        if (!error.isNullOrBlank()) setStatus(getString(R.string.status_cast_error, error))
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.castManager.startDiscovery()
+    }
+
+    override fun onStop() {
+        app.castManager.stopDiscovery()
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        binding.snifferWebView.onResume()
+    }
+
+    override fun onPause() {
+        binding.snifferWebView.onPause()
+        super.onPause()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onDestroy() {
+        secretDialog?.dismiss()
+        secretDialog = null
+        binding.snifferWebView.stopLoading()
+        binding.snifferWebView.destroy()
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- setup
+
+    private fun setupTopBar() {
+        val selector = app.castManager.googleCastBackend.routeSelector
+        if (selector != null) {
+            binding.castButton.setRouteSelector(selector)
+            binding.castButton.visibility = View.VISIBLE
+        } else {
+            binding.castButton.visibility = View.GONE
+        }
+        binding.logButton.setOnClickListener { showLogsDialog() }
+    }
+
+    private fun setupIngress() {
+        binding.loadUrlButton.setOnClickListener { handleUrlInput() }
+        binding.urlInput.setOnEditorActionListener { _, actionId, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || enter) {
+                handleUrlInput()
+                true
+            } else {
+                false
+            }
+        }
+        binding.uaMobileButton.setOnClickListener { setDesktopMode(false) }
+        binding.uaDesktopButton.setOnClickListener { setDesktopMode(true) }
+        binding.openFileButton.setOnClickListener {
+            runCatching { filePicker.launch(arrayOf("video/*", "audio/*")) }
+                .onFailure { AppLog.w("Ingress", "file picker failed: ${it.message}") }
+        }
+    }
+
+    private fun setupSniffer() {
+        sniffer = SnifferEngine(
+            webView = binding.snifferWebView,
+            onCandidate = { candidate -> addCandidate(candidate) },
+            onEvent = { event -> onSniffEvent(event) },
+        )
+    }
+
+    private fun setupNowPlaying() {
+        binding.playPauseButton.setOnClickListener { app.castManager.togglePlayPause() }
+        binding.stopCastButton.setOnClickListener { app.castManager.stop() }
+        binding.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) binding.positionText.text = formatTime(progress.toLong())
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = true
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = false
+                val progress = seekBar?.progress ?: return
+                app.castManager.seekTo(progress.toLong())
+            }
+        })
+    }
+
+    // ---------------------------------------------------------------- ingress
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val type = intent.type.orEmpty().lowercase(Locale.US)
+                val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if ((type.startsWith("video/") || type.startsWith("audio/")) && stream != null) {
+                    addLocalFile(stream, mimeFromIntent = intent.type)
+                    return
+                }
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.dataString
+                val url = extractHttpUrl(text)
+                if (url != null) {
+                    binding.urlInput.setText(url)
+                    openUrl(url)
+                } else if (!text.isNullOrBlank()) {
+                    setStatus(getString(R.string.status_invalid_url))
+                }
+            }
+
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data ?: return
+                val scheme = uri.scheme?.lowercase(Locale.US)
+                if (scheme == "content" || scheme == "file") {
+                    addLocalFile(uri, mimeFromIntent = intent.type)
+                } else if (scheme == "http" || scheme == "https") {
+                    val url = uri.toString()
+                    binding.urlInput.setText(url)
+                    val mime = intent.type
+                    val detected = MediaUrlMatcher.detect(url) ?: if (
+                        !mime.isNullOrBlank() && (
+                            mime.startsWith("video/") || mime.startsWith("audio/") ||
+                                MediaUrlMatcher.isHlsMime(mime) || MediaUrlMatcher.isDashMime(mime)
+                            )
+                    ) {
+                        DetectedMedia(MediaUrlMatcher.kindForMime(mime), mime)
+                    } else {
+                        null
+                    }
+                    if (detected != null) addDirectCandidate(url, detected) else openUrl(url)
+                }
+            }
+        }
+    }
+
+    private fun handleUrlInput() {
+        var raw = binding.urlInput.text?.toString()?.trim().orEmpty()
+        if (raw.isEmpty()) return
+        if (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true)) {
+            if (raw.contains("://")) {
+                setStatus(getString(R.string.status_invalid_url))
+                return
+            }
+            raw = "https://$raw"
+        }
+        binding.urlInput.setText(raw)
+        hideKeyboard()
+        openUrl(raw)
+    }
+
+    private fun openUrl(url: String) {
+        hideKeyboard()
+        val direct = MediaUrlMatcher.detect(url)
+        if (direct != null) {
+            addDirectCandidate(url, direct)
+            return
+        }
+        candidates.removeAll { !it.isLocal }
+        renderCandidates()
+        setStatus(getString(R.string.status_sniffing, hostOf(url)))
+        AppLog.i("Ingress", "sniff page ${AppLog.safeUrl(url)} desktop=$desktopMode")
+        sniffer.loadPage(url, desktopMode)
+    }
+
+    private fun extractHttpUrl(text: String?): String? {
+        if (text.isNullOrBlank()) return null
+        val match = Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE).find(text) ?: return null
+        return match.value.trimEnd('.', ',', ';', ')', ']', '}')
+    }
+
+    private fun hostOf(url: String): String =
+        runCatching { URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url
+
+    private fun setDesktopMode(desktop: Boolean, reload: Boolean = true) {
+        desktopMode = desktop
+        styleToggle(binding.uaMobileButton, !desktop)
+        styleToggle(binding.uaDesktopButton, desktop)
+        if (reload) sniffer.setDesktopUserAgent(desktop)
+    }
+
+    // ---------------------------------------------------------------- candidates
+
+    private fun addCandidate(candidate: MediaCandidate) {
+        if (candidates.any { it.id == candidate.id }) return
+        candidates.add(candidate)
+        renderCandidates()
+        if (!candidate.isLocal) {
+            val pageStreams = candidates.count { !it.isLocal && it.pageUrl != null }
+            setStatus(getString(R.string.status_streams_found, pageStreams))
+        }
+    }
+
+    private fun addDirectCandidate(url: String, hit: DetectedMedia) {
+        val candidate = MediaCandidate(
+            id = url,
+            title = MediaUrlMatcher.titleFromUrl(url),
+            url = url,
+            mimeType = hit.mimeType,
+            kind = hit.kind,
+            pageUrl = null,
+        )
+        if (candidates.none { it.id == candidate.id }) {
+            candidates.add(candidate)
+            renderCandidates()
+        }
+        setStatus(getString(R.string.status_stream_added))
+    }
+
+    private fun addLocalFile(uri: Uri, mimeFromIntent: String? = null) {
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val name = displayName(uri)
+        val mime = mimeFromIntent?.takeIf { it.isNotBlank() }
+            ?: contentResolver.getType(uri)
+            ?: MediaUrlMatcher.mimeForName(name)
+            ?: "video/mp4"
+        val candidate = MediaCandidate(
+            id = "local:$uri",
+            title = name.ifBlank { getString(R.string.candidate_local_title) },
+            localUri = uri.toString(),
+            mimeType = mime,
+            kind = MediaUrlMatcher.kindForMime(mime),
+        )
+        if (candidates.none { it.id == candidate.id }) {
+            candidates.add(candidate)
+            renderCandidates()
+        }
+        setStatus(getString(R.string.status_local_added))
+        binding.scrollView.post { binding.scrollView.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun displayName(uri: Uri): String {
+        runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) {
+                        cursor.getString(index)?.let { if (it.isNotBlank()) return it }
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+    }
+
+    private fun renderCandidates() {
+        binding.candidatesContainer.removeAllViews()
+        binding.emptyStreamsText.visibility = if (candidates.isEmpty()) View.VISIBLE else View.GONE
+        binding.streamCountText.text = if (candidates.isEmpty()) "" else getString(R.string.stream_count, candidates.size)
+        val inflater = layoutInflater
+        for (candidate in candidates) {
+            val row = ItemCandidateBinding.inflate(inflater, binding.candidatesContainer, false)
+            row.candidateTitle.text = candidate.title
+            row.candidateBadge.text = kindLabel(candidate.kind)
+            row.candidateSubtitle.text = when {
+                candidate.isLocal -> getString(R.string.candidate_subtitle_local)
+                candidate.proxied -> getString(R.string.candidate_subtitle_proxied, sourceLabel(candidate))
+                else -> getString(R.string.candidate_subtitle_direct, sourceLabel(candidate))
+            }
+            if (candidate.isLocal) {
+                row.proxyButton.visibility = View.GONE
+                row.directButton.visibility = View.GONE
+            } else {
+                row.proxyButton.visibility = View.VISIBLE
+                row.directButton.visibility = View.VISIBLE
+                styleToggle(row.proxyButton, candidate.proxied)
+                styleToggle(row.directButton, !candidate.proxied)
+                row.proxyButton.setOnClickListener { updateProxied(candidate.id, true) }
+                row.directButton.setOnClickListener { updateProxied(candidate.id, false) }
+            }
+            row.castButton.setOnClickListener { startCastFlow(candidate) }
+            row.openExternalButton.setOnClickListener { openExternal(candidate) }
+            binding.candidatesContainer.addView(row.root)
+        }
+    }
+
+    private fun updateProxied(id: String, proxied: Boolean) {
+        val index = candidates.indexOfFirst { it.id == id }
+        if (index < 0) return
+        if (candidates[index].proxied == proxied) return
+        candidates[index] = candidates[index].copy(proxied = proxied)
+        AppLog.i("Ingress", "candidate mode set: ${candidates[index].title} proxied=$proxied")
+        renderCandidates()
+    }
+
+    private fun kindLabel(kind: MediaKind): String = when (kind) {
+        MediaKind.HLS -> getString(R.string.kind_hls)
+        MediaKind.DASH -> getString(R.string.kind_dash)
+        MediaKind.VIDEO -> getString(R.string.kind_video)
+        MediaKind.AUDIO -> getString(R.string.kind_audio)
+    }
+
+    private fun sourceLabel(candidate: MediaCandidate): String =
+        if (candidate.pageUrl != null) getString(R.string.source_page) else getString(R.string.source_direct)
+
+    private fun onSniffEvent(event: SniffEvent) {
+        when (event) {
+            is SniffEvent.Started -> setStatus(getString(R.string.status_sniffing, hostOf(event.url)))
+            is SniffEvent.Finished -> {
+                val pageStreams = candidates.count { !it.isLocal && it.pageUrl != null }
+                setStatus(
+                    if (pageStreams > 0) {
+                        getString(R.string.status_streams_found, pageStreams)
+                    } else {
+                        getString(R.string.status_page_loaded)
+                    },
+                )
+            }
+
+            is SniffEvent.Failed -> setStatus(getString(R.string.status_page_failed, event.reason))
+        }
+    }
+
+    // ---------------------------------------------------------------- casting
+
+    private fun startCastFlow(candidate: MediaCandidate) {
+        val sheet = DevicePickerSheet(
+            activity = this,
+            castManager = app.castManager,
+            mediaTitle = candidate.title,
+            scope = lifecycleScope,
+            onPick = { protocol, device -> castCandidate(candidate, protocol, device) },
+        )
+        sheet.show()
+    }
+
+    private fun castCandidate(candidate: MediaCandidate, protocol: CastProtocol, device: CastDevice) {
+        requestNotificationPermissionIfNeeded()
+        lifecycleScope.launch {
+            val media = resolveForCast(candidate)
+            if (media == null) return@launch
+            app.castManager.cast(protocol, device, media)
+        }
+    }
+
+    private suspend fun resolveForCast(candidate: MediaCandidate): CastMedia? {
+        if (candidate.isLocal) {
+            val session = app.localHttpProxy.ensureStarted()
+            if (session == null) {
+                setStatus(getString(R.string.status_no_wifi_proxy))
+                return null
+            }
+            return CastMedia(
+                url = session.localUrl(candidate.localUri.orEmpty()),
+                mimeType = candidate.mimeType,
+                title = candidate.title,
+                isHls = false,
+                isDash = false,
+            )
+        }
+        val rawUrl = candidate.url ?: return null
+        if (candidate.proxied) {
+            val session = app.localHttpProxy.ensureStarted()
+            if (session == null) {
+                setStatus(getString(R.string.status_no_wifi_proxy))
+                return null
+            }
+            app.localHttpProxy.setProfile(candidate.headers)
+            setStatus(getString(R.string.status_proxy_profile, session.lanIp))
+            return CastMedia(
+                url = session.proxyUrl(rawUrl),
+                mimeType = candidate.mimeType,
+                title = candidate.title,
+                isHls = candidate.isHls,
+                isDash = candidate.isDash,
+            )
+        }
+        return CastMedia(
+            url = rawUrl,
+            mimeType = candidate.mimeType,
+            title = candidate.title,
+            isHls = candidate.isHls,
+            isDash = candidate.isDash,
+        )
+    }
+
+    private fun openExternal(candidate: MediaCandidate) {
+        lifecycleScope.launch {
+            val url: String
+            val mime = candidate.mimeType
+            if (candidate.isLocal) {
+                url = candidate.localUri.orEmpty()
+            } else {
+                val raw = candidate.url ?: return@launch
+                url = if (candidate.proxied) {
+                    val session = app.localHttpProxy.ensureStarted()
+                    if (session != null) {
+                        app.localHttpProxy.setProfile(candidate.headers)
+                        session.proxyUrl(raw)
+                    } else {
+                        raw
+                    }
+                } else {
+                    raw
+                }
+            }
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(url.toUri(), mime)
+                if (candidate.isLocal) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_TITLE, candidate.title)
+            }
+            try {
+                val chooser = Intent.createChooser(intent, getString(R.string.action_open)).apply {
+                    // Our own VIEW filter also matches media URLs; never offer Cast to All as an external player.
+                    putExtra(
+                        Intent.EXTRA_EXCLUDE_COMPONENTS,
+                        arrayOf(ComponentName(this@MainActivity, MainActivity::class.java)),
+                    )
+                }
+                startActivity(chooser)
+            } catch (_: Exception) {
+                setStatus(getString(R.string.status_no_apps))
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < 33 || askedNotificationPermission) return
+        askedNotificationPermission = true
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        }
+    }
+
+    // ---------------------------------------------------------------- now playing
+
+    private fun renderActive(active: ActiveCast?) {
+        if (active == null) {
+            binding.nowPlayingPanel.visibility = View.GONE
+            return
+        }
+        binding.nowPlayingPanel.visibility = View.VISIBLE
+        binding.nowPlayingTitle.text = active.mediaTitle ?: active.device.name
+        binding.nowPlayingStatus.text = when (active.status) {
+            PlaybackStatus.CONNECTING -> getString(R.string.now_playing_connecting, active.device.name)
+            PlaybackStatus.LOADING -> getString(R.string.now_playing_loading, active.device.name)
+            PlaybackStatus.PLAYING -> getString(R.string.now_playing_playing, active.device.name, active.protocol.label)
+            PlaybackStatus.PAUSED -> getString(R.string.now_playing_paused, active.device.name, active.protocol.label)
+            PlaybackStatus.IDLE -> getString(R.string.now_playing_idle, active.device.name, active.protocol.label)
+            PlaybackStatus.ERROR -> getString(
+                R.string.now_playing_error,
+                active.device.name,
+                active.error ?: getString(R.string.error_cast_generic),
+            )
+        }
+        val showPause = active.status == PlaybackStatus.PLAYING ||
+            active.status == PlaybackStatus.LOADING ||
+            active.status == PlaybackStatus.CONNECTING
+        binding.playPauseButton.setImageResource(if (showPause) R.drawable.ic_pause else R.drawable.ic_play)
+        binding.playPauseButton.contentDescription = getString(if (showPause) R.string.action_pause else R.string.action_play)
+
+        val duration = active.durationMs?.takeIf { it > 0 }
+        val position = active.positionMs?.takeIf { it >= 0 } ?: 0L
+        if (duration != null) {
+            binding.seekRow.visibility = View.VISIBLE
+            val barMax = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
+            binding.seekBar.max = barMax
+            if (!isUserSeeking) {
+                binding.seekBar.progress = position.coerceIn(0L, duration).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                binding.positionText.text = formatTime(position)
+                binding.durationText.text = formatTime(duration)
+            }
+        } else {
+            binding.seekRow.visibility = View.GONE
+        }
+    }
+
+    private fun handleSecretPrompt(active: ActiveCast?) {
+        val prompt = active?.prompt
+        if (prompt == null) {
+            secretDialog?.dismiss()
+            secretDialog = null
+            secretDialogKey = null
+            return
+        }
+        val key = "${active.device.id}:${prompt.kind}:${prompt.rejected}"
+        if (key == secretDialogKey) return
+        secretDialog?.dismiss()
+        secretDialogKey = key
+
+        val input = EditText(this).apply {
+            hint = getString(R.string.prompt_hint)
+            inputType = if (prompt.kind == SecretKind.PIN) {
+                InputType.TYPE_CLASS_NUMBER
+            } else {
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            setSingleLine()
+            setTextColor(ContextCompat.getColor(context, R.color.white))
+            setHintTextColor(ContextCompat.getColor(context, R.color.text_hint))
+        }
+        val container = FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input)
+        }
+        val title = if (prompt.kind == SecretKind.PIN) {
+            getString(R.string.prompt_pin_title)
+        } else {
+            getString(R.string.prompt_password_title)
+        }
+        val message = if (prompt.kind == SecretKind.PIN) {
+            getString(R.string.prompt_pin_message, prompt.deviceName)
+        } else {
+            getString(R.string.prompt_password_message, prompt.deviceName)
+        }
+        if (prompt.rejected > 0) {
+            setStatus(getString(R.string.prompt_rejected))
+        }
+        val dialog = AlertDialog.Builder(this, R.style.Theme_CastToAll_Dialog)
+            .setTitle(title)
+            .setMessage(message)
+            .setView(container)
+            .setPositiveButton(R.string.action_ok) { _, _ ->
+                app.castManager.submitSecret(input.text?.toString()?.trim().orEmpty())
+            }
+            .setNegativeButton(R.string.action_cancel) { _, _ -> app.castManager.stop() }
+            .setOnCancelListener { app.castManager.stop() }
+            .create()
+        secretDialog = dialog
+        dialog.show()
+    }
+
+    // ---------------------------------------------------------------- logs & helpers
+
+    private fun showLogsDialog() {
+        val textView = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 10.5f
+            setTextColor(ContextCompat.getColor(context, R.color.white))
+            setTextIsSelectable(true)
+            text = AppLog.snapshot().ifBlank { getString(R.string.logs_empty) }
+        }
+        val scroll = ScrollView(this).apply { addView(textView) }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)))
+        }
+        AlertDialog.Builder(this, R.style.Theme_CastToAll_Dialog)
+            .setTitle(R.string.logs_title)
+            .setView(container)
+            .setPositiveButton(R.string.action_copy) { _, _ -> copyLogs() }
+            .setNeutralButton(R.string.action_clear) { _, _ ->
+                AppLog.clear()
+                Toast.makeText(this, R.string.logs_cleared, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.action_close, null)
+            .create()
+            .also { dialog ->
+                dialog.show()
+                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+            }
+    }
+
+    private fun copyLogs() {
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Cast to All logs", AppLog.snapshot()))
+        Toast.makeText(this, R.string.logs_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun styleToggle(button: MaterialButton, selected: Boolean) {
+        val white = ContextCompat.getColor(this, R.color.white)
+        val black = ContextCompat.getColor(this, R.color.black)
+        val stroke = ContextCompat.getColor(this, R.color.stroke)
+        button.backgroundTintList = ColorStateList.valueOf(if (selected) white else Color.TRANSPARENT)
+        button.setTextColor(if (selected) black else white)
+        button.strokeColor = ColorStateList.valueOf(if (selected) white else stroke)
+    }
+
+    private fun setStatus(message: String) {
+        binding.statusText.text = message
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(InputMethodManager::class.java) ?: return
+        imm.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
+        binding.urlInput.clearFocus()
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSeconds = ms.coerceAtLeast(0) / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.US, "%d:%02d", minutes, seconds)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}

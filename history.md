@@ -1,0 +1,179 @@
+# history.md — Cast to All Decisions & Log
+
+> One entry per work session: what changed, what broke, what was found, what's unverified.
+> Add new entries at the top.
+
+## 2026-12-30 — Session 4: Real-hardware testing (Samsung Galaxy S7 edge, Android 8.0)
+
+**Device:** Samsung Galaxy S7 edge (SM-G935T, `hero2qltetmo`), Android 8.0.0 / API 26, arm64-v8a,
+USB debugging enabled, Wi-Fi LAN. Screen override 720x1280 @ 320 dpi (same as emulator, so
+tap coordinates matched). First ADB attempt showed the phone only in MTP mode; user enabled USB
+debugging. The phone also runs other personal services — only the debug APK was installed; no
+settings, data, or other app state were changed. Temporary test changes on the phone (all reverted):
+`settings put global stay_on_while_plugged_in 7` during testing (original 0, restored), test file
+`/sdcard/Download/casttoall_test.mp4` pushed then deleted (MediaStore entry gone), `adb reverse
+tcp:18080` removed, `ui.xml`/screenshots cleaned, host test server stopped. App left installed.
+
+**Chromecasts on LAN:** "Basement TV" (Chromecast) and "Test Chromecast" (Chromecast HD). No
+AirPlay or DLNA MediaRenderer devices were listed (DLNA SSDP saw 4–5 locations, none parsed as
+MediaRenderer).
+
+**Verified on the S7 edge (no crashes, AndroidRuntime empty throughout):**
+- Launch: black/white UI, status bar white; startup logs (Cast discovery, airkast scanning,
+  media3 session ready, DLNA SSDP scan).
+- Share ingress `ACTION_SEND text/plain` (direct HLS link and a local test page via adb reverse):
+  candidates render; sniffer detected VIDEO+HLS with headers; Desktop UA toggle reloads and
+  re-sniffs (deduped).
+- Device picker: two Chromecasts with protocol labels; tap "Test Chromecast" connected.
+- Google Cast, proxy HLS: connect (`connected to Test Chromecast (Chromecast HD)`), `load accepted
+  by receiver`, Chromecast fetched rewritten master/variants/segments via phone proxy
+  (`rewrote HLS playlist`, `stream 200 ... len=5312128/1915156/13184440`), now-playing panel
+  (title, `Playing on Test Chromecast · Chromecast`, pause/stop, seek bar 0:03 / 10:34).
+  Pause -> `Paused on ...` + play icon; resume -> `Playing on ...`; seek bar tap -> 6:09;
+  stop -> `stop casting`, `session ending`, `session ended error=2161`, notification removed.
+- Direct mode: candidate mode set proxied=false; cast to Test Chromecast loaded the mux URL
+  directly, accepted; stop worked.
+- Local file: File button -> DocumentsUI -> temporary 517 KB test mp4 -> candidate
+  "casttoall_test.mp4 / Local file · served over Wi-Fi" -> cast to Test Chromecast ->
+  `Proxy: local 206 len=517278 start=0 end=517277 mime=video/mp4`, playing 0:00/0:10.
+- Background casting: Home -> cast keeps running, notification 4201 (channel casting,
+  `casttoall_test.mp4 / Streaming to Test Chromecast`) present; expanded shade -> STOP action ->
+  `stop requested from notification`, `stop casting`, session ended, notification cleared.
+- External handoff: Open on local candidate launched Samsung video player (test pattern played);
+  Open on HLS candidate launched external player playing Big Buck Bunny via the proxy.
+
+**Issues found & fixed (build12: tests + assembleDebug + lint all green; reinstalled):**
+1. Keyboard appeared after share intent and covered the stream list (`urlInput.setText` gave it
+   focus). Fix: `openUrl()` calls `hideKeyboard()` (hides IME + clears focus); manifest
+   `windowSoftInputMode="stateAlwaysHidden|adjustResize"`. Verified: share -> list visible,
+   `mInputShown=false`.
+2. Stale status text after stopping a cast (still showed "Streaming via local proxy on ...").
+   Fix: `MainActivity` tracks last active cast; when it becomes null cleanly (errors blank) sets
+   `Cast stopped.` Verified on phone after stop.
+
+**Notes:**
+- Screen timed out on the phone and showed the swipe-only lock screen; woke with `input keyevent
+  224` + swipe up. Temporary `stay_on_while_plugged_in=7` during tests, restored to 0.
+- `adb shell uiautomator dump` sometimes returned empty on the phone (chooser/player transitions);
+  screenshots were used instead.
+- No AirPlay/DLNA receiver available on the LAN, so those protocols and AirPlay PIN dialog remain
+  unverified on hardware.
+
+## 2026-12-30 — Session 3: Emulator smoke test + fixes
+
+**Setup:** `handheld-phone` AVD (Android 16 / API 36, x86_64, google_apis), headless with
+`-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-save`. `emulator
+-accel-check` reported KVM usable (user is not in the `kvm` group but the device is usable).
+Host test page served via `python3 -m http.server 18080 --bind 127.0.0.1`; emulator reached it
+through `adb reverse tcp:18080 tcp:18080` (plain `10.0.2.2:18080` was refused in this emulator).
+
+**Verified on the emulator (no crashes, AndroidRuntime empty throughout):**
+- Install + cold launch on the black/white UI; startup logs: `Ingress: Cast to All started`,
+  `Cast: start discovery`, airkast `scanning`, `AirPlay: playback service ready`, DLNA SSDP scan.
+- Share-sheet ingress (`ACTION_SEND text/plain`) cold and warm: direct media link becomes a
+  candidate. Page URL loads in the hidden WebView; sniffer detected the page's mp4 + HLS master
+  + a variant requested by the hidden video element (3 candidates, deduped, headers captured).
+- Proxy/Direct toggle and badges (Video/HLS, source subtitle).
+- Logs dialog, device picker bottom sheet (shows no-devices hint + scanning status).
+- Discovery lifecycle: starts on `onStart`, stops on `onStop` (no SSDP scans after Home).
+- **Proxy end-to-end** (via `adb shell toybox nc` to the on-device proxy; token read from the UI
+  `EditText` after an Open handoff, never logged):
+  - `OPTIONS` preflight -> 204 with `Access-Control-Allow-Origin: *`, methods, headers, max-age.
+  - Wrong token and missing/malformed token -> 403.
+  - Master playlist -> 200, rewritten (5 variant URLs through proxy), CORS headers,
+    `Content-Type: application/vnd.apple.mpegurl`.
+  - Variant playlist -> 200 rewritten (64 segment URLs).
+  - Segment `Range: bytes=0-1023` -> 206, `Content-Range: bytes 0-1023/1915156`, 1024 bytes.
+  - Proxy logs: `rewrote HLS playlist (...)` and `stream 206 ... range=bytes=0-1023`.
+
+**Findings / fixes:**
+- "Open" external-player chooser listed Cast to All itself (its VIEW filter matches media URLs),
+  and picking it fed the proxy URL back into the app as a candidate. Fixed in `MainActivity`:
+  chooser gets `Intent.EXTRA_EXCLUDE_COMPONENTS` with our `MainActivity` component. Rebuilt
+  (tests + lint still green) and re-verified the chooser no longer offers Cast to All.
+- Test page's `/media/big_buck_bunny.mp4` returned 404 from the test server; proxy correctly
+  surfaced upstream 404s in logs (not an app bug).
+- Emulator shows "System UI isn't responding" once right after boot (emulator slowness, not app).
+
+**Still unverified (needs real devices):** actual Google Cast / AirPlay / DLNA connections and
+playback controls, keep-alive notification with an active cast, AirPlay PIN/password dialog,
+local file picker + `/local` route, seek bar, background casting.
+
+**Next:** real-hardware testing on the user's older Android phone via ADB.
+
+## 2026-12-30 — Session 2: Full implementation, tests, lint, docs
+
+**Goal:** Finish the MVP v1 implementation, compile the real code, add unit tests, pass lint,
+and prepare for the on-device step.
+
+**Built / written (in addition to Session 1 skeleton):**
+- Resources: complete black/white theme, layouts, drawables, vector icons, launcher adaptive icons
+  (with monochrome tag), strings.
+- Kotlin: `CastToAllApp`, `MainActivity`, `DevicePickerSheet`, `cast/*` (CastModels, CastBackend,
+  CastOptionsProvider, GoogleCastBackend, AirPlayBackend, AirPlayPlaybackService, DlnaBackend,
+  DlnaSoap, CastKeepAliveService, CastManager), `proxy/*` (LocalHttpProxy, HlsPlaylistRewriter,
+  HttpRange), `sniffer/*` (MediaCandidate, SnifferEngine), `util/*` (AppLog, NetworkUtils,
+  MediaTypes).
+- Unit tests (35): `HlsPlaylistRewriterTest`, `HttpRangeTest`, `MediaUrlMatcherTest`,
+  `DlnaXmlParserTest`, `DlnaSoapTest`, `SsdpResponseParserTest`.
+- `README.md`, MIT `LICENSE`.
+
+**Compile errors found & fixed:**
+1. `GoogleCastBackend.kt`: `SessionManagerListener.onSessionStarted` / `onSessionResuming`
+   overrides had `sessionId: String?` — in Cast 23.0.0 the parameter is `@NonNull String`.
+   Changed to non-null (verified with `javap`).
+2. `MediaMetadata.Builder` does not exist in `play-services-cast:23.0.0` (no Builder inner class
+   at all). Replaced with `MediaMetadata().apply { putString(MediaMetadata.KEY_TITLE, title) }`
+   (verified constructors/methods with `javap`).
+
+**Test failure found & fixed:**
+- `DlnaSoapTest.parseHmsHandlesInvalidInputs` expected `00:00:01.5` -> 1500 ms, but
+  `DlnaSoapParser.parseHms` dropped fractional seconds. Parser now converts up to 3 fractional
+  digits to milliseconds. All 35 tests pass.
+
+**Lint (first run: 2 errors, 29 warnings):**
+- Fixed `MissingLeanbackLauncher` + `ImpliedTouchscreenHardware`: removed the unused
+  `android.software.leanback` uses-feature (app is a phone app, not Android TV).
+- Cleaned warnings: `tools:ignore="ExportedService"` on `AirPlayPlaybackService` (intentionally
+  exported for media3 controllers), KTX `toUri()` in `MainActivity` and `LocalHttpProxy`, removed
+  unused resources (`ic_open_external`, `surface_raised`, `source_local`, `sheet_scanning_some`,
+  `sheet_connecting`, `device_detail_unknown`), removed root `android:background` overdraw,
+  bumped 10sp labels to 11sp, added monochrome adaptive icon tag.
+- Final: **0 errors, 14 warnings** (accepted: dependency update notices for pinned versions,
+  `OldTargetApi` for targetSdk 35, `DataExtractionRules` notice, item ripple overdraw, plurals
+  notices, Gradle update notice). Build, tests, lint all pass.
+
+**Docs:** Rewrote `agents.md` with the real toolchain (AGP 9.3.1 + Kotlin 2.4.21 +
+`builtInKotlin=false` + `newDsl=false`, compileSdk 37, minSdk 24), verified airkast/Cast API facts
+(no `MediaMetadata.Builder`, non-null sessionId, media3 MediaController starts the airkast
+service, `mediaRouteButtonTint`), build commands, and constraints. Added `README.md` + MIT `LICENSE`.
+
+**Unverified / next:**
+- No on-device or emulator run yet. KVM acceleration is not available to this user (`kvm` group
+  not joined), so emulator smoke test is skipped; real hardware via ADB is next.
+- Runtime behaviors pending device check: service startup/notification, proxy reachability from
+  TV, HLS rewrite in real players, Cast/AirPlay/DLNA flows, UI on device.
+
+## 2026-12-30 — Session 1: Research & skeleton
+
+- Read the support doc/spec (`chat-exploring-open-source-quickcas-...md`). MVP scope: ingress ->
+  hidden WebView sniffer -> local proxy -> Cast/AirPlay/DLNA + external player + logs. Non-goals:
+  browser UI, DRM bypass, screen mirroring, transcoding, Compose/Hilt/Room/RxJava.
+- Renamed codename ShareCast -> **Cast to All** (`dev.casttoall.app`), tags `CastToAll:<Module>`.
+- Downloaded and inspected airkast 0.6.0, Cast SDK 23.0.0, media3, mediarouter AARs in
+  `/tmp/castresearch` (javap) to confirm APIs. Key findings:
+  - airkast: `Airkast(context){logger=...}`, `ReceiverDiscovery(context, logger)`, `AirkastPlayer(context, airkast)`,
+    `AirkastSessionService`; connect a media3 `MediaController` (SessionToken for the service) to
+    start the playback service; `.mpd` unsupported; connection states
+    Idle/Connecting/AwaitingSecret/Connected/Streaming.
+  - Cast 23.0.0: must implement `com.google.android.gms.cast.framework.OptionsProvider` (no
+    `CastOptionsProvider` class); register via meta-data; Default Media Receiver id from
+    `CastMediaControlIntent`; discovery via `CastContext.mergedSelector` + `MediaRouter`.
+- Created `agents.md`, `todo.md`, `history.md`; Gradle project skeleton; wrapper.
+- Toolchain fixes during skeleton build:
+  - Cast 23.0.0 has Kotlin 2.4 metadata -> AGP built-in Kotlin 2.2.10 failed -> switched to KGP
+    2.4.21 with `android.builtInKotlin=false`.
+  - KGP 2.4.21 incompatible with AGP 9 new DSL -> `android.newDsl=false`.
+  - airkast 0.6.0 requires compileSdk 37 -> raised from 36.
+  - Cast 23.0.0 requires minSdk 24 -> raised from 23 (spec deviation recorded).
+  - Removed `preferenceTheme` item (resource not found).
