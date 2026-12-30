@@ -293,14 +293,18 @@
   `LocalHttpProxy.tryWrapPlaylist` wraps masters whose `CODECS` are all audio and media
   playlists whose first segment is `.aac` or probes as ADTS/TS audio (`audioProbeCache`); rejects
   KEY/MAP/BYTERANGE/DISCONTINUITY. Wrapped playlist segments -> `/<token>/wraps?u=..&d=..&k=..`;
-  each wrapped segment fetches the source (bounded `MAX_WRAP_SOURCE_BYTES`), extracts ADTS AAC,
-  encodes still icon frames (`IconVideo`: 1280x720 H.264, 5 fps, 360 px white `ic_audio` on
-  black, cached per frame count), muxes with `TsMuxer` and chains PTS per playlist key via
-  `wrapPts`. Verified on Basement TV: icon visible on black, 86–87 audio frames / 10–11 video
-  frames per 2 s segment, position reached 80.8 s of 90 s.
+  each wrapped segment fetches the source (bounded `MAX_WRAP_SOURCE_BYTES`), skips leading
+  ID3v2 tags (`Adts.skipId3v2`; NPR live chunks start with two ID3v2.4 timestamp tags before
+  ADTS), extracts ADTS AAC, encodes still icon frames (`IconVideo`: 1280x720 H.264, 5 fps,
+  360 px white `ic_audio` on black, cached per frame count), muxes with `TsMuxer` and chains
+  PTS per playlist key via `wrapPts`. Verified on Basement TV: icon visible on black,
+  86–87 audio frames / 10–11 video frames per 2 s segment, position reached 80.8 s of 90 s.
+  Live audio-only HLS (NPR): master + `chunks.m3u8` wrapped, each 6 s chunk wrapped with 141
+  audio frames / 31 video frames at 24 kHz, PLAYING `dur=-1` (verified by logs only; camera
+  was off for that run).
 - **Not verified:** page cast over AirPlay/DLNA; page audio capture (video only; API 26 has no
-  AudioPlaybackCapture); API 29+ `PageCastService` on hardware; NPR live audio-only HLS with
-  the wrapper.
+  AudioPlaybackCapture); API 29+ `PageCastService` on hardware; NPR live audio-only HLS TV
+  picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio HLS.
 - Capture includes the preview overlay's top bar and the phone status bar; that is expected.
 
 ## 4. Logging & Diagnostics Rules

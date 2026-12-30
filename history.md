@@ -3,6 +3,30 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-30 — Session 11: Live audio-only HLS wrapper (NPR) fixed for ID3-prefixed segments
+
+**Context:** the camera is off for now (portal power ran out), so verification was done from
+phone logs, Cast media status and proxy logs only (no camera view of the TV). The Chromecast
+was still reachable.
+
+**Bug found:** casting NPR's live audio-only HLS (`https://npr-hls.streamguys1.com/npr/live.aac/playlist.m3u8`)
+through Proxy: master and `chunks.m3u8` were wrapped, but every wrapped segment failed with
+`wrapped audio segment: no ADTS audio in l_4_...aac` -> 502 -> receiver IDLE error 4. Host
+inspection showed each NPR `.aac` segment starts with two ID3v2.4 tags (122 bytes: PRIV
+timestamps) before 141 ADTS frames (HE-AAC, 24 kHz core, stereo, 6.016 s).
+
+**Fix:** `Adts.skipId3v2()` skips one or more leading ID3v2 tags (syncsafe size, footer
+flag); `AudioHlsWrapper.extractAudio` strips them before the TS/ADTS checks. Two unit tests
+added (`AdtsTest.skipsLeadingId3v2Tags`, `AudioHlsWrapperTest.extractsAdtsAfterLeadingId3Tags`).
+
+**Re-verification (logs only, Basement TV):** wrapped master (213 bytes) and chunks playlist
+(1050 bytes); 10 wrapped segments over ~50 s (`audioFrames=141 videoFrames=31 dur=6016ms
+sr=24000`, ~80 KB each), one per new live chunk; media status 5 -> 4 -> 2 PLAYING with
+`dur=-1`, `pos=6071`; clean stop (`session ended error=2161`). No camera confirmation of the
+tv picture for NPR; the same icon-video wrapper was camera-verified earlier on `audio-hls.html`.
+
+**Checks:** 62 unit tests pass, `assembleDebug` OK, `lintDebug` 0 errors / 17 warnings.
+
 ## 2026-12-30 — Session 10: Phase 5 — cast a page as live video + audio-only HLS icon wrapper
 
 **User request:** build the Phase 5 features (cast a web page as a video stream; audio-only HLS

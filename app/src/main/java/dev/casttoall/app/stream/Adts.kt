@@ -18,6 +18,31 @@ object Adts {
     fun isAdts(data: ByteArray): Boolean =
         data.size >= 7 && (data[0].toInt() and 0xFF) == 0xFF && (data[1].toInt() and 0xF0) == 0xF0
 
+    /**
+     * Byte offset after any leading ID3v2 tags (a segment can start with more than one tag, as
+     * Apple HLS audio segments carry ID3 PRIV timestamps before the ADTS frames). Returns 0 when
+     * there is no complete ID3v2 tag at the start.
+     */
+    fun skipId3v2(data: ByteArray): Int {
+        var offset = 0
+        while (offset + 10 <= data.size &&
+            data[offset] == 'I'.code.toByte() &&
+            data[offset + 1] == 'D'.code.toByte() &&
+            data[offset + 2] == '3'.code.toByte()
+        ) {
+            val flags = data[offset + 5].toInt() and 0xFF
+            val size = ((data[offset + 6].toInt() and 0x7F) shl 21) or
+                ((data[offset + 7].toInt() and 0x7F) shl 14) or
+                ((data[offset + 8].toInt() and 0x7F) shl 7) or
+                (data[offset + 9].toInt() and 0x7F)
+            val footer = if (flags and 0x10 != 0) 10 else 0
+            val total = 10 + size + footer
+            if (total < 10 || offset + total > data.size) break
+            offset += total
+        }
+        return offset
+    }
+
     /** Parses back-to-back ADTS frames. Trailing zero padding is ignored; other garbage fails. */
     fun parse(data: ByteArray): Stream? {
         if (!isAdts(data)) return null

@@ -119,12 +119,14 @@ object AudioHlsWrapper {
         return out.toString()
     }
 
-    /** Extracts AAC frames from a TS (audio-only) or raw ADTS segment. */
+    /** Extracts AAC frames from a TS (audio-only) or raw ADTS segment, skipping leading ID3v2 tags. */
     fun extractAudio(data: ByteArray): Adts.Stream? {
-        if (data.size >= 188 && (data[0].toInt() and 0xFF) == 0x47) {
-            Adts.fromTsSegment(data)?.let { return it }
+        val offset = Adts.skipId3v2(data)
+        val audioData = if (offset > 0) data.copyOfRange(offset, data.size) else data
+        if (audioData.size >= 188 && (audioData[0].toInt() and 0xFF) == 0x47) {
+            Adts.fromTsSegment(audioData)?.let { return it }
         }
-        return if (Adts.isAdts(data)) Adts.parse(data) else null
+        return if (Adts.isAdts(audioData)) Adts.parse(audioData) else null
     }
 
     fun isAudioOnlySegment(data: ByteArray): Boolean = extractAudio(data) != null

@@ -146,4 +146,23 @@ class AudioHlsWrapperTest {
         assertTrue(AudioHlsWrapper.isLikelyAdtsUrl("https://host/live/chunk1.aac?x=1"))
         assertFalse(AudioHlsWrapper.isLikelyAdtsUrl("https://host/live/seg0.ts"))
     }
+
+    @Test
+    fun extractsAdtsAfterLeadingId3Tags() {
+        fun id3(payload: Int): ByteArray {
+            val header = byteArrayOf(
+                'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, 0,
+                ((payload shr 21) and 0x7F).toByte(), ((payload shr 14) and 0x7F).toByte(),
+                ((payload shr 7) and 0x7F).toByte(), (payload and 0x7F).toByte(),
+            )
+            return header + ByteArray(payload)
+        }
+        // Apple HLS audio segments (for example NPR live chunks) put ID3 timestamp tags before ADTS.
+        val segment = id3(63) + id3(39) + adtsFrame(30) + adtsFrame(40)
+        assertTrue(AudioHlsWrapper.isAudioOnlySegment(segment))
+        val stream = AudioHlsWrapper.extractAudio(segment)
+        assertNotNull(stream)
+        assertEquals(2, stream!!.frames.size)
+        assertEquals(44100, stream.sampleRate)
+    }
 }

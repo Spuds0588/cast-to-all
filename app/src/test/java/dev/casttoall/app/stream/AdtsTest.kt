@@ -72,6 +72,25 @@ class AdtsTest {
     }
 
     @Test
+    fun skipsLeadingId3v2Tags() {
+        fun id3(payload: Int, footer: Boolean = false): ByteArray {
+            val flags = if (footer) 0x10 else 0
+            val header = byteArrayOf(
+                'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 4, 0, flags.toByte(),
+                ((payload shr 21) and 0x7F).toByte(), ((payload shr 14) and 0x7F).toByte(),
+                ((payload shr 7) and 0x7F).toByte(), (payload and 0x7F).toByte(),
+            )
+            return header + ByteArray(payload) + if (footer) ByteArray(10) else ByteArray(0)
+        }
+        val audio = adtsFrame(16)
+        assertEquals(122, Adts.skipId3v2(id3(63) + id3(39) + audio))
+        assertEquals(0, Adts.skipId3v2(audio))
+        assertEquals(40, Adts.skipId3v2(id3(20, footer = true) + audio))
+        assertEquals(0, Adts.skipId3v2(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte())))
+        assertNull(Adts.parse(id3(63) + id3(39) + audio))
+    }
+
+    @Test
     fun videoTsSegmentReturnsNull() {
         val video = byteArrayOf(0, 0, 0, 1, 0x65, 1, 2, 3, 4, 5, 6, 7)
         val ts = TsMuxer.muxSegment(

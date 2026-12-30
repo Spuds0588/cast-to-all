@@ -92,8 +92,9 @@ or other supported audio file.
 - **Live/endless streams** (for example NPR's Icecast MP3/AAC streams and its live HLS stream)
   work through the proxy: they play with no total duration and a moving position, and stop
   works. Live progressive streams show the headphones artwork; audio-only live HLS playlists
-  that use ADTS `.aac` segments are wrapped like VOD audio-only HLS. Forward/rewind during a
-  live stream only moves within the buffered window.
+  that use ADTS `.aac` segments (for example NPR's live HLS) are wrapped like VOD audio-only
+  HLS, including segments that start with ID3 timestamp tags. Forward/rewind during a live
+  stream only moves within the buffered window.
 - **Page as video** captures the landscape page preview (including its top bar and the phone
   status bar) and outputs video only — page audio is not captured on Android 8 (the test phone);
   Android 10+ could use `AudioPlaybackCapture`, not implemented. AirPlay and DLNA playback of

@@ -253,7 +253,7 @@
       `handleWrappedSegment` fetches the source, extracts ADTS AAC, encodes still icon frames
       (`IconVideo`: black + 360px white `ic_audio`, 1280x720 H.264, 5 fps, cached per frame
       count), muxes audio + video with `TsMuxer`, chains PTS per playlist key via `wrapPts`.
-- [x] Unit tests for `TsMuxer`, `H264AnnexB`, `Adts`, `AudioHlsWrapper`, `LiveSegmenter` (60 total).
+- [x] Unit tests for `TsMuxer`, `H264AnnexB`, `Adts`, `AudioHlsWrapper`, `LiveSegmenter` (62 total).
 - [x] **Real-device verification (S7 edge, Basement TV only, camera + logs):**
   - Page cast of `slideshow.html`: preview overlay landscape (1280x720), consent dialog, TV
     showed the captured page with the clock advancing over 60+ s (camera frames 16:22:13 →
@@ -266,10 +266,15 @@
     `wrapped audio segment audioFrames=86-87 videoFrames=10-11`; Chromecast fetched all
     segments; camera showed white headphones icon on black at 12 s, 26 s and 46 s; position
     reached 80.8 s of 90.0 s then media ended IDLE; UI "Cast stopped.".
+- [x] **Live audio-only HLS wrapper (NPR)**: logs-only check (camera off): fixed segments
+      that start with ID3v2 tags before ADTS (`Adts.skipId3v2`); wrapped master + live
+      `chunks.m3u8`, wrapped each new live chunk (`audioFrames=141 videoFrames=31 dur=6016ms
+      sr=24000`), PLAYING `dur=-1` `pos=6071`, clean stop (`session ended error=2161`). TV
+      picture not visually confirmed (no camera); same wrapper was camera-verified on local
+      audio-only HLS.
 - [ ] Not verified: page cast over AirPlay/DLNA; page audio capture (not implemented; API 26
       has no AudioPlaybackCapture); API 29+ `PageCastService` foreground-service path (code
-      builds/lints, phone is API 26); live audio-only HLS wrapper with NPR's live playlist
-      (same wrap path, only the local VOD audio-only HLS was tested).
+      builds/lints, phone is API 26).
 
 ## Phase 5 — Original design notes (implemented above)
 
@@ -306,7 +311,8 @@ third-party dependencies where possible.
 - **Phase 5 follow-ups:** page cast is video-only (no page audio capture); the capture includes
   the preview's own top bar and the phone status bar; AirPlay/DLNA untested for the live page
   stream and the audio-only HLS wrapper; Android 10+ foreground service (`PageCastService`)
-  not run on a real device yet; NPR live audio-only HLS not re-tested with the wrapper.
+  not run on a real device yet; NPR live audio-only HLS wrapper verified by logs only (camera
+  was off), TV picture not visually confirmed.
 
 - AirPlay (discovery, connect, playback, PIN/password prompt, media3 notification/background) and
   DLNA playback are not yet tested against a real receiver. No AirPlay or DLNA renderer was
