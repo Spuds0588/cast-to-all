@@ -42,7 +42,7 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/multi.html` | Two videos + one audio file on one page (dedupe, labels) |
 | `/pages/relative.html` | Relative media/playlist paths |
 | `/pages/iframe.html` | Media inside an iframe |
-| `/pages/dash.html` | MPEG-DASH `.mpd` manifest |
+| `/pages/dash.html` | MPEG-DASH `.mpd` manifest (Chromecast Default Media Receiver rejects it: IDLE error 4; DLNA untested) |
 | `/pages/audio.html` | Two progressive audio streams (M4A + MP3); audio icon + generated artwork |
 | `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments) |
 | `/pages/click-to-play.html` | Media loads only after clicking Play (auto-click) |
@@ -79,7 +79,7 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
    session cookie, finds the protected HLS + MP4, and the proxy sends the cookie upstream.
 6. Cast to a Chromecast and confirm playback.
 
-Expected logs: `Sniffer: detected HLS ... cookie=yes`, `Proxy: upstream profile set ... cookie=yes`
+Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profile set ... cookie(len=N)`
 (never the cookie value), `Proxy: rewrote HLS playlist ...`, `Proxy: stream 200 ...`.
 
 ## Audio test (phone)

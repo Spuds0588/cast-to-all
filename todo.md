@@ -161,6 +161,18 @@
         kept on master/variant/segment, 200), AES-128 (playlist + key + segment fetched via
         proxy), nocors (proxy adds CORS, plays).
   - [x] UX: sign-in icon fits the top bar; openUrl already hides the keyboard.
+- [x] Camera-on-TV playback confirmation for all synthetic video pages (2026-12-30; 30 s test
+      video, two camera frames per cast at ~4 s and ~9 s, logs + `media status` PLAYING):
+      simple MP4, HLS, AES-128, fMP4, relative, iframe, multi, click-to-play, hotlink, token,
+      nocors, and login-protected VIP HLS + MP4 (overlay login -> Done -> `cookie(len=34)` in
+      the proxy profile, protected streams 200). `blob.html`: no candidates (expected).
+  - [x] AES-128 first failed on the TV (receiver IDLE error 4): `enc.key` was 18 bytes. Fixed
+        `server.py` to a 16-byte key (`casttoalldemokey`), regenerated media -> plays.
+  - [x] DASH `.mpd`: manifest sniffed + fetched 200, load accepted, then receiver IDLE error 4
+        (TV shows the cast error icon). Chromecast Default Media Receiver does not play
+        MPEG-DASH; recorded as a limitation in README. Error-idle maps to IDLE in
+        `updateFromMediaStatus`, so the panel shows "Connected"; a clear unsupported message
+        is a follow-up.
 - [x] Rerun: 36 tests pass, `assembleDebug` OK, lint 0 errors / 14 warnings (build14.log).
 
 ## Phase 3c — Audio casting (done)
@@ -264,8 +276,11 @@ Initial design notes (to refine before coding):
   another host needing its own cookie is not covered. Sites whose login does not work in a
   WebView (some bot checks) cannot be used with the overlay.
 - **Casting test pages:** fMP4 pages list `init.mp4` as a `Video` candidate (noise; tuning
-  candidate). DASH `.mpd` was sniffed only, not cast. One Cast start right after stopping a
-  previous cast failed transiently with `error=2156` (`session ended error=2156`); retry worked.
+  candidate). DASH `.mpd` is not playable on Chromecast's Default Media Receiver (load
+  accepted, then IDLE error 4; the panel shows "Connected" — add an unsupported hint later).
+  One Cast start right after stopping a previous cast failed transiently with `error=2156`
+  (`session ended error=2156`); retry worked. A first VIP HLS cast after login got no load
+  callback for 30 s; the retry loaded in 3.4 s.
 - **Test pages** (`testpages/`) are dev-only, not in the APK. AirPlay/DLNA still need real
   receivers for hardware verification.
 - **Live streams (verified with NPR):** `https://npr-ice.streamguys1.com/live.mp3` (Icecast

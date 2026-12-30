@@ -151,7 +151,8 @@
   URL / token instead).
 - Tested on the S7 edge with `testpages/` VIP page: login -> Done -> `cookie(len=34)` captured
   for protected HLS + MP4 -> cast to Basement TV -> proxy fetched master/variant/segment with
-  the cookie upstream (all 200).
+  the cookie upstream (all 200); camera showed the test video playing for both protected HLS
+  and MP4.
 
 ## 3c. Synthetic Test Pages (`testpages/`)
 
@@ -166,13 +167,30 @@
   `/nocors/hls/*` has no ACAO header; `/login`, `/logout`.
 - Pages: simple, hls, encrypted (AES-128 EXT-X-KEY), fmp4 (EXT-X-MAP), multi, relative,
   iframe, dash (.mpd), click-to-play, hotlink, token, nocors, blob (not castable), vip.
-- Verified sniffing on all pages; cast to Basement TV verified for vip (cookie), hotlink
-  (Referer), token, encrypted (key fetched via proxy), nocors. Not yet cast: fmp4, dash,
-  encrypted UI controls (same engine), blob (expected none).
+- Verified sniffing on all pages. Camera + log verified playback on Basement TV via Proxy for:
+  simple MP4, multi-variant HLS, AES-128 (key fetched via proxy), fMP4 (`EXT-X-MAP` init +
+  .m4s), relative, iframe, multi-media, click-to-play, hotlink (Referer), token chain, nocors,
+  and the login-protected VIP HLS + MP4 after overlay sign-in (proxy sends `cookie(len=34)`).
+  `blob.html` lists no streams (expected).
+- DASH `.mpd` is NOT playable on the Chromecast Default Media Receiver: the manifest is
+  sniffed and fetched (200, `application/dash+xml`), load is accepted, then MediaStatus goes
+  IDLE with `idleReason=4` (error) and the TV shows the cast error icon. `updateFromMediaStatus`
+  maps IDLE to `PlaybackStatus.IDLE`, so the app panel shows "Connected ..." instead of an
+  error; consider an "unsupported on Chromecast" hint/error mapping later. AirPlay rejects
+  `.mpd`; DLNA untested.
+- AES-128 test key must be exactly 16 bytes: the original `enc.key` was 18 bytes and the
+  receiver rejected the stream (IDLE error 4). `server.py` now writes `casttoalldemokey`
+  (16 bytes) and `--regen` re-encrypts the segments. If you change it, check
+  `stat -c%s testpages/media/hls/enc/enc.key` = 16.
 - Known tuning items: fMP4 pages surface `init.mp4` as a `Video` candidate (noise); a Cast
   session start right after stopping another cast can transiently fail with error `2156`
-  (retry works; likely the previous session still closing); DASH manifest sniffed but cast
-  playback untested; AirPlay/DLNA still need real receivers.
+  (retry works; likely the previous session still closing); a first VIP HLS cast after login
+  sat 30 s with no load callback and loaded in 3.4 s on retry; AirPlay/DLNA still need real
+  receivers.
+- Test-harness tips: pair candidate cards by walking nodes in order (title node, then its Cast
+  button); on the 4-candidate multi page the last card's button is off-screen. Clear both
+  `/sdcard/ui.xml` and the local pulled copy before each dump, or a failed dump returns the
+  previous screen (e.g., a stale device sheet).
 
 ## 3d. Audio Casting (verified)
 
@@ -211,9 +229,10 @@
   Chromecast reports PLAYING with `dur=-1` and an advancing position. Live MP3 shows the
   generated artwork (camera at 4/15/30 s); live audio-only HLS is black as above. Live
   seeking only works inside the receiver's buffered window.
-- Camera framing can change (the webcam was moved to a wider view): capture a full frame with
+- Camera framing can change (the webcam has moved several times): capture a full frame with
   `ffmpeg -f v4l2 -i /dev/video0 -frames:v 1 -vf scale=960:540` to locate the TV, then crop.
-  Latest crop: `crop=330:230:557:275` on the 1280x720 stream.
+  Latest crop (after the 2026-12-30 host restart): `crop=270:180:560:540,scale=810:540` on
+  the 1280x720 stream (TV screen, lower-center).
 - Verified on the S7 edge (Basement TV only): `audio.html` -> two Audio candidates with icon;
   `audio.m4a` via Proxy played with Chromecast fetching `/art` twice; `audio-hls.html` played
   (5 audio-only segments fetched); local MP3 via MediaStore URI played (`local 206` + art).

@@ -3,6 +3,46 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-30 — Session 9: Camera + log playback confirmation for all synthetic video pages
+
+**User request:** use the current setup to confirm video playback for all synthetic test pages,
+including login-required.
+
+**Result (Basement TV only, Proxy mode, 30 s test video; camera frames at ~4 s and ~9 s, plus
+`media status` logs and proxy logs for each cast):**
+- Played with moving test video on the TV: simple (MP4), hls (master+high), encrypted
+  (AES-128), fmp4 (`EXT-X-MAP` init.mp4 + .m4s), relative, iframe, multi, click-to-play,
+  hotlink (Referer), token, nocors, and login-protected VIP (HLS master+high and MP4).
+- VIP flow: share vip.html -> redirect to /login (no candidates) -> Sign in icon -> overlay
+  login demo/demo123 (user prefilled, password typed, Enter submits) -> VIP page in overlay ->
+  Done -> re-sniff detected 4 streams with `cookie(len=34)` -> casts sent the cookie upstream
+  (proxy profile `cookie(len=34)`), protected segments/MP4 200 from the test server, state=2
+  PLAYING. Stop worked after every cast; notification count 0.
+- DASH `.mpd`: NOT playable on Chromecast. Manifest fetched 200 (`application/dash+xml`), load
+  accepted, then MediaStatus `state=1 idle=4` (error); camera shows the cast error icon.
+  Recorded as a limitation. The app panel shows "Connected" because error-idle maps to IDLE.
+- blob.html: no candidates (expected, no cast).
+- AES-128 bug found and fixed: the first cast went to IDLE error 4; `enc.key` was 18 bytes
+  (the receiver rejects an AES key that is not 16 bytes). Changed `server.py` to a 16-byte key
+  (`casttoalldemokey`), regenerated media; re-cast reached PLAYING and the camera showed video.
+
+**Other findings / notes:**
+- Test harness: clear both `/sdcard/ui.xml` and the local pulled copy before each dump (a failed
+  dump returned a stale device sheet); pair candidate cards by node order because the 4th
+  card's Cast button is off-screen on multi.
+- Camera framing changed after a host restart; new TV crop `crop=270:180:560:540,scale=810:540`
+  on 1280x720. A `nohup` test server started inside a finished terminal command gets killed;
+  use a managed background process.
+- One transient: the first VIP HLS cast after login got no load callback for 30 s; the retry
+  loaded in 3.4 s.
+
+**Changes:** `testpages/server.py` (16-byte AES key), `testpages/site/pages/dash.html` +
+`testpages/README.md` (DASH note, log format), docs (`README.md`, `agents.md`, `todo.md`,
+`history.md`). No app code changes; build19 remains current (37 tests, lint 0 errors).
+
+**Cleanup:** cast stopped, notification 0, stay-on restored, reverse removed, test server
+stopped, temp camera frames removed.
+
 ## 2026-12-30 — Session 8: Endless/live stream check (NPR) and audio-only HLS wrapper plan
 
 **Questions from user:** (1) can audio-only HLS be wrapped in a video stream so the TV shows

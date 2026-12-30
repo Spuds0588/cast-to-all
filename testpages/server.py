@@ -131,7 +131,7 @@ def generate_media(force: bool = False) -> None:
     )
 
     # AES-128 encrypted HLS. The key URI is an absolute path on this server.
-    key = bytes.fromhex("63617374746f616c6c2d64656d6f2d6b6579")  # 16 bytes
+    key = bytes.fromhex("63617374746f616c6c64656d6f6b6579")  # 16 bytes: casttoalldemokey
     (MEDIA / "hls/enc/enc.key").write_bytes(key)
     keyinfo = MEDIA / "hls/enc/keyinfo.txt"
     keyinfo.write_text(

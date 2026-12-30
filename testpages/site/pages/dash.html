@@ -11,7 +11,8 @@
   <div class="topnav"><a href="/">← All test pages</a></div>
   <h1>MPEG-DASH <span class="badge">.mpd</span></h1>
   <p>An MPEG-DASH manifest. Expect one <b>DASH</b> candidate. AirPlay rejects it with a
-  clear message; Chromecast and DLNA may play it.</p>
+  clear message, and the Chromecast Default Media Receiver rejects MPEG-DASH too (the manifest
+  is fetched, then it reports IDLE error 4); DLNA may play it.</p>
   <video id="v" controls playsinline muted></video>
   <div id="status" class="status">Loading…</div>
   <script>

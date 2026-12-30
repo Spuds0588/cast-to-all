@@ -70,6 +70,9 @@ or other supported audio file.
   set to "Current User only", Apple TV is untested by upstream, and the TV's volume cannot be set
   from the app.
 - **Chromecast** requires Google Play Services on the phone.
+- **MPEG-DASH (`.mpd`)** streams are listed and loaded, but the Chromecast Default Media
+  Receiver does not play DASH: it fetches the manifest and then reports IDLE with error 4.
+  HLS and MP4 streams play. AirPlay has no DASH support; DLNA DASH playback is untested.
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
   local discovery. The device picker shows a hint when nothing is found.
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
@@ -120,6 +123,11 @@ adb reverse tcp:8099 tcp:8099        # with the phone connected via USB
 See [testpages/README.md](testpages/README.md) for the page list and the login test steps.
 The phone's proxy reaches the test server through the USB tunnel, so a Chromecast only needs
 to reach the phone on the LAN.
+
+On a Chromecast (camera + logs), every video test page plays through the proxy: simple MP4,
+HLS, AES-128, fMP4, relative, iframe, multi-media, click-to-play, hotlink, token, no-CORS,
+and the login-protected VIP HLS and MP4 after sign-in. DASH is the exception (see Known
+limitations); the `blob:` page is not castable and lists no streams.
 
 ## Roadmap
 
