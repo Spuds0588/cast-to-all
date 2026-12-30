@@ -3,6 +3,41 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-30 — Session 8: Endless/live stream check (NPR) and audio-only HLS wrapper plan
+
+**Questions from user:** (1) can audio-only HLS be wrapped in a video stream so the TV shows
+the audio icon, and (2) will endless streams such as NPR's live web stream work?
+
+**NPR stream checks (host curl):**
+- `https://npr-ice.streamguys1.com/live.mp3` -> HTTP 200 `audio/mpeg`, ICY headers (96k),
+  endless body.
+- `https://npr-ice.streamguys1.com/live.aac` -> `audio/aacp` (64k), endless.
+- `https://npr-hls.streamguys1.com/npr/live.aac/playlist.m3u8` -> master with one audio-only
+  variant (`CODECS="mp4a.40.2"`), chunk playlist is live (MEDIA-SEQUENCE, .aac segments,
+  TARGETDURATION 7).
+
+**Live casts on Basement TV via Proxy (camera + logs):**
+- Live MP3: shared the direct URL, candidate Audio `live.mp3`; cast loaded and reached state=2
+  PLAYING with `dur=-1`, position advancing; phone panel showed Playing on Basement TV.
+  Camera frames at 4, 15, 30 s showed the headphones artwork, title and progress line.
+  Stop OK, notification 0.
+- Live HLS: candidate HLS `playlist.m3u8`; cast loaded, PLAYING, `dur=-1` (position reached
+  ~59 s in the first run before stop), stop OK. Camera frames at 8 and 20 s were BLACK
+  (audio-only HLS limitation, same as the local test stream).
+- Camera note: the view changed to a wider room shot; new TV crop is `330x230 at 557,275`
+  (old crop showed wood). A full-frame capture locates the TV.
+
+**Plan for audio-only HLS (added to todo.md Phase 5):** wrap the audio in a video stream with a
+static H.264 still frame (black + white headphones icon), serve it as HLS from the proxy;
+reuse the Phase 5 encoder/packager pipeline. Progressive audio (including live MP3/AAC) already
+shows the artwork and needs no wrapper.
+
+**Code changes:** none this session (docs only: README, agents.md, todo.md, history.md).
+Build19 remains current: 37 tests, lint 0 errors.
+
+**Cleanup:** cast stopped, notification 0, stay-on restored to 0, camera temp frames removed,
+app left installed, no test server running.
+
 ## 2026-12-30 — Session 7: TV camera verification and audio visual tuning
 
 **Setup:** user aimed the laptop camera (`/dev/video0`) at Basement TV; only Basement TV was

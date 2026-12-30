@@ -201,7 +201,19 @@
   bytes for `isAudio || isHls`. Video HLS still displays fullscreen with this metadata.
 - Audio-only HLS: the receiver fetches `/art` and reports PLAYING, but the TV stays BLACK.
   Default Media Receiver treats HLS as video and ignores metadata artwork. Receiver
-  limitation; metadata cannot give audio-only HLS a visual.
+  limitation; metadata cannot give audio-only HLS a visual. Planned fix: Phase 5 video
+  wrapper (static H.264 icon frame + same audio packaged as HLS, served by the proxy).
+- Endless/live streams work through the proxy. Verified with NPR:
+  `https://npr-ice.streamguys1.com/live.mp3` (Icecast, audio/mpeg, no Content-Length) and
+  `https://npr-hls.streamguys1.com/npr/live.aac/playlist.m3u8` (master -> live chunks.m3u8
+  with .aac segments). The proxy streams until upstream closes (no overall timeout; OkHttp
+  readTimeout 30 s per read; responses without Content-Length use Connection: close).
+  Chromecast reports PLAYING with `dur=-1` and an advancing position. Live MP3 shows the
+  generated artwork (camera at 4/15/30 s); live audio-only HLS is black as above. Live
+  seeking only works inside the receiver's buffered window.
+- Camera framing can change (the webcam was moved to a wider view): capture a full frame with
+  `ffmpeg -f v4l2 -i /dev/video0 -frames:v 1 -vf scale=960:540` to locate the TV, then crop.
+  Latest crop: `crop=330:230:557:275` on the 1280x720 stream.
 - Verified on the S7 edge (Basement TV only): `audio.html` -> two Audio candidates with icon;
   `audio.m4a` via Proxy played with Chromecast fetching `/art` twice; `audio-hls.html` played
   (5 audio-only segments fetched); local MP3 via MediaStore URI played (`local 206` + art).

@@ -237,6 +237,14 @@ Initial design notes (to refine before coding):
 - Risks to check early: MediaProjection + WebView capture on Android 8, encoder color format /
   frame timing, AirPlay/DLNA live-HLS quirks, battery/heat, and DRM/secure surfaces (must stay
   unsupported).
+- **Audio-only HLS with an icon video track (agreed follow-up):** some audio-only HLS streams
+  (for example NPR's live HLS) stay black on Chromecast because the Default Media Receiver
+  treats HLS as video and ignores metadata artwork. Fix: wrap the audio in a video stream with
+  a static H.264 still frame (black + white headphones icon) and serve it as HLS from the
+  proxy. Reuse the Phase 5 pipeline: pre-encode one IDR still frame, copy or re-encode the
+  AAC audio, and package HLS segments (fMP4 or MPEG-TS) in-app. CPU stays low for live
+  streams if audio is copied and the video frame is reused. Detect audio-only HLS from the
+  playlist (audio-only CODECS / no video variant); keep it behind the same Proxy path.
 
 ## Known Unverified / Follow-ups
 
@@ -260,6 +268,11 @@ Initial design notes (to refine before coding):
   previous cast failed transiently with `error=2156` (`session ended error=2156`); retry worked.
 - **Test pages** (`testpages/`) are dev-only, not in the APK. AirPlay/DLNA still need real
   receivers for hardware verification.
+- **Live streams (verified with NPR):** `https://npr-ice.streamguys1.com/live.mp3` (Icecast
+  MP3, endless) and `https://npr-hls.streamguys1.com/npr/live.aac/playlist.m3u8` (live
+  audio-only HLS) both cast through Proxy to Basement TV: load accepted, PLAYING state,
+  duration -1, position advances, stop works. The live MP3 shows the headphones artwork
+  (camera at 4/15/30 s); live audio-only HLS shows black (receiver limitation above).
 - **Audio:** progressive audio (MP3/M4A streams, local audio) shows the generated headphones
   artwork reliably on a Chromecast TV (camera-verified for 90 s clips). Audio-only HLS plays
   with a BLACK TV screen on Chromecast: the Default Media Receiver treats HLS as video and

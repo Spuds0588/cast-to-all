@@ -76,7 +76,13 @@ or other supported audio file.
 - **Audio-only HLS** shows a black TV screen on Chromecast. The Default Media Receiver treats
   HLS as video and ignores the artwork image, even though it downloads it. Progressive audio
   streams (MP3, M4A, AAC, OGG, FLAC, WAV) and local audio files show the black screen with the
-  white headphones icon.
+  white headphones icon. Future: an on-device video wrapper can put the icon into a video track
+  with the same audio (see `todo.md`, Phase 5).
+- **Live/endless streams** (for example NPR's Icecast MP3/AAC streams and its live HLS stream)
+  work through the proxy: they play with no total duration and a moving position, and stop
+  works. Live progressive streams show the headphones artwork. Live audio-only HLS plays with
+  a black screen until the video-wrapper pipeline exists. Forward/rewind during a live stream
+  only moves within the buffered window.
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
   for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the
