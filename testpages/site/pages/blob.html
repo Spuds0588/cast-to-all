@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blob / MSE player</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Blob / MSE player <span class="badge">not castable</span></h1>
+  <p>This page builds a <code>blob:</code> URL with Media Source Extensions. There is no
+  stream URL for Cast to All to find, so no candidates should appear. This models DRM / MSE
+  players that cannot be cast.</p>
+  <video id="v" controls playsinline muted></video>
+  <div id="status" class="status">Blob stream (not castable).</div>
+  <script>
+    try {
+      var blob = new Blob(["not a real media stream"], { type: "video/mp4" });
+      var url = URL.createObjectURL(blob);
+      document.getElementById("v").src = url;
+      document.getElementById("status").textContent = "Playing blob: " + url.slice(0, 24) + "…";
+      document.getElementById("v").play().catch(function () {});
+    } catch (e) {
+      document.getElementById("status").textContent = "blob failed: " + e;
+    }
+  </script>
+</main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Login</h1>
+  <p class="hint">Demo account: <b>demo</b> / <b>demo123</b>. A successful login sets the
+  <code>cta_session</code> cookie and returns to the protected page.</p>
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{next}}">
+    <label for="user">Username</label>
+    <input id="user" name="user" autocomplete="username" autocapitalize="none" value="demo">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+    <button type="submit">Sign in</button>
+  </form>
+</main>
+</body>
+</html>

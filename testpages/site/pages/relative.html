@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relative URLs</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Relative URLs</h1>
+  <p>Media and playlists are referenced with relative paths (<code>../media/sample.mp4</code>,
+  <code>../hls/master.m3u8</code>).</p>
+  <video controls playsinline preload="metadata" src="../media/sample.mp4"></video>
+  <video controls playsinline muted></video>
+  <script>
+    document.querySelectorAll("video")[1].src = "../hls/master.m3u8";
+    fetch("../hls/master.m3u8").catch(function () {});
+  </script>
+</main>
+</body>
+</html>

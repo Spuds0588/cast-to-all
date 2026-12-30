@@ -86,6 +86,18 @@ class HlsPlaylistRewriterTest {
     }
 
     @Test
+    fun keepsQueryStringsOnRelativeChildUris() {
+        val playlist = "#EXTM3U\n" +
+            "#EXT-X-STREAM-INF:BANDWIDTH=900000\n" +
+            "high/index.m3u8?token=SECRET123\n" +
+            "#EXTINF:2.0,\n" +
+            "seg-1.ts?token=SECRET123&x=1\n"
+        val out = HlsPlaylistRewriter.rewrite(playlist, "http://host/hls/token/master.m3u8?token=SECRET123", proxy)
+        assertTrue(out.contains("PROXY(http://host/hls/token/high/index.m3u8?token=SECRET123)"))
+        assertTrue(out.contains("PROXY(http://host/hls/token/seg-1.ts?token=SECRET123&x=1)"))
+    }
+
+    @Test
     fun resolveHttpResolvesRelativeAndRejectsOtherSchemes() {
         assertEquals(
             "https://example.com/a/seg.ts",

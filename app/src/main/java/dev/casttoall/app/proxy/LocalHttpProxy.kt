@@ -75,10 +75,17 @@ class LocalHttpProxy(private val context: Context) {
     @Volatile
     private var profile: Map<String, String> = emptyMap()
 
+    /** Host the captured Cookie belongs to. Cookies are never sent to any other upstream host. */
+    @Volatile
+    private var cookieHost: String? = null
+
     fun currentSession(): Session? = session
 
-    /** Headers injected on upstream proxied requests. Only the four anti-hotlink headers are kept. */
-    fun setProfile(headers: Map<String, String>) {
+    /**
+     * Headers injected on upstream proxied requests. Only the four anti-hotlink headers are kept.
+     * [host] is the host of the stream URL; the Cookie header is only forwarded to that host.
+     */
+    fun setProfile(headers: Map<String, String>, host: String? = null) {
         val kept = linkedMapOf<String, String>()
         for ((name, value) in headers) {
             when {
@@ -89,6 +96,7 @@ class LocalHttpProxy(private val context: Context) {
             }
         }
         profile = kept
+        cookieHost = host?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }
         AppLog.i("Proxy", "upstream profile set ${AppLog.headerSummary(kept)}")
     }
 
@@ -241,7 +249,13 @@ class LocalHttpProxy(private val context: Context) {
             return
         }
         val builder = Request.Builder().url(parsed)
-        for ((name, value) in profile) builder.header(name, value)
+        for ((name, value) in profile) {
+            // Never forward the site session cookie to a different host (for example a CDN).
+            if (name.equals("Cookie", ignoreCase = true) && !parsed.host.equals(cookieHost, ignoreCase = true)) {
+                continue
+            }
+            builder.header(name, value)
+        }
         clientHeaders["range"]?.let { builder.header("Range", it) }
         if (headOnly) builder.head()
         val call = client.newCall(builder.build())

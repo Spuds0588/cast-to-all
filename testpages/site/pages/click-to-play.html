@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Click to play</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Click to play</h1>
+  <p>Nothing loads until the <b>Play</b> button is clicked. This tests the sniffer's
+  auto-click step.</p>
+  <video id="v" controls playsinline muted></video>
+  <button id="play" class="play-button" type="button">Play</button>
+  <div id="status" class="status">Not started.</div>
+  <script>
+    document.getElementById("play").addEventListener("click", function () {
+      document.getElementById("status").textContent = "Loading stream…";
+      var v = document.getElementById("v");
+      v.src = "/hls/master.m3u8";
+      v.play().catch(function () {});
+    });
+  </script>
+</main>
+</body>
+</html>

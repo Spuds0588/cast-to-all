@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPEG-DASH</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>MPEG-DASH <span class="badge">.mpd</span></h1>
+  <p>An MPEG-DASH manifest. Expect one <b>DASH</b> candidate. AirPlay rejects it with a
+  clear message; Chromecast and DLNA may play it.</p>
+  <video id="v" controls playsinline muted></video>
+  <div id="status" class="status">Loading…</div>
+  <script>
+    fetch("/dash/manifest.mpd").then(r => {
+      document.getElementById("status").textContent = "manifest HTTP " + r.status;
+      return r.text();
+    }).then(t => {
+      if (t.indexOf("<MPD") >= 0) { document.getElementById("v").src = "/dash/manifest.mpd"; }
+    }).catch(e => { document.getElementById("status").textContent = "fetch failed: " + e; });
+  </script>
+</main>
+</body>
+</html>

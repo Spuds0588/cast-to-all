@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referer check (hotlink)</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Referer check (hotlink)</h1>
+  <p>The HLS URLs return 403 unless the request has
+  <code>Referer: .../pages/hotlink.html</code>. Direct requests from a TV fail;
+  the proxy injects the Referer captured from this page.</p>
+  <video id="v" controls playsinline muted></video>
+  <div id="status" class="status">Loading…</div>
+  <script>
+    fetch("/hls/hotlink/master.m3u8").then(r => {
+      document.getElementById("status").textContent = "manifest HTTP " + r.status;
+      return r.text();
+    }).then(t => {
+      if (t.indexOf("#EXTM3U") === 0) { document.getElementById("v").src = "/hls/hotlink/master.m3u8"; }
+    }).catch(e => { document.getElementById("status").textContent = "fetch failed: " + e; });
+  </script>
+</main>
+</body>
+</html>

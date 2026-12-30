@@ -1,6 +1,8 @@
 package dev.casttoall.app
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -16,8 +18,13 @@ import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -30,6 +37,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -42,6 +50,7 @@ import dev.casttoall.app.cast.CastProtocol
 import dev.casttoall.app.cast.PlaybackStatus
 import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
+import dev.casttoall.app.databinding.DialogSignInBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.sniffer.MediaCandidate
 import dev.casttoall.app.sniffer.SniffEvent
@@ -66,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private var secretDialogKey: String? = null
     private var askedNotificationPermission = false
     private var lastActive: ActiveCast? = null
+    private var lastPageUrl: String? = null
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) addLocalFile(uri)
@@ -157,6 +167,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.castButton.visibility = View.GONE
         }
+        binding.signInButton.setOnClickListener { startSignIn() }
         binding.logButton.setOnClickListener { showLogsDialog() }
     }
 
@@ -276,6 +287,7 @@ class MainActivity : AppCompatActivity() {
             addDirectCandidate(url, direct)
             return
         }
+        lastPageUrl = url
         candidates.removeAll { !it.isLocal }
         renderCandidates()
         setStatus(getString(R.string.status_sniffing, hostOf(url)))
@@ -289,8 +301,10 @@ class MainActivity : AppCompatActivity() {
         return match.value.trimEnd('.', ',', ';', ')', ']', '}')
     }
 
-    private fun hostOf(url: String): String =
-        runCatching { URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: url
+    private fun hostOf(url: String): String = hostOrNull(url) ?: url
+
+    private fun hostOrNull(url: String): String? =
+        runCatching { URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun setDesktopMode(desktop: Boolean, reload: Boolean = true) {
         desktopMode = desktop
@@ -477,7 +491,7 @@ class MainActivity : AppCompatActivity() {
                 setStatus(getString(R.string.status_no_wifi_proxy))
                 return null
             }
-            app.localHttpProxy.setProfile(candidate.headers)
+            app.localHttpProxy.setProfile(freshHeaders(candidate), hostOrNull(rawUrl))
             setStatus(getString(R.string.status_proxy_profile, session.lanIp))
             return CastMedia(
                 url = session.proxyUrl(rawUrl),
@@ -507,7 +521,7 @@ class MainActivity : AppCompatActivity() {
                 url = if (candidate.proxied) {
                     val session = app.localHttpProxy.ensureStarted()
                     if (session != null) {
-                        app.localHttpProxy.setProfile(candidate.headers)
+                        app.localHttpProxy.setProfile(freshHeaders(candidate), hostOrNull(raw))
                         session.proxyUrl(raw)
                     } else {
                         raw
@@ -642,6 +656,96 @@ class MainActivity : AppCompatActivity() {
             .create()
         secretDialog = dialog
         dialog.show()
+    }
+
+    // ---------------------------------------------------------------- sign-in (session carryover)
+
+    private fun startSignIn() {
+        val url = signInTargetUrl()
+        if (url == null) {
+            setStatus(getString(R.string.status_need_page))
+            return
+        }
+        showSignIn(url)
+    }
+
+    private fun signInTargetUrl(): String? {
+        lastPageUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { return it }
+        sniffer.currentPageUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { return it }
+        var raw = binding.urlInput.text?.toString()?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        if (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true)) {
+            if (raw.contains("://")) return null
+            raw = "https://$raw"
+        }
+        return raw
+    }
+
+    /**
+     * Visible WebView overlay for logging in to the current page. It shares the CookieManager jar
+     * with the hidden sniffer WebView, so after Done the re-sniffed stream requests carry the
+     * session cookies and the proxy receives them as captured headers.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun showSignIn(targetUrl: String) {
+        val dialogBinding = DialogSignInBinding.inflate(layoutInflater)
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(dialogBinding.root)
+        dialog.window?.apply {
+            setBackgroundDrawable(Color.BLACK.toDrawable())
+            statusBarColor = Color.BLACK
+            navigationBarColor = Color.BLACK
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        dialogBinding.signInHost.text = hostOf(targetUrl)
+        val webView = dialogBinding.loginWebView
+        webView.setBackgroundColor(Color.BLACK)
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        }
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(webView, true)
+        }
+        webView.webViewClient = WebViewClient()
+        dialogBinding.signInDoneButton.setOnClickListener {
+            dialog.dismiss()
+            AppLog.i("Ingress", "sign-in done; reload page ${AppLog.safeUrl(targetUrl)}")
+            openUrl(targetUrl)
+        }
+        dialogBinding.signInCancelButton.setOnClickListener { dialog.dismiss() }
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && webView.canGoBack()) {
+                webView.goBack()
+                true
+            } else {
+                false
+            }
+        }
+        dialog.setOnDismissListener {
+            AppLog.i("Ingress", "sign-in closed")
+            runCatching { webView.stopLoading() }
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            runCatching { webView.destroy() }
+        }
+        AppLog.i("Ingress", "sign-in open ${AppLog.safeUrl(targetUrl)}")
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        webView.loadUrl(targetUrl)
+    }
+
+    /** Fresh CookieManager cookie for the stream URL, on top of the headers captured while sniffing. */
+    private fun freshHeaders(candidate: MediaCandidate): Map<String, String> {
+        val url = candidate.url ?: return candidate.headers
+        val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+        if (cookie.isNullOrBlank()) return candidate.headers
+        return candidate.headers + ("Cookie" to cookie)
     }
 
     // ---------------------------------------------------------------- logs & helpers

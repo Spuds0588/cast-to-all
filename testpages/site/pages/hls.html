@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-variant HLS</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Multi-variant HLS <span class="badge">relative URIs</span></h1>
+  <p>Master playlist with relative rendition URLs. Expect at least one <b>HLS</b> candidate
+  (<code>master.m3u8</code>); variants may also appear if the player loads them.</p>
+  <video id="v" controls playsinline muted></video>
+  <div id="status" class="status"></div>
+  <script>
+    // Simulate a player that loads the master manifest, then plays it.
+    fetch("/hls/master.m3u8").then(r => r.text()).then(t => {
+      document.getElementById("status").textContent = "Master manifest loaded (" + t.length + " bytes)";
+    }).catch(e => {
+      document.getElementById("status").textContent = "fetch failed: " + e;
+    });
+    var v = document.getElementById("v");
+    v.src = "/hls/master.m3u8";
+  </script>
+</main>
+</body>
+</html>

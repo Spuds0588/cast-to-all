@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cast to All — Test Pages</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>Cast to All — Test Pages</h1>
+  <p>Small synthetic pages for testing the sniffer, the local proxy, login/session
+  carryover, and casting. Media is generated locally with ffmpeg.</p>
+  <p class="hint">Phone setup: <code>adb reverse tcp:8099 tcp:8099</code>, then share a page link
+  from the phone browser or paste it in Cast to All. The phone's proxy reaches this server
+  through the USB tunnel.</p>
+
+  <h2>Basic streams</h2>
+  <ul class="page-list">
+    <li><a href="/pages/simple.html">Simple MP4</a><span>A plain &lt;video&gt; element with a progressive MP4. Expect one Video candidate with Range support.</span></li>
+    <li><a href="/pages/hls.html">Multi-variant HLS</a><span>Master playlist with relative rendition URLs (high/low). Expect HLS candidates; proxy must rewrite master and variant playlists.</span></li>
+    <li><a href="/pages/encrypted.html">AES-128 HLS</a><span>HLS with EXT-X-KEY pointing at an HTTP key file. The proxy must rewrite the key URI so the player can fetch the key.</span></li>
+    <li><a href="/pages/fmp4.html">fMP4 HLS</a><span>HLS with EXT-X-MAP init.mp4 and .m4s segments. Tests EXT-X-MAP rewriting.</span></li>
+    <li><a href="/pages/multi.html">Multiple media</a><span>Two videos and one audio file on one page. Tests dedupe and Audio/Video labels.</span></li>
+    <li><a href="/pages/relative.html">Relative URLs</a><span>Media and playlists referenced with relative paths from /pages/.</span></li>
+    <li><a href="/pages/iframe.html">Video inside an iframe</a><span>Simple MP4 page embedded in an iframe. The sniffer should still see the request.</span></li>
+    <li><a href="/pages/dash.html">MPEG-DASH</a><span>.mpd manifest. Expect a DASH candidate. AirPlay cannot play it; Chromecast/DLNA may.</span></li>
+  </ul>
+
+  <h2>Anti-hotlink, tokens, CORS</h2>
+  <ul class="page-list">
+    <li><a href="/pages/click-to-play.html">Click to play</a><span>No media request until a Play button is clicked. Tests the sniffer's auto-click.</span></li>
+    <li><a href="/pages/hotlink.html">Referer check (hotlink)</a><span>HLS returns 403 unless the Referer is this page. Proxy injects the captured Referer.</span></li>
+    <li><a href="/pages/token.html">Query token chain</a><span>HLS requires <code>?token=SECRET123</code> on the manifest and every child URL. Proxy must keep the query when rewriting.</span></li>
+    <li><a href="/pages/nocors.html">No CORS headers</a><span>HLS served without Access-Control-Allow-Origin. Direct cross-origin fetches fail; the proxy adds CORS headers.</span></li>
+    <li><a href="/pages/blob.html">Blob / MSE player <span class="badge">not castable</span></a><span>Sets video.src to a blob: URL. No stream URL exists to cast; expect no candidates.</span></li>
+  </ul>
+
+  <h2>Login / session</h2>
+  <ul class="page-list">
+    <li><a href="/pages/vip.html">VIP page (login required)</a><span>Redirects to a login form unless a session cookie is present. Login: <code>demo</code> / <code>demo123</code>. After login the page loads a protected HLS stream and a protected MP4; the proxy must send the session cookie.</span></li>
+    <li><a href="/login?next=/pages/vip.html">Login page</a><span>The login form used by the protected page.</span></li>
+    <li><a href="/logout">Log out</a><span>Clears the session cookie and returns here.</span></li>
+  </ul>
+</main>
+</body>
+</html>

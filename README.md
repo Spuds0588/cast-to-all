@@ -24,6 +24,10 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
     including PIN/password pairing prompts.
   - **DLNA/UPnP** — Universal fallback for older TVs, receivers, and projectors.
+- **Sign-in / session carryover** — For streams behind a login, tap the Sign in icon in the top
+  bar to open the page in a sign-in overlay, log in there, then tap Done. The page reloads with
+  the WebView's session cookies, and the proxy sends them to the stream's host (never to other
+  hosts such as CDNs).
 - **Open in another app** — One-tap handoff to VLC, MX Player, or any installed player.
 - **Background casting** — Casts keep running with a notification and Stop control while the app
   is in the background or the phone is locked.
@@ -44,12 +48,17 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 3. Pick a device from the sheet (Chromecast, AirPlay, or DLNA).
 4. Control playback from the panel at the bottom. For AirPlay receivers that ask for a code,
    enter the PIN or password shown on the TV.
+5. If the page needs a login: tap the **Sign in** icon in the top bar, log in on the page, and
+   tap **Done**. The page reloads with your session and lists the protected streams.
 
 If a stream fails when proxied, try switching it to **Direct** (or the reverse).
 
 ## Known limitations
 
 - **DRM** protected streams (Widevine, FairPlay, PlayReady) cannot be cast.
+- **Logins:** the sign-in overlay uses an in-app WebView, so the site must work there (it
+  usually does). Cookies are carried only for the stream's own host; a CDN on a different host
+  that requires its own login cookie is not covered. WebView cookies persist between launches.
 - **AirPlay (airkast 0.6.0):** no MPEG-DASH (`.mpd`), no AirPlay 1-only receivers, no receivers
   set to "Current User only", Apple TV is untested by upstream, and the TV's volume cannot be set
   from the app.
@@ -74,6 +83,22 @@ export ANDROID_HOME=/path/to/android-sdk
 The app uses AGP 9.3.1 with Kotlin 2.4.21 (see `agents.md` for why the Kotlin plugin is applied
 instead of AGP's built-in Kotlin).
 
+## Testing with synthetic test pages
+
+`testpages/` contains a small local server with generated media and realistic stream setups:
+plain MP4, multi-variant HLS, AES-128 HLS, fMP4 HLS, DASH, click-to-play, Referer (hotlink)
+protection, query-token chains, no-CORS HLS, a blob/MSE page, iframe/relative/multi-media pages,
+and a login-protected "VIP" page (demo / demo123).
+
+```bash
+python3 testpages/server.py          # http://127.0.0.1:8099/ (needs ffmpeg on first run)
+adb reverse tcp:8099 tcp:8099        # with the phone connected via USB
+```
+
+See [testpages/README.md](testpages/README.md) for the page list and the login test steps.
+The phone's proxy reaches the test server through the USB tunnel, so a Chromecast only needs
+to reach the phone on the LAN.
+
 ## Project layout
 
 ```
@@ -85,6 +110,8 @@ app/src/main/java/dev/casttoall/app/
   cast/                  CastManager, GoogleCastBackend, AirPlayBackend, DlnaBackend, services
   ui/                    DevicePickerSheet
   util/                  AppLog, NetworkUtils, MediaTypes (matcher/MIME helpers)
+
+testpages/               Synthetic test server, pages, and media generator (not in the APK)
 ```
 
 ## Third-party components

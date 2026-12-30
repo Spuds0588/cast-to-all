@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AES-128 HLS</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>AES-128 HLS <span class="badge">EXT-X-KEY</span></h1>
+  <p>The playlist has <code>#EXT-X-KEY:METHOD=AES-128,URI="/hls/enc/enc.key"</code>.
+  The proxy must rewrite the key URI so the player can fetch the key and decrypt.</p>
+  <video id="v" controls playsinline muted></video>
+  <div id="status" class="status"></div>
+  <script>
+    fetch("/hls/enc/index.m3u8").then(r => r.text()).then(t => {
+      document.getElementById("status").textContent = t.split("\n").filter(l => l.startsWith("#EXT-X-KEY")).join("\n");
+    }).catch(e => { document.getElementById("status").textContent = "fetch failed: " + e; });
+    document.getElementById("v").src = "/hls/enc/index.m3u8";
+  </script>
+</main>
+</body>
+</html>

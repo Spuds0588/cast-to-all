@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Query token chain</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Query token chain</h1>
+  <p>The manifest and every child URL require <code>?token=SECRET123</code>.
+  Watch that the proxy keeps the query string when it rewrites playlists.</p>
+  <video id="v" controls playsinline muted></video>
+  <div id="status" class="status">Loading…</div>
+  <script>
+    var url = "/hls/token/master.m3u8?token=SECRET123";
+    fetch(url).then(r => {
+      document.getElementById("status").textContent = "manifest HTTP " + r.status;
+      return r.text();
+    }).then(t => {
+      if (t.indexOf("#EXTM3U") === 0) { document.getElementById("v").src = url; }
+    }).catch(e => { document.getElementById("status").textContent = "fetch failed: " + e; });
+  </script>
+</main>
+</body>
+</html>

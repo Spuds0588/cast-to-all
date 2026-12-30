@@ -130,6 +130,50 @@
      **Cast to All**; log tags are `[CastToAll:<Module>]`; classes live under
      `dev.casttoall.app`.
 
+## 3b. Login / Session Carryover (verified)
+
+- The hidden sniffer WebView and the visible sign-in overlay WebView share the WebView
+  `CookieManager` jar. `SnifferEngine` captures `Cookie` from the request headers or, as a
+  fallback, `CookieManager.getInstance().getCookie(url)`; the candidate stores it in `headers`.
+  Cookies are never logged (only `cookie(len=N)` via `AppLog.headerSummary`).
+- Sign-in flow: the top-bar Sign in icon (`MainActivity.startSignIn` / `showSignIn`) opens a
+  full-screen `Dialog` with its own WebView (`dialog_sign_in.xml`) at the last sniffed page URL.
+  The user logs in; **Done** closes the overlay and calls `openUrl(targetUrl)`, which re-sniffs
+  the page with the session cookies. Cancel/Back closes without reloading (Back navigates the
+  overlay WebView first).
+- At cast / Open time `MainActivity.freshHeaders(candidate)` merges a fresh
+  `CookieManager.getCookie(streamUrl)` over the captured headers.
+- `LocalHttpProxy.setProfile(headers, host)` keeps only Referer/Origin/User-Agent/Cookie and
+  stores `cookieHost`. `handleProxy` sends `Cookie` **only** when the upstream host equals
+  `cookieHost`; other profile headers go to every upstream host. Do not remove this scoping:
+  it prevents leaking site session cookies to third-party CDNs. Known limitation: HLS child
+  URLs on a *different* host that need their own login cookie are not covered (use a signed
+  URL / token instead).
+- Tested on the S7 edge with `testpages/` VIP page: login -> Done -> `cookie(len=34)` captured
+  for protected HLS + MP4 -> cast to Basement TV -> proxy fetched master/variant/segment with
+  the cookie upstream (all 200).
+
+## 3c. Synthetic Test Pages (`testpages/`)
+
+- `python3 testpages/server.py` binds `127.0.0.1:8099` (first run generates ~2.4 MB of media
+  with ffmpeg into `testpages/media/`, gitignored). On the phone, use
+  `adb reverse tcp:8099 tcp:8099` and share `http://127.0.0.1:8099/pages/<name>.html`.
+  The phone proxy reaches the server through `adb reverse`; the Chromecast only talks to the
+  phone proxy on the LAN, so no LAN binding is needed (stay on 127.0.0.1).
+- Test account: `demo` / `demo123` (`cta_session` cookie, in-memory sessions). Server restart
+  logs everyone out. Routes: `/hls/vip/*` + `/vip/*` need the cookie; `/hls/hotlink/*` needs
+  Referer from `/pages/hotlink.html`; `/hls/token/*` needs `?token=SECRET123` on every URL;
+  `/nocors/hls/*` has no ACAO header; `/login`, `/logout`.
+- Pages: simple, hls, encrypted (AES-128 EXT-X-KEY), fmp4 (EXT-X-MAP), multi, relative,
+  iframe, dash (.mpd), click-to-play, hotlink, token, nocors, blob (not castable), vip.
+- Verified sniffing on all pages; cast to Basement TV verified for vip (cookie), hotlink
+  (Referer), token, encrypted (key fetched via proxy), nocors. Not yet cast: fmp4, dash,
+  encrypted UI controls (same engine), blob (expected none).
+- Known tuning items: fMP4 pages surface `init.mp4` as a `Video` candidate (noise); a Cast
+  session start right after stopping another cast can transiently fail with error `2156`
+  (retry works; likely the previous session still closing); DASH manifest sniffed but cast
+  playback untested; AirPlay/DLNA still need real receivers.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
@@ -180,8 +224,10 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
     without asking the user first.**
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
   (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Do not push, force-push, or
-  rewrite history without the user's request; never commit `local.properties`, keystores, or
-  build output.
+  rewrite history without the user's request; never commit `local.properties`, keystores,
+  build output, `testpages/media/`, or the local planning notes file
+  (`chat-exploring-open-source-quickcas-*.md`, gitignored). Sanitize docs before pushing:
+  no device serial numbers, LAN IPs, or other personal details.
 
 ## 6. Repo Etiquette
 

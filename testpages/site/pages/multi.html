@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multiple media</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>Multiple media</h1>
+  <p>Two videos and one audio file on one page. Expect three candidates with
+  <b>Video</b>, <b>HLS</b> and <b>Audio</b> labels.</p>
+  <video controls playsinline preload="metadata" src="/media/sample.mp4"></video>
+  <video controls playsinline muted src="/hls/master.m3u8"></video>
+  <audio controls preload="metadata" src="/media/audio.m4a"></audio>
+</main>
+</body>
+</html>

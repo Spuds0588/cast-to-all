@@ -126,14 +126,50 @@
 - [x] Rerun after fixes: 35 tests pass, `assembleDebug` OK, lint 0 errors / 14 warnings
       (build12.log).
 
-## Phase 4 — Release & Public Repo (not started; only after device testing works)
+## Phase 3b — Login / Session Carryover, Test Pages, Public Repo (done)
 
-- [x] MIT `LICENSE` and `README.md` drafted locally (repo not created yet).
+- [x] Public GitHub repo created: https://github.com/Spuds0588/cast-to-all (MIT, `main`).
+      Initial MVP pushed; docs sanitized (no serials, LAN IPs, personal service names).
+- [x] Synthetic test pages in `testpages/` (`server.py` + `site/`, generated media gitignored):
+      simple MP4 (Range), multi-variant HLS (relative URIs), AES-128 HLS (`EXT-X-KEY`), fMP4 HLS
+      (`EXT-X-MAP`), DASH `.mpd`, multi-media, relative URLs, iframe, click-to-play, Referer
+      hotlink check, query-token chain, no-CORS HLS, blob/MSE (not castable), login-protected
+      VIP page + protected HLS/MP4, `/login` (demo / demo123), `/logout`.
+  - [x] Server routes verified with curl: pages 200, Range 206, ACAO on/off, hotlink 403->200,
+        token 403->200 with token propagated to child URIs, vip redirect + 403 without cookie,
+        login 302 + Set-Cookie, 401 bad login, vip HLS/MP4 200 with cookie.
+- [x] **Sign-in / session carryover** implemented:
+  - Top-bar Sign in icon -> full-screen sign-in WebView overlay (Cancel / Done, Back navigates
+    the overlay, then closes). Shares the CookieManager jar with the hidden sniffer WebView.
+  - Done reloads the page in the sniffer; candidates capture `Cookie` (via request headers or
+    `CookieManager.getCookie(url)`); logs show `cookie(len=N)` only.
+  - Cast/Open merges a fresh `CookieManager` cookie (`freshHeaders`).
+  - `LocalHttpProxy.setProfile(headers, host)` + `cookieHost`: `Cookie` sent only to the stream
+    URL's host, never to other hosts/CDNs (Referer/Origin/User-Agent still sent upstream).
+  - Unit test added: relative child URIs keep query strings (`keepsQueryStringsOnRelativeChildUris`)
+    -> 36 tests pass.
+- [x] Real-device verification (S7 edge, **Basement TV only**):
+  - [x] Login flow on `vip.html`: redirect to `/login` -> Sign in icon -> overlay login with
+        demo/demo123 -> Done -> reloaded page detected protected MP4 + HLS master + variant,
+        each with `cookie(len=34)`.
+  - [x] Protected HLS cast to Basement TV: proxy sent the session cookie upstream; Chromecast
+        fetched rewritten master, variant and segment (all 200 from test server), played, stop OK.
+  - [x] Sniffer batch (all pages): click-to-play auto-click works; hotlink, token, encrypted,
+        fmp4, nocors, multi (Video+HLS+Audio), iframe, relative, dash detected; blob detects
+        nothing (expected).
+  - [x] Casts to Basement TV: hotlink (Referer injected, 200), token chain (`?token=SECRET123`
+        kept on master/variant/segment, 200), AES-128 (playlist + key + segment fetched via
+        proxy), nocors (proxy adds CORS, plays).
+  - [x] UX: sign-in icon fits the top bar; openUrl already hides the keyboard.
+- [x] Rerun: 36 tests pass, `assembleDebug` OK, lint 0 errors / 14 warnings (build14.log).
+
+## Phase 4 — Release & Public Repo (in progress)
+
+- [x] MIT `LICENSE` and `README.md` (with test pages + sign-in docs).
+- [x] Public GitHub repo with source pushed (`Spuds0588/cast-to-all`).
 - [ ] Release signing config (keystore, not committed), `assembleRelease`, shrink/ProGuard rules
       verification, versionName/versionCode.
-- [ ] Create public GitHub repo under MIT, push source, attach APK to a Release — ONLY after the
-      user confirms (do not create/push without explicit request).
-- [ ] Tag `v0.1.0`.
+- [ ] Attach release APK to a GitHub Release, tag `v0.1.0`.
 
 ## Known Unverified / Follow-ups
 
@@ -149,3 +185,11 @@
   the media3 session notification, unverified).
 - `MainActivity.openExternal` self-exclusion verified via behavior (no chooser shown when one
   other handler exists; app not launched); explicit chooser list not re-checked on phone.
+- **Login/session:** cookies only cover the stream URL's own host (same host only); a CDN on
+  another host needing its own cookie is not covered. Sites whose login does not work in a
+  WebView (some bot checks) cannot be used with the overlay.
+- **Casting test pages:** fMP4 pages list `init.mp4` as a `Video` candidate (noise; tuning
+  candidate). DASH `.mpd` was sniffed only, not cast. One Cast start right after stopping a
+  previous cast failed transiently with `error=2156` (`session ended error=2156`); retry worked.
+- **Test pages** (`testpages/`) are dev-only, not in the APK. AirPlay/DLNA still need real
+  receivers for hardware verification.

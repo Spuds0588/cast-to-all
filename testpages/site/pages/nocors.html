@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No CORS headers</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a></div>
+  <h1>No CORS headers</h1>
+  <p>This page is on the same origin as the stream, so it can load it. Any other device
+  (Chromecast receiver, TV player) gets no <code>Access-Control-Allow-Origin</code> from
+  <code>/nocors/…</code>. The Cast to All proxy adds CORS headers, so Proxy mode should work
+  while Direct mode fails on the receiver.</p>
+  <video id="v" controls playsinline muted src="/nocors/hls/master.m3u8"></video>
+  <div id="status" class="status"></div>
+  <script>
+    fetch("/nocors/hls/master.m3u8").then(r => r.text()).then(t => {
+      document.getElementById("status").textContent = "same-origin fetch OK (" + t.length + " bytes)";
+    }).catch(e => { document.getElementById("status").textContent = "fetch failed: " + e; });
+  </script>
+</main>
+</body>
+</html>

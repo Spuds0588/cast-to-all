@@ -3,6 +3,61 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-30 — Session 5: GitHub repo, synthetic test pages, login/session carryover
+
+**User rules:** use **Basement TV** for all casting tests; never cast to the other Chromecast.
+
+**GitHub:** sanitized docs (removed serial, LAN IP, other-service names, renamed the other TV),
+`git init -b main`, initial commit `46f81fc`, created public repo
+https://github.com/Spuds0588/cast-to-all (MIT) and pushed `main` (`gh` CLI, account Spuds0588).
+`.gitignore` excludes build output, `.gradle/`, `.kotlin/`, `local.properties`, keystores,
+`testpages/media/`, `__pycache__/`, `.freebuff/`, and the local planning notes markdown.
+
+**Synthetic test pages (`testpages/`):** `server.py` (stdlib only, binds 127.0.0.1:8099) +
+`site/` pages + `README.md`. First run generates ~2.4 MB media with ffmpeg into
+`testpages/media/` (gitignored): 8 s color-bar `sample.mp4`, `audio.m4a`, multi-variant HLS
+(master + high/low relative URIs), AES-128 HLS (key URI + key file), fMP4 HLS (init.mp4 +
+.m4s), DASH manifest, plus scenarios: login/session pages (`demo`/`demo123`, `cta_session`
+cookie), Referer-protected `/hls/hotlink/`, query token `/hls/token/` (`token=SECRET123`
+appended to every child URI), no-CORS `/nocors/hls/`, Range support, click-to-play, blob.
+Verified every route with curl (pages, 206 Range, CORS on/off, hotlink 403/200, token 403/200,
+vip redirect/403/200 with cookie, login 302+Set-Cookie, bad login 401, logout 302).
+The server stopped cleanly after testing; media can be regenerated with `--regen`.
+
+**Login / session carryover (YAGNI design):**
+- Hidden sniffer already captured `Cookie` via request headers or `CookieManager.getCookie`.
+  Added a top-bar Sign in icon -> full-screen Dialog overlay with its own WebView sharing the
+  same WebView cookie jar. Done closes the overlay and re-sniffs the original page; Back goes
+  back in the overlay first; Cancel closes without reload. No browser UI added.
+- `freshHeaders()` merges a fresh `CookieManager` cookie at cast/Open time.
+- `LocalHttpProxy.setProfile(headers, host)`: stores `cookieHost`; Cookie is only sent upstream
+  when the upstream host matches `cookieHost` (prevents leaking session cookies to CDNs).
+- New strings/layout: `dialog_sign_in.xml`, `ic_login.xml`, sign-in strings; lint clean.
+- Unit test for query preservation on relative child URIs; 36 tests pass; lint 0 errors /
+  14 warnings; build14 installed on the S7 edge.
+
+**Real-device verification (S7 edge, Basement TV only):**
+- `vip.html` without login -> WebView follows 302 to `/login`, no candidates; Sign in icon ->
+  overlay -> demo/demo123 -> VIP page loads -> Done -> `sniff page .../vip.html` -> detected
+  VIDEO `/vip/sample.mp4`, HLS `/hls/vip/master.m3u8`, HLS `/hls/vip/high/index.m3u8`, all with
+  `cookie(len=34)`. Cast master to Basement TV -> proxy profile `cookie(len=34)` -> connected,
+  load accepted -> Chromecast fetched rewritten master/variant/segment through proxy (all 200).
+- Batch sniff of all pages: click-to-play auto-click detected HLS; hotlink/token/encrypted/
+  fmp4/nocors/multi/iframe/relative/dash detected; blob produced no candidates (expected).
+- Casts to Basement TV: hotlink (Referer injected -> 200; first attempt hit a transient
+  `session ended error=2156` while the prior session was closing, immediate retry worked),
+  token chain (master/variant/seg 200 with `?token=SECRET123`), AES-128 (playlist + `enc.key` +
+  segment fetched via proxy), nocors (proxy supplies CORS, plays). Stops worked; notification 0.
+- One scripted stop tap missed between casts (encrypted stayed active until the next cast reused
+  the session); manual stop after hotlink confirmed clean state.
+
+**Cleanup:** adb reverse removed, phone stay-on setting restored to 0, `/sdcard/ui.xml` removed,
+other services untouched (still running), app left installed, host test server stopped.
+
+**Follow-ups:** fMP4 pages list `init.mp4` as a Video candidate (consider filtering init
+segments); DASH cast playback not tested; AirPlay/DLNA still need real receivers; release
+signing + APK + `v0.1.0` tag not done yet.
+
 ## 2026-12-30 — Session 4: Real-hardware testing (Samsung Galaxy S7 edge, Android 8.0)
 
 **Device:** Samsung Galaxy S7 edge (SM-G935T, `hero2qltetmo`), Android 8.0.0 / API 26, arm64-v8a,

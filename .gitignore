@@ -14,3 +14,6 @@
 .freebuff/
 # Local planning/support notes (not for the public repo)
 chat-exploring-open-source-quickcas-*.md
+# Generated test media and Python caches
+testpages/media/
+__pycache__/

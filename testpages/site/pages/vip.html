@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIP page (login required)</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="topnav"><a href="/">← All test pages</a> · <a href="/logout">Log out</a></div>
+  <h1>VIP page <span class="badge">session cookie</span></h1>
+  <p>You are signed in. Both streams below return 403 without the
+  <code>cta_session</code> cookie. The proxy must send the captured Cookie header.</p>
+  <h2>Protected HLS</h2>
+  <video id="v1" controls playsinline muted src="/hls/vip/master.m3u8"></video>
+  <h2>Protected MP4</h2>
+  <video id="v2" controls playsinline preload="metadata" src="/vip/sample.mp4"></video>
+  <div id="status" class="status"></div>
+  <script>
+    fetch("/hls/vip/master.m3u8").then(r => r.text()).then(t => {
+      document.getElementById("status").textContent = t.indexOf("#EXTM3U") === 0
+        ? "Protected HLS loaded with session cookie."
+        : "Protected HLS did not load.";
+    }).catch(e => { document.getElementById("status").textContent = "fetch failed: " + e; });
+  </script>
+</main>
+</body>
+</html>
