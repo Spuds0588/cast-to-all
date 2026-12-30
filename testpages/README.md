@@ -42,12 +42,14 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/relative.html` | Relative media/playlist paths |
 | `/pages/iframe.html` | Media inside an iframe |
 | `/pages/dash.html` | MPEG-DASH `.mpd` manifest |
+| `/pages/audio.html` | Two progressive audio streams (M4A + MP3); audio icon + generated artwork |
+| `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments) |
 | `/pages/click-to-play.html` | Media loads only after clicking Play (auto-click) |
 | `/pages/hotlink.html` | HLS requires a `Referer` from this page (else 403) |
 | `/pages/token.html` | HLS requires `?token=SECRET123` on manifest and every child URL |
 | `/pages/nocors.html` | HLS served without CORS headers (proxy adds them) |
 | `/pages/blob.html` | MSE `blob:` player — no castable URL (should find nothing) |
-| `/pages/vip.html` | Session-cookie protected page + protected HLS/MP4 (redirects to login) |
+| `/pages/vip.html` | Session-cookie protected page + protected HLS/MP4/audio (redirects to login) |
 | `/login` | Login form — **demo / demo123**; sets `cta_session` cookie and redirects back |
 
 ## Server behavior
@@ -61,8 +63,9 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 - **Hotlink:** `/hls/hotlink/*` requires `Referer` containing `/pages/hotlink.html`.
 - **Token:** `/hls/token/*` requires `?token=SECRET123`; playlists rewrite child URIs to keep
   the token in the query string.
-- **Generated media:** `media/sample.mp4`, `media/audio.m4a`, `media/hls/master.m3u8` +
-  `high/` + `low/`, `media/hls/enc/` (AES-128 + `enc.key`), `media/hls/fmp4/`, `media/dash/`.
+- **Generated media:** `media/sample.mp4`, `media/audio.m4a`, `media/audio.mp3`,
+  `media/hls/master.m3u8` + `high/` + `low/`, `media/hls/audio/` (audio-only HLS),
+  `media/hls/enc/` (AES-128 + `enc.key`), `media/hls/fmp4/`, `media/dash/`.
 
 ## Login / session test (phone)
 
@@ -77,3 +80,16 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 
 Expected logs: `Sniffer: detected HLS ... cookie=yes`, `Proxy: upstream profile set ... cookie=yes`
 (never the cookie value), `Proxy: rewrote HLS playlist ...`, `Proxy: stream 200 ...`.
+
+## Audio test (phone)
+
+1. Share `http://127.0.0.1:8099/pages/audio.html`; expect two **Audio** candidates (M4A, MP3)
+   with a headphones icon on a black square.
+2. Cast one with **Proxy** to a Chromecast. The TV shows a black screen with a white audio
+   icon: the receiver fetches artwork from `http://<phone-ip>:<port>/<token>/art`, which is
+   generated on the phone (no external image). Logs show `stream 200 ... audio.m4a` (or `.mp3`).
+3. Local audio: copy `testpages/media/audio.mp3` (or `.m4a`) to the phone, use **File**, and
+   cast it. Local audio is served by the proxy with the same generated artwork.
+4. `audio-hls.html` tests audio-only HLS (rewritten playlist + audio-only segments).
+5. Artwork is also sent to AirPlay (media3 metadata `artworkData`) and DLNA
+   (`upnp:albumArtURI`); these need a real receiver for visual confirmation.

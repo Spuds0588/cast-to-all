@@ -40,7 +40,11 @@ data class CastMedia(
     val title: String,
     val isHls: Boolean,
     val isDash: Boolean,
-)
+    /** Artwork URL (audio casts): proxy-served black square with the white audio icon. */
+    val artworkUrl: String? = null,
+) {
+    val isAudio: Boolean get() = mimeType.startsWith("audio/", ignoreCase = true)
+}
 
 data class CastBackendState(
     val devices: List<CastDevice> = emptyList(),

@@ -174,6 +174,40 @@
   (retry works; likely the previous session still closing); DASH manifest sniffed but cast
   playback untested; AirPlay/DLNA still need real receivers.
 
+## 3d. Audio Casting (verified)
+
+- Audio candidates (`MediaKind.AUDIO`, `audio/*` mime) show a white headphones icon on a black
+  square: `ic_audio.xml` (headphones vector), `bg_audio_icon.xml`, `ImageView candidateIcon` in
+  `item_candidate.xml` (GONE for non-audio).
+- `util/AudioArtwork.png(context)` renders a 640x640 PNG on the device (black canvas + white
+  headphones vector at 380dp centered), cached per process. No image asset files.
+- `LocalHttpProxy` route `/<token>/art` returns the PNG (token required, CORS, `Cache-Control:
+  public, max-age=86400`, logs `served audio artwork len=N` at debug). `Session.artworkUrl`.
+- `CastMedia` has `artworkUrl: String? = null` and `isAudio` (mime starts with `audio/`).
+  `resolveForCast` passes the proxy art URL for local and proxied audio; for Direct audio it
+  calls `ensureStarted()` only to host the art (null if no LAN IP; cast still works).
+- Receivers:
+  - Google Cast: `MediaMetadata()` + `KEY_TITLE` + `WebImage(Uri.parse(artUrl))`. Cast SDK
+    23.0.0 does NOT expose `MediaMetadata.METADATA_TYPE_*` constants (compile error); default
+    metadata type works and Default Media Receiver fetches the image for audio loads.
+  - AirPlay: `MediaMetadata.Builder().setTitle(...).setArtworkData(AudioArtwork.png(app))` plus
+    `setArtworkUri` when an art URL exists. airkast `HandoffPlayer` reads `metadata.artworkData`
+    bytes for AirPlay artwork. `setArtworkData` is media3 `@UnstableApi`: annotate the call site
+    with `@androidx.annotation.OptIn(UnstableApi::class)` or lint fails with an error.
+  - DLNA: `DlnaSoap.didlLite(title, url, mime, artworkUrl)` adds `<upnp:albumArtURI>`; pass
+    `media.artworkUrl` from `DlnaBackend` via `setAvTransportUri`.
+- Audio-only HLS is still `MediaKind.HLS` (no art, `audio=false`); Default Media Receiver
+  plays it. Only progressive audio and local audio carry the generated artwork.
+- Verified on the S7 edge (Basement TV only): `audio.html` -> two Audio candidates with icon;
+  `audio.m4a` via Proxy played with Chromecast fetching `/art` twice; `audio-hls.html` played
+  (5 audio-only segments fetched); local MP3 via MediaStore URI played (`local 206` + art).
+- Local-file test tip: `am start --eu EXTRA_STREAM content://media/...` does NOT grant URI read
+  on API 26 (proxy `/local` returns 404 and logcat shows a MediaProvider SecurityException).
+  Use `am start -f 0x1 -a android.intent.action.VIEW -d content://media/external/audio/media/<id>
+  -t audio/mpeg -n dev.casttoall.app/.MainActivity` (real `am start ... EXTRA_STREAM`-style
+  shares work when the sender grants the URI). File-picker grants arrive via DocumentsUI.
+- Do not log artwork bytes or cookies. `AppLog` summary only.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,

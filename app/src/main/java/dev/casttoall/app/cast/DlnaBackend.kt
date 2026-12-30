@@ -194,7 +194,7 @@ class DlnaBackend(context: Context) : CastBackend {
             val setResult = soap(
                 renderer.controlUrl,
                 "SetAVTransportURI",
-                DlnaSoap.setAvTransportUri(media.url, media.title, media.mimeType),
+                DlnaSoap.setAvTransportUri(media.url, media.title, media.mimeType, media.artworkUrl),
             )
             if (setResult == null) {
                 _state.update {

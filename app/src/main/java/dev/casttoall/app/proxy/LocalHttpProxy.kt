@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import dev.casttoall.app.util.AppLog
+import dev.casttoall.app.util.AudioArtwork
 import dev.casttoall.app.util.MediaUrlMatcher
 import dev.casttoall.app.util.NetworkUtils
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,7 @@ import java.util.concurrent.TimeUnit
  * path token. Routes:
  *  - GET/HEAD /<token>/proxy?url=<encoded>  -> OkHttp upstream with captured headers, CORS, HLS rewrite
  *  - GET/HEAD /<token>/local?uri=<encoded>  -> streams a content:// or file:// URI with Range support
+ *  - GET/HEAD /<token>/art                  -> generated audio artwork PNG (black + white icon)
  *  - OPTIONS (any route under the token)    -> CORS preflight
  */
 class LocalHttpProxy(private val context: Context) {
@@ -50,6 +52,7 @@ class LocalHttpProxy(private val context: Context) {
         val baseUrl: String get() = "http://$lanIp:$port/$token"
         fun proxyUrl(target: String): String = "$baseUrl/proxy?url=${encodeQueryValue(target)}"
         fun localUrl(uri: String): String = "$baseUrl/local?uri=${encodeQueryValue(uri)}"
+        val artworkUrl: String get() = "$baseUrl/art"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -224,6 +227,19 @@ class LocalHttpProxy(private val context: Context) {
                     } else {
                         handleLocal(output, uri, headers, headOnly)
                     }
+                }
+                "art" -> {
+                    val art = AudioArtwork.png(context)
+                    AppLog.d("Proxy", "served audio artwork len=${art.size}")
+                    writeBytes(
+                        output,
+                        200,
+                        "OK",
+                        "image/png",
+                        art,
+                        headOnly,
+                        mapOf("Cache-Control" to "public, max-age=86400"),
+                    )
                 }
                 else -> writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
             }

@@ -10,12 +10,14 @@
 <main>
   <div class="topnav"><a href="/">← All test pages</a> · <a href="/logout">Log out</a></div>
   <h1>VIP page <span class="badge">session cookie</span></h1>
-  <p>You are signed in. Both streams below return 403 without the
+  <p>You are signed in. All streams below return 403 without the
   <code>cta_session</code> cookie. The proxy must send the captured Cookie header.</p>
   <h2>Protected HLS</h2>
   <video id="v1" controls playsinline muted src="/hls/vip/master.m3u8"></video>
   <h2>Protected MP4</h2>
   <video id="v2" controls playsinline preload="metadata" src="/vip/sample.mp4"></video>
+  <h2>Protected audio</h2>
+  <audio id="a1" controls preload="metadata" src="/vip/audio.m4a"></audio>
   <div id="status" class="status"></div>
   <script>
     fetch("/hls/vip/master.m3u8").then(r => r.text()).then(t => {

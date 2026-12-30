@@ -133,19 +133,25 @@ object DlnaSoap {
         }
     }
 
-    fun didlLite(title: String, url: String, mimeType: String): String {
+    fun didlLite(title: String, url: String, mimeType: String, artworkUrl: String? = null): String {
         val upnpClass = if (mimeType.startsWith("audio/", ignoreCase = true)) {
             "object.item.audioItem.musicTrack"
         } else {
             "object.item.videoItem"
         }
         val protocolInfo = "http-get:*:$mimeType:DLNA.ORG_OP=01;DLNA.ORG_CI=0"
+        val artwork = if (!artworkUrl.isNullOrBlank()) {
+            "<upnp:albumArtURI>${xmlEscape(artworkUrl)}</upnp:albumArtURI>"
+        } else {
+            ""
+        }
         return "<DIDL-Lite xmlns=\"$DIDL_NS\" " +
             "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
             "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
             "<item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
             "<dc:title>${xmlEscape(title)}</dc:title>" +
             "<upnp:class>$upnpClass</upnp:class>" +
+            artwork +
             "<res protocolInfo=\"${xmlEscape(protocolInfo)}\">${xmlEscape(url)}</res>" +
             "</item></DIDL-Lite>"
     }
@@ -156,12 +162,12 @@ object DlnaSoap {
             "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
             "<s:Body><u:$action xmlns:u=\"$AV_TRANSPORT_PREFIX\">$innerXml</u:$action></s:Body></s:Envelope>"
 
-    fun setAvTransportUri(url: String, title: String, mimeType: String): String =
+    fun setAvTransportUri(url: String, title: String, mimeType: String, artworkUrl: String? = null): String =
         envelope(
             "SetAVTransportURI",
             "<InstanceID>0</InstanceID>" +
                 "<CurrentURI>${xmlEscape(url)}</CurrentURI>" +
-                "<CurrentURIMetaData>${xmlEscape(didlLite(title, url, mimeType))}</CurrentURIMetaData>",
+                "<CurrentURIMetaData>${xmlEscape(didlLite(title, url, mimeType, artworkUrl))}</CurrentURIMetaData>",
         )
 
     fun play(): String = envelope("Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")

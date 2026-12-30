@@ -3,6 +3,56 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-30 — Session 6: Audio casting support (streaming + local) and audio artwork
+
+**Scope:** user asked to expand support for streaming audio and local audio files, and to show
+an audio icon on a black background on the display. The third-phase idea (casting the actual
+web page as a video stream via on-device capture/encode/proxy, no third-party dependency) was
+recorded as Phase 5 in `todo.md`; not built in this session.
+
+**App changes:**
+- New `ic_audio.xml` (white headphones), `bg_audio_icon.xml` (black rounded square), and
+  `util/AudioArtwork.kt` which renders a 640x640 black PNG with the white icon on the device
+  (cached; no image files shipped).
+- `LocalHttpProxy`: new route `GET/HEAD /<token>/art` (token-protected, CORS,
+  `Cache-Control: public, max-age=86400`, debug log `served audio artwork len=N`);
+  `Session.artworkUrl`.
+- `CastMedia`: `artworkUrl` field + `isAudio`. `MainActivity.resolveForCast` gives local and
+  proxied audio the proxy art URL; Direct audio starts the proxy only to host artwork.
+- `MainActivity.renderCandidates` + `item_candidate.xml`: headphones icon on audio cards.
+- Google Cast: audio loads use `MediaMetadata()` + title + `WebImage(artUrl)` (SDK 23.0.0 has no
+  METADATA_TYPE_* constants).
+- AirPlay: media3 `MediaMetadata` title + `artworkData` (PNG bytes, read by airkast's
+  HandoffPlayer) + `artworkUri`; `@androidx.annotation.OptIn(UnstableApi::class)` needed for
+  `setArtworkData`.
+- DLNA: `upnp:albumArtURI` in DIDL-Lite when `artworkUrl` is set; new unit test for the tag and
+  its double-escaping inside `CurrentURIMetaData` (37 tests total).
+
+**Test pages:** server now also generates `audio.mp3` and an audio-only HLS set
+(`hls/audio/`); new `audio.html` (M4A + MP3) and `audio-hls.html`; `vip.html` gained
+`/vip/audio.m4a`. Curl checks: pages/media 200, VIP audio 403 without cookie / 200 with login.
+
+**Phone verification (S7 edge, Basement TV only):**
+- `audio.html`: two **Audio** candidates with the black headphones icon (`p40`).
+- `audio.m4a` via Proxy: load accepted, `audio=true`, Chromecast fetched `/art` twice
+  (`served audio artwork len=10403`), `stream 206 audio/mp4`, playing 0:06/0:08 (`p41`),
+  stop OK.
+- `audio-hls.html`: HLS candidate, cast via Proxy: playlist rewritten, segments 000-004 fetched
+  by Chromecast, playing 0:06/0:08 (`p42`), stop OK.
+- Local MP3: pushed `audio.mp3` to Download, MediaStore id 80187. First adb harness attempt
+  (`am start --eu EXTRA_STREAM`) produced a 404 because adb did not grant URI read (logcat:
+  MediaProvider SecurityException). Re-ran with `am start -f 0x1 -a VIEW -d content://...`:
+  candidate `cast-to-all-audio.mp3` with icon; cast to Basement TV -> artwork fetched twice,
+  `Proxy: local 206 len=96906 mime=audio/mpeg`, playing 0:02/0:08 (`p48`), stop OK.
+- Not observed directly: the TV screen visual (only confirmed the receiver fetched `/art` and
+  played). AirPlay/DLNA artwork wiring is untested on real receivers.
+
+**Checks:** 37 unit tests pass, `assembleDebug` OK, lint 0 errors / 17 warnings (build16.log);
+APK installed on the phone (build 16).
+
+**Cleanup:** test server stopped, adb reverse removed, stay-on restored to 0, temporary
+MediaStore audio entry and downloaded test mp3 removed, app left installed.
+
 ## 2026-12-30 — Session 5: GitHub repo, synthetic test pages, login/session carryover
 
 **User rules:** use **Basement TV** for all casting tests; never cast to the other Chromecast.

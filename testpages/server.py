@@ -78,13 +78,15 @@ def run(cmd: list[str]) -> None:
 
 def generate_media(force: bool = False) -> None:
     sample = MEDIA / "sample.mp4"
-    if sample.exists() and not force:
+    audio_mp3 = MEDIA / "audio.mp3"
+    audio_hls = MEDIA / "hls/audio/index.m3u8"
+    if sample.exists() and audio_mp3.exists() and audio_hls.exists() and not force:
         return
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         sys.exit("ffmpeg is required to generate test media (first run only).")
     print("Generating test media into", MEDIA, flush=True)
-    for sub in ("hls/low", "hls/high", "hls/enc", "hls/fmp4", "dash"):
+    for sub in ("hls/low", "hls/high", "hls/audio", "hls/enc", "hls/fmp4", "dash"):
         (MEDIA / sub).mkdir(parents=True, exist_ok=True)
 
     # Progressive MP4 + audio-only file (same color-bar pattern as the phone test clip).
@@ -97,6 +99,14 @@ def generate_media(force: bool = False) -> None:
     run([ffmpeg, "-y", "-loglevel", "error",
          "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100",
          "-t", "8", "-c:a", "aac", "-b:a", "64k", str(MEDIA / "audio.m4a")])
+    run([ffmpeg, "-y", "-loglevel", "error",
+         "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=44100",
+         "-t", "8", "-c:a", "libmp3lame", "-b:a", "96k", str(audio_mp3)])
+    # Audio-only HLS: one variant playlist with MPEG-TS segments that carry only AAC audio.
+    run([ffmpeg, "-y", "-loglevel", "error", "-i", str(MEDIA / "audio.m4a"),
+         "-c:a", "copy", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod",
+         "-hls_segment_filename", str(MEDIA / "hls/audio/seg%03d.ts"),
+         str(audio_hls)])
 
     # Clear HLS: a 320x180 rendition and a 640x360 rendition, plus a hand-written master.
     run([ffmpeg, "-y", "-loglevel", "error", "-i", str(sample),

@@ -1,6 +1,7 @@
 package dev.casttoall.app.cast
 
 import android.content.Context
+import android.net.Uri
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import com.google.android.gms.cast.CastDevice as GmsCastDevice
@@ -12,6 +13,7 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
+import com.google.android.gms.common.images.WebImage
 import dev.casttoall.app.R
 import dev.casttoall.app.util.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -255,10 +257,17 @@ class GoogleCastBackend(context: Context) : CastBackend {
             return
         }
         val info = try {
+            val metadata = MediaMetadata().apply {
+                putString(MediaMetadata.KEY_TITLE, media.title)
+                // Audio casts show the generated black square with the white audio icon.
+                if (media.isAudio) {
+                    media.artworkUrl?.let { addImage(WebImage(Uri.parse(it))) }
+                }
+            }
             MediaInfo.Builder(media.url)
                 .setContentType(media.mimeType)
                 .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
-                .setMetadata(MediaMetadata().apply { putString(MediaMetadata.KEY_TITLE, media.title) })
+                .setMetadata(metadata)
                 .build()
         } catch (e: Exception) {
             AppLog.e("Cast", "invalid media info", e)
@@ -269,7 +278,7 @@ class GoogleCastBackend(context: Context) : CastBackend {
             .setMediaInfo(info)
             .setAutoplay(true)
             .build()
-        AppLog.i("Cast", "load media mime=${media.mimeType} hls=${media.isHls} url=${AppLog.safeUrl(media.url)}")
+        AppLog.i("Cast", "load media mime=${media.mimeType} audio=${media.isAudio} hls=${media.isHls} url=${AppLog.safeUrl(media.url)}")
         _state.update {
             it.copy(
                 mediaTitle = media.title,

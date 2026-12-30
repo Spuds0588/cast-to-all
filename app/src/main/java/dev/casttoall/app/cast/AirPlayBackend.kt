@@ -1,10 +1,14 @@
 package dev.casttoall.app.cast
 
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import dev.casttoall.app.CastToAllApp
 import dev.casttoall.app.R
 import dev.casttoall.app.util.AppLog
+import dev.casttoall.app.util.AudioArtwork
 import io.github.aivanyuk.airkast.AirkastException
 import io.github.aivanyuk.airkast.Receiver
 import io.github.aivanyuk.airkast.Secret
@@ -86,6 +90,7 @@ class AirPlayBackend(private val app: CastToAllApp) : CastBackend {
         _state.update { it.copy(scanning = false) }
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     override fun cast(device: CastDevice, media: CastMedia) {
         if (media.isDash) {
             AppLog.w("AirPlay", "MPEG-DASH is not supported by airkast")
@@ -111,10 +116,21 @@ class AirPlayBackend(private val app: CastToAllApp) : CastBackend {
             return
         }
         AppLog.i("AirPlay", "cast to ${receiver.name} mime=${media.mimeType} url=${AppLog.safeUrl(media.url)}")
+        val metadata = MediaMetadata.Builder()
+            .setTitle(media.title)
+            .apply {
+                if (media.isAudio) {
+                    // AirPlay now-playing artwork travels as bytes (black square + white audio icon).
+                    setArtworkData(AudioArtwork.png(app))
+                    media.artworkUrl?.let { setArtworkUri(it.toUri()) }
+                }
+            }
+            .build()
         val item = MediaItem.Builder()
             .setUri(media.url)
             .setMimeType(media.mimeType)
             .setMediaId(media.title)
+            .setMediaMetadata(metadata)
             .build()
         _state.update {
             it.copy(

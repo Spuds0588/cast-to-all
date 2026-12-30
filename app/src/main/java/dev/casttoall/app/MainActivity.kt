@@ -388,6 +388,7 @@ class MainActivity : AppCompatActivity() {
             val row = ItemCandidateBinding.inflate(inflater, binding.candidatesContainer, false)
             row.candidateTitle.text = candidate.title
             row.candidateBadge.text = kindLabel(candidate.kind)
+            row.candidateIcon.visibility = if (candidate.kind == MediaKind.AUDIO) View.VISIBLE else View.GONE
             row.candidateSubtitle.text = when {
                 candidate.isLocal -> getString(R.string.candidate_subtitle_local)
                 candidate.proxied -> getString(R.string.candidate_subtitle_proxied, sourceLabel(candidate))
@@ -482,6 +483,7 @@ class MainActivity : AppCompatActivity() {
                 title = candidate.title,
                 isHls = false,
                 isDash = false,
+                artworkUrl = if (candidate.kind == MediaKind.AUDIO) session.artworkUrl else null,
             )
         }
         val rawUrl = candidate.url ?: return null
@@ -499,7 +501,14 @@ class MainActivity : AppCompatActivity() {
                 title = candidate.title,
                 isHls = candidate.isHls,
                 isDash = candidate.isDash,
+                artworkUrl = if (candidate.kind == MediaKind.AUDIO) session.artworkUrl else null,
             )
+        }
+        // Direct audio still gets artwork: start the proxy only to host the generated icon.
+        val artworkUrl = if (candidate.kind == MediaKind.AUDIO) {
+            app.localHttpProxy.ensureStarted()?.artworkUrl
+        } else {
+            null
         }
         return CastMedia(
             url = rawUrl,
@@ -507,6 +516,7 @@ class MainActivity : AppCompatActivity() {
             title = candidate.title,
             isHls = candidate.isHls,
             isDash = candidate.isDash,
+            artworkUrl = artworkUrl,
         )
     }
 

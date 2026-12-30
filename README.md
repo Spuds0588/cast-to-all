@@ -18,7 +18,11 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   the captured `Referer`, `Origin`, `User-Agent`, and `Cookie` headers, adds CORS headers, and
   rewrites HLS playlists so variants, keys, and segments keep working. Each stream has a
   **Proxy / Direct** toggle.
-- **Local file casting** — Serves local files over Wi-Fi with HTTP Range support.
+- **Local file casting** — Serves local video or audio files over Wi-Fi with HTTP Range support.
+- **Audio casting** — Stream or local audio (MP3, M4A/AAC, OGG, FLAC, WAV, audio-only HLS).
+  Audio streams show a white headphones icon on a black square in the stream list. On the TV,
+  Cast, AirPlay, and DLNA receivers get artwork generated on the phone: a black screen with the
+  same white audio icon, served by the local proxy at `/<token>/art` (no bundled image files).
 - **Three cast protocols**
   - **Google Cast** — Chromecast and Google TV via the Cast SDK Default Media Receiver.
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
@@ -53,6 +57,9 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 If a stream fails when proxied, try switching it to **Direct** (or the reverse).
 
+For audio, use the **File** button (or share an audio file to the app) to cast a local MP3, M4A,
+or other supported audio file.
+
 ## Known limitations
 
 - **DRM** protected streams (Widevine, FairPlay, PlayReady) cannot be cast.
@@ -66,6 +73,12 @@ If a stream fails when proxied, try switching it to **Direct** (or the reverse).
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
   local discovery. The device picker shows a hint when nothing is found.
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
+- **Audio-only HLS** is detected as an HLS stream, so it plays without the generated audio
+  artwork. The black/white audio artwork is attached to progressive audio streams (MP3, M4A,
+  AAC, OGG, FLAC, WAV) and local audio files.
+- **Audio artwork on receivers:** Chromecast was verified to fetch the generated image. AirPlay
+  (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the same artwork, but visual
+  confirmation needs a real AirPlay or DLNA receiver.
 
 ## Build from source
 
@@ -86,9 +99,10 @@ instead of AGP's built-in Kotlin).
 ## Testing with synthetic test pages
 
 `testpages/` contains a small local server with generated media and realistic stream setups:
-plain MP4, multi-variant HLS, AES-128 HLS, fMP4 HLS, DASH, click-to-play, Referer (hotlink)
-protection, query-token chains, no-CORS HLS, a blob/MSE page, iframe/relative/multi-media pages,
-and a login-protected "VIP" page (demo / demo123).
+plain MP4, multi-variant HLS, AES-128 HLS, fMP4 HLS, DASH, progressive audio (MP3 + M4A),
+audio-only HLS, click-to-play, Referer (hotlink) protection, query-token chains, no-CORS HLS,
+a blob/MSE page, iframe/relative/multi-media pages, and a login-protected "VIP" page
+(demo / demo123).
 
 ```bash
 python3 testpages/server.py          # http://127.0.0.1:8099/ (needs ffmpeg on first run)
@@ -98,6 +112,12 @@ adb reverse tcp:8099 tcp:8099        # with the phone connected via USB
 See [testpages/README.md](testpages/README.md) for the page list and the login test steps.
 The phone's proxy reaches the test server through the USB tunnel, so a Chromecast only needs
 to reach the phone on the LAN.
+
+## Roadmap
+
+- **Next: cast a web page as a video stream.** Capture the page on the phone, encode it on the
+  device, and serve it through the local proxy so dashboards, animated home pages, and slideshow
+  sites can run on a TV. The design notes are in `todo.md` (Phase 5). Not implemented yet.
 
 ## Project layout
 

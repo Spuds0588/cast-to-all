@@ -45,6 +45,21 @@ class DlnaSoapTest {
         assertTrue(video.contains("protocolInfo=\"http-get:*:video/mp4:DLNA.ORG_OP=01;DLNA.ORG_CI=0\""))
         val audio = DlnaSoap.didlLite("Song", "http://a/b.mp3", "audio/mpeg")
         assertTrue(audio.contains("<upnp:class>object.item.audioItem.musicTrack</upnp:class>"))
+        assertFalse(audio.contains("albumArtURI"))
+    }
+
+    @Test
+    fun didlLiteIncludesEscapedAlbumArtWhenGiven() {
+        val didl = DlnaSoap.didlLite(
+            "Song",
+            "http://192.168.1.2:8080/tok/local?uri=x",
+            "audio/mpeg",
+            "http://192.168.1.2:8080/tok/art?a=1&b=2",
+        )
+        assertTrue(didl.contains("<upnp:albumArtURI>http://192.168.1.2:8080/tok/art?a=1&amp;b=2</upnp:albumArtURI>"))
+        val soap = DlnaSoap.setAvTransportUri("http://a/b.mp3", "Song", "audio/mpeg", "http://a/art")
+        // The DIDL-Lite is escaped inside CurrentURIMetaData, so the art tag is escaped too.
+        assertTrue(soap.contains("&lt;upnp:albumArtURI&gt;http://a/art&lt;/upnp:albumArtURI&gt;"))
     }
 
     @Test

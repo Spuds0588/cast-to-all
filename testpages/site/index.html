@@ -25,6 +25,8 @@
     <li><a href="/pages/relative.html">Relative URLs</a><span>Media and playlists referenced with relative paths from /pages/.</span></li>
     <li><a href="/pages/iframe.html">Video inside an iframe</a><span>Simple MP4 page embedded in an iframe. The sniffer should still see the request.</span></li>
     <li><a href="/pages/dash.html">MPEG-DASH</a><span>.mpd manifest. Expect a DASH candidate. AirPlay cannot play it; Chromecast/DLNA may.</span></li>
+    <li><a href="/pages/audio.html">Audio streams (M4A + MP3)</a><span>Two &lt;audio&gt; elements. Expect two Audio candidates with the headphones icon; casting shows a black screen with the white audio icon.</span></li>
+    <li><a href="/pages/audio-hls.html">Audio-only HLS</a><span>HLS playlist with AAC-only segments in an &lt;audio&gt; element. Expect an HLS candidate.</span></li>
   </ul>
 
   <h2>Anti-hotlink, tokens, CORS</h2>
@@ -38,7 +40,7 @@
 
   <h2>Login / session</h2>
   <ul class="page-list">
-    <li><a href="/pages/vip.html">VIP page (login required)</a><span>Redirects to a login form unless a session cookie is present. Login: <code>demo</code> / <code>demo123</code>. After login the page loads a protected HLS stream and a protected MP4; the proxy must send the session cookie.</span></li>
+    <li><a href="/pages/vip.html">VIP page (login required)</a><span>Redirects to a login form unless a session cookie is present. Login: <code>demo</code> / <code>demo123</code>. After login the page loads a protected HLS stream, a protected MP4, and protected audio; the proxy must send the session cookie.</span></li>
     <li><a href="/login?next=/pages/vip.html">Login page</a><span>The login form used by the protected page.</span></li>
     <li><a href="/logout">Log out</a><span>Clears the session cookie and returns here.</span></li>
   </ul>

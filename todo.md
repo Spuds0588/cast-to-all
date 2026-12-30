@@ -163,6 +163,37 @@
   - [x] UX: sign-in icon fits the top bar; openUrl already hides the keyboard.
 - [x] Rerun: 36 tests pass, `assembleDebug` OK, lint 0 errors / 14 warnings (build14.log).
 
+## Phase 3c — Audio casting (done)
+
+- [x] Audio candidates show the white headphones icon on a black square (new `ic_audio.xml`,
+      `bg_audio_icon.xml`, `candidateIcon` in the candidate card; visible for `MediaKind.AUDIO`).
+- [x] On-device audio artwork: `util/AudioArtwork` renders a 640x640 PNG (black background, white
+      headphones icon from the vector drawable), cached once per process. No bundled image files.
+- [x] Proxy route `GET/HEAD /<token>/art` serves the PNG (token required, CORS headers,
+      `Cache-Control: public, max-age=86400`, debug log `served audio artwork len=N`).
+      `LocalHttpProxy.Session.artworkUrl` exposes it.
+- [x] `CastMedia.artworkUrl` + `isAudio`; `MainActivity.resolveForCast` passes the proxy art URL
+      for local and proxied audio, and starts the proxy for Direct audio only to host the art.
+- [x] Receivers:
+  - Google Cast: `MediaMetadata` title + `WebImage(artUrl)` for audio loads (music metadata).
+  - AirPlay: media3 `MediaMetadata.Builder().setArtworkData(png)` + `setArtworkUri` (airkast
+    sends `metadata.artworkData` bytes as AirPlay artwork); needs `@OptIn(UnstableApi::class)`.
+  - DLNA: `DlnaSoap.didlLite(..., artworkUrl)` adds `<upnp:albumArtURI>`; passed through
+    `setAvTransportUri`. Unit test added (`didlLiteIncludesEscapedAlbumArtWhenGiven`).
+- [x] Test pages: `audio.html` (M4A + MP3), `audio-hls.html` (AAC audio-only HLS), protected
+      `/vip/audio.m4a` added to `vip.html`; server generates `audio.mp3` + `hls/audio/`.
+      Curl: pages/media 200, `/vip/audio.m4a` 403 without cookie and 200 with login cookie.
+- [x] Real-device verification (S7 edge, **Basement TV only**):
+  - `audio.html`: two Audio candidates (`audio.m4a`, `audio.mp3`) with the headphones icon.
+  - `audio.m4a` via Proxy cast to Basement TV: load accepted, playing (0:06/0:08), Chromecast
+    fetched `/art` twice (`served audio artwork len=10403`), streamed `audio/mp4` 206, stop OK.
+  - `audio-hls.html`: HLS candidate, cast via Proxy: playlist rewritten, all 5 audio-only
+    segments fetched by the Chromecast, playing (0:06/0:08), stop OK.
+  - Local MP3 (`cast-to-all-audio.mp3` via MediaStore content URI with read grant): Audio
+    candidate with icon and real title, cast to Basement TV: artwork fetched twice, proxy served
+    `local 206 len=96906 mime=audio/mpeg`, playing (0:02/0:08), stop OK.
+- [x] Rerun: 37 tests pass, `assembleDebug` OK, lint 0 errors / 17 warnings (build16.log).
+
 ## Phase 4 — Release & Public Repo (in progress)
 
 - [x] MIT `LICENSE` and `README.md` (with test pages + sign-in docs).
@@ -170,6 +201,30 @@
 - [ ] Release signing config (keystore, not committed), `assembleRelease`, shrink/ProGuard rules
       verification, versionName/versionCode.
 - [ ] Attach release APK to a GitHub Release, tag `v0.1.0`.
+
+## Phase 5 — Cast a web page as a video stream (next; not started)
+
+User goal: cast the actual web page (dashboards, animated home pages, slideshow websites) as a
+video stream to a display, using an on-device proxy/server for sampling and encoding. Remove
+third-party dependencies where possible.
+
+Initial design notes (to refine before coding):
+- Capture: `MediaProjection` (user consent per session) of the hidden/visible WebView page or
+  screen; Android 14+ requires a foreground service with `mediaProjection` type and a
+  `MediaProjection.Callback`; API 26 phone needs the foreground service started before capture.
+- Encode: `MediaCodec` H.264 (or VP8/VP9) video + AAC audio, no transcoding SDKs. Audio from the
+  page is the hard part: `AudioPlaybackCapture` needs API 29+ (phone is API 26), so v1 may be
+  video-only or mic-free; document the limitation.
+- Package: receivers do not accept raw H.264; package into HLS (fMP4/MPEG-TS segments) or
+  fragmented MP4. `MediaMuxer` writes files, not live sockets, so a small in-app HLS/fMP4
+  packager is needed (no third-party muxer if possible). Keep the same `/<token>/proxy` security
+  model and serve the live playlist/segments from `LocalHttpProxy` (same LAN, Cast/AirPlay/DLNA
+  all pull HLS/MP4; DASH not needed).
+- UX: a "Cast page as video" action on the current page; landscape/page aspect-fit option; a
+  quality/bitrate preset; latency is secondary (dashboards/slideshows).
+- Risks to check early: MediaProjection + WebView capture on Android 8, encoder color format /
+  frame timing, AirPlay/DLNA live-HLS quirks, battery/heat, and DRM/secure surfaces (must stay
+  unsupported).
 
 ## Known Unverified / Follow-ups
 
@@ -193,3 +248,9 @@
   previous cast failed transiently with `error=2156` (`session ended error=2156`); retry worked.
 - **Test pages** (`testpages/`) are dev-only, not in the APK. AirPlay/DLNA still need real
   receivers for hardware verification.
+- **Audio:** audio-only HLS is detected as HLS, so it gets no generated artwork (only
+  `MediaKind.AUDIO` streams and local audio do). The MP3 stream via Proxy was not cast
+  separately (local MP3 with the same mime was). Chromecast fetched `/art` for audio casts;
+  whether the TV visibly shows the black icon was not observed directly (no TV camera).
+  AirPlay/DLNA artwork is wired but untested on real receivers. Default Media Receiver shows
+  its own screen for audio-only HLS.
