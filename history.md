@@ -3,6 +3,74 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 33: Two-column home, card audit UI, copy log + stream preview
+
+**User request:** rework the home page so buttons and descriptions are simpler and show them in a
+2-column layout instead of a big list; give Display Audit a nicer UI instead of text output
+(keep the activity log text-only); if possible, let an active video/audio cast open in the app
+to see what is playing; add a Copy log button for the audit log.
+
+**Built:**
+- **Home:** replaced `item_source_row.xml` (deleted) with `item_source_card.xml` cards. The same
+  eight source IDs are created by `MainActivity.setupSourcePanel`; `addSourceRow` now places two
+  weight-1 cards per horizontal row inside `sourceRowsContainer` (5 dp inner margins, 10 dp row
+  gap, `minHeight 138dp`, `bg_card`). Shortened titles/descriptions: **Video**, **Audio**, **Web
+  page**, **Slides / PDF**, **Local file**, **Share screen**, **Camera**, **Check network**;
+  subheading now "Pick a source."
+- **Audit UI:** `dialog_display_audit.xml` now has a status line, Watch/Pause and **Copy log**
+  buttons, one scroll area with `CURRENT STATES` cards in `auditDisplaysContainer`, and a
+  text-only selectable monospace `ACTIVITY LOG`; Save log/Close remain dialog buttons. New
+  `item_audit_display.xml` card layout with name, protocol/detail, state pill
+  (`bg_pill_white`/`bg_pill_outline`), title, sanitized meta
+  (`appName · contentType · safeUrl · note` or error), and **Watch stream** / **Listen** button.
+  `auditCards` map updates cards in place so 4 s polls do not reset scroll; log text updates
+  only when it changes. Added `audit_state_*`, `audit_copy_button`, `audit_copied`,
+  `audit_copy_failed`, `audit_open_stream_*`, and `stream_player_*` strings.
+- **Copy log:** `copyDisplayAuditLog()` copies the same sanitized `buildDisplayAuditReport()`
+  text as Save log through `ClipboardManager`/`ClipData.newPlainText`, shows `Display log
+  copied.`, logs `Audit: display audit log copied chars=N`, and refuses with the checking toast
+  when no snapshots/events exist.
+- **Stream preview model:** `DisplayAuditSnapshot` gains `playableUrl` (in-memory raw URL,
+  excluded from `signature()`, `summary()`, and `reportBlock()`), `openableStreamUrl()` and
+  `isAudioStream()`; `AuditFormat.isHttpUrl`. Openable requires `ok`, active state
+  (playing/paused/loading/buffering/app), HTTP(S) URL, non-image content, and video/audio MIME,
+  HLS/DASH/`application/ogg`, or a media extension. CastV2 stores raw `contentId` as
+  `playableUrl`; DLNA `DlnaInspectResult` gains `mimeType` read by
+  `DlnaSoapParser.mimeType` from `protocolInfo`; `CastManager` fills contentType/playableUrl;
+  `stopCastOnDevice` clears `playableUrl`.
+- **Player:** added `media3-exoplayer`, `media3-exoplayer-hls`, `media3-exoplayer-dash`, and
+  `media3-ui` 1.11.1. New `dialog_stream_player.xml` (title, device/type subtitle, 190 dp
+  `PlayerView`, status, Close). `openAuditStream` builds ExoPlayer with HLS/DASH/progressive
+  sources and `DefaultHttpDataSource` UA `CastToAll`, updates status, pauses in `onStop`, and
+  releases on dismiss/`onDestroy`; `@OptIn(UnstableApi::class)` on the media3 source methods.
+  Logs only `stream player opened device=<name> type=<mime>` and `stream player error
+  device=<name> code=<int>`; raw URL never logged.
+- **Tests:** `DisplayAuditTest` gains openable/unsafe/no-leak tests; `DlnaSoapTest` gains a
+  `protocolInfo` MIME test (101 tests total).
+- **Checks:** 101 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 32 warnings.
+
+**Verified (S7 edge, API 26, debug APK, Session 33; cast only to Basement TV; Guest Room TV
+never selected, cast to, or touched; audit read-only probes only):**
+- Home screenshot viewed: two-column cards for all eight sources with shorter titles and
+  descriptions; audit screenshot viewed: card layout with state pills for both displays.
+- **Copy log** showed `Display log copied.` toast and logged `display audit log copied
+  chars=414`.
+- Cast `sample.mp4` via local proxy to Basement TV (`status=PLAYING`). Audit card showed
+  `Playing` pill, title `sample.mp4`, `Default Media Receiver · video/mp4 ·
+  http://<host>:<port>/<token>/proxy`, and **Watch stream**. Tapping **Watch stream** opened the
+  player dialog with the video frame visible and status `Playing`; logs showed `Audit: stream
+  player opened device=Basement TV type=video/mp4`, `ExoPlayerImpl: Init ...
+  AndroidXMedia3/1.11.1`, and `Proxy: stream 200 ... sample.mp4`.
+- Cleanup: app force-stopped; `stay_on_while_plugged_in=0`, `user_rotation=0`,
+  `accelerometer_rotation=0`; adb reverse removed; `/sdcard/window.xml` and `/tmp/cta_*`
+  removed; host test server stopped; Emby pid 6477 alive.
+
+**Not verified:** audio **Listen** button/tap on device (helper unit-tested); HLS/DASH preview
+on device; DLNA/Sonos/AirPlay preview (no hardware; DLNA MIME parser unit-tested); DRM,
+login/hotlink/token streams and custom receiver apps in preview; player pause/seek controls not
+tapped; clipboard contents not read back by automation (standard ClipboardManager call plus
+toast/log confirmed); preview while audit is backgrounded; `onStop` pause behavior on device.
+
 ## 2026-12-31 — Session 32: Remove Disconnect after sending toggle
 
 **User request:** remove the Disconnect after sending button; disconnect behavior should come

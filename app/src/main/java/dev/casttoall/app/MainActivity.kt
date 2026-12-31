@@ -49,6 +49,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -63,8 +64,20 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.google.android.material.button.MaterialButton
 import dev.casttoall.app.cast.ActiveCast
+import dev.casttoall.app.cast.AuditFormat
 import dev.casttoall.app.cast.CastDestination
 import dev.casttoall.app.cast.CastDevice
 import dev.casttoall.app.cast.CastDeviceActivity
@@ -81,10 +94,12 @@ import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
 import dev.casttoall.app.databinding.DialogDisplayAuditBinding
 import dev.casttoall.app.databinding.DialogSignInBinding
+import dev.casttoall.app.databinding.DialogStreamPlayerBinding
+import dev.casttoall.app.databinding.ItemAuditDisplayBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.databinding.ItemDeviceBinding
 import dev.casttoall.app.databinding.ItemNetworkDeviceBinding
-import dev.casttoall.app.databinding.ItemSourceRowBinding
+import dev.casttoall.app.databinding.ItemSourceCardBinding
 import dev.casttoall.app.pagecast.PageImageMode
 import dev.casttoall.app.pagecast.PageSnapshotGate
 import dev.casttoall.app.pagecast.TestImage
@@ -199,6 +214,10 @@ class MainActivity : AppCompatActivity() {
     private var networkRowsUiKey: String = ""
     private var auditDialog: AlertDialog? = null
     private var auditBinding: DialogDisplayAuditBinding? = null
+    private val auditCards = LinkedHashMap<String, ItemAuditDisplayBinding>()
+    private var streamPlayerDialog: AlertDialog? = null
+    private var streamPlayerBinding: DialogStreamPlayerBinding? = null
+    private var auditPlayer: ExoPlayer? = null
     private var auditJob: Job? = null
     private var auditWatching = false
     private var auditPausedByBackground = false
@@ -371,6 +390,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        auditPlayer?.pause()
         if (startupCheckJob != null) {
             startupCheckJob?.cancel()
             startupCheckJob = null
@@ -423,11 +443,16 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         secretDialog?.dismiss()
         secretDialog = null
+        streamPlayerDialog?.dismiss()
+        streamPlayerDialog = null
+        releaseAuditPlayer()
+        streamPlayerBinding = null
         stopAuditPolling()
         stopNetworkCastPolling()
         auditDialog?.dismiss()
         auditDialog = null
         auditBinding = null
+        auditCards.clear()
         stopSlideCapture()
         docLoadToken++
         if (::binding.isInitialized) closePdfRenderer()
@@ -524,7 +549,6 @@ class MainActivity : AppCompatActivity() {
             R.string.source_network_title,
             R.string.source_network_desc,
             R.drawable.ic_network,
-            last = true,
         ) {
             setStatus("")
             app.castManager.startDiscovery()
@@ -537,20 +561,38 @@ class MainActivity : AppCompatActivity() {
         titleRes: Int,
         descRes: Int,
         iconRes: Int,
-        last: Boolean = false,
         onClick: () -> Unit,
     ) {
-        val row = ItemSourceRowBinding.inflate(layoutInflater, binding.sourceRowsContainer, false)
-        row.root.id = rowId
-        row.sourceIcon.setImageResource(iconRes)
-        row.sourceTitle.setText(titleRes)
-        row.sourceSubtitle.setText(descRes)
-        if (last) {
-            row.sourceDivider.visibility = View.GONE
-            row.root.setPadding(row.root.paddingLeft, row.root.paddingTop, row.root.paddingRight, dp(16))
+        val container = binding.sourceRowsContainer
+        val lastRow = container.getChildAt(container.childCount - 1) as? LinearLayout
+        val row = if (lastRow != null && lastRow.childCount < 2) {
+            lastRow
+        } else {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (container.childCount > 0) topMargin = dp(10)
+                }
+                container.addView(this)
+            }
         }
-        row.root.setOnClickListener { onClick() }
-        binding.sourceRowsContainer.addView(row.root)
+        val card = ItemSourceCardBinding.inflate(layoutInflater, row, false)
+        card.root.id = rowId
+        card.sourceIcon.setImageResource(iconRes)
+        card.sourceTitle.setText(titleRes)
+        card.sourceSubtitle.setText(descRes)
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        if (row.childCount == 1) {
+            lp.marginStart = dp(5)
+        } else {
+            lp.marginEnd = dp(5)
+        }
+        card.root.layoutParams = lp
+        card.root.setOnClickListener { onClick() }
+        row.addView(card.root)
     }
 
     private fun setupWebPanel() {
@@ -1485,6 +1527,7 @@ class MainActivity : AppCompatActivity() {
                     url = null,
                     note = null,
                     error = null,
+                    playableUrl = null,
                 )
             }
             networkDeviceStoppingKey = null
@@ -3007,7 +3050,9 @@ class MainActivity : AppCompatActivity() {
         auditDevices = discoveryUi.devices
         auditWatching = true
         auditPausedByBackground = false
+        auditCards.clear()
         views.auditWatchButton.setOnClickListener { toggleAuditWatching() }
+        views.auditCopyButton.setOnClickListener { copyDisplayAuditLog() }
         val dialog = AlertDialog.Builder(this, R.style.Theme_CastToAll_Dialog)
             .setTitle(R.string.audit_title)
             .setView(views.root)
@@ -3022,8 +3067,11 @@ class MainActivity : AppCompatActivity() {
         }
         dialog.setOnDismissListener {
             stopAuditPolling()
+            streamPlayerDialog?.dismiss()
+            streamPlayerDialog = null
             auditDialog = null
             auditBinding = null
+            auditCards.clear()
             auditWatching = false
             auditPausedByBackground = false
             AppLog.i("Audit", "display audit closed events=${auditEvents.size}")
@@ -3129,28 +3177,235 @@ class MainActivity : AppCompatActivity() {
             auditDevices.isEmpty() -> getString(R.string.audit_status_no_devices)
             else -> getString(R.string.audit_status_watching, auditDevices.size.toString())
         }
-        views.auditText.text = buildAuditBody()
-    }
-
-    private fun buildAuditBody(): String {
-        val current = if (auditSnapshots.isEmpty()) {
-            getString(
-                if (auditDevices.isEmpty()) R.string.audit_status_no_devices
-                else R.string.audit_checking,
-            )
-        } else {
-            auditDevices.joinToString("\n") { device ->
-                val snapshot = auditSnapshots[auditDeviceKey(device)]
-                snapshot?.reportBlock() ?: "${device.name}: ${getString(R.string.audit_checking)}"
-            }
-        }
         val log = if (auditEvents.isEmpty()) {
             getString(R.string.audit_log_empty)
         } else {
             auditEvents.joinToString("\n")
         }
-        return getString(R.string.audit_section_current) + "\n" + current +
-            "\n\n" + getString(R.string.audit_section_log) + "\n" + log
+        if (views.auditLogText.text.toString() != log) views.auditLogText.text = log
+        val keys = auditDevices.map { auditDeviceKey(it) }
+        if (keys != auditCards.keys.toList()) {
+            views.auditDisplaysContainer.removeAllViews()
+            auditCards.clear()
+            for (device in auditDevices) {
+                val card = ItemAuditDisplayBinding.inflate(
+                    layoutInflater,
+                    views.auditDisplaysContainer,
+                    false,
+                )
+                views.auditDisplaysContainer.addView(card.root)
+                auditCards[auditDeviceKey(device)] = card
+            }
+        }
+        val empty = auditDevices.isEmpty()
+        views.auditEmptyText.isVisible = empty
+        views.auditDisplaysContainer.isVisible = !empty
+        if (empty) views.auditEmptyText.text = getString(R.string.audit_status_no_devices)
+        for (device in auditDevices) {
+            val card = auditCards[auditDeviceKey(device)] ?: continue
+            bindAuditCard(card, device, auditSnapshots[auditDeviceKey(device)])
+        }
+    }
+
+    private fun bindAuditCard(
+        card: ItemAuditDisplayBinding,
+        device: CastDevice,
+        snapshot: DisplayAuditSnapshot?,
+    ) {
+        card.auditDeviceName.text = device.name
+        card.auditDeviceDetail.text = buildAuditDeviceDetail(device)
+        val stateText: String
+        val badgeBg: Int
+        val badgeColor: Int
+        if (snapshot == null) {
+            stateText = getString(R.string.audit_state_checking)
+            badgeBg = R.drawable.bg_pill_outline
+            badgeColor = R.color.text_secondary
+        } else if (!snapshot.ok || snapshot.state == "error") {
+            stateText = getString(R.string.audit_state_error)
+            badgeBg = R.drawable.bg_pill_outline
+            badgeColor = R.color.white
+        } else {
+            stateText = when (snapshot.state) {
+                "playing" -> getString(R.string.audit_state_playing)
+                "paused" -> getString(R.string.audit_state_paused)
+                "loading" -> getString(R.string.audit_state_loading)
+                "buffering" -> getString(R.string.audit_state_buffering)
+                "app" -> getString(R.string.audit_state_app)
+                "unknown" -> getString(R.string.audit_state_unknown)
+                "idle" -> getString(R.string.audit_state_idle)
+                else -> getString(R.string.audit_state_idle)
+            }
+            val highlighted = snapshot.state == "playing" ||
+                snapshot.state == "loading" || snapshot.state == "buffering"
+            badgeBg = if (highlighted) R.drawable.bg_pill_white else R.drawable.bg_pill_outline
+            badgeColor = when {
+                highlighted -> R.color.black
+                snapshot.state == "paused" -> R.color.white
+                else -> R.color.text_secondary
+            }
+        }
+        card.auditDeviceState.text = stateText
+        card.auditDeviceState.setBackgroundResource(badgeBg)
+        card.auditDeviceState.setTextColor(ContextCompat.getColor(this, badgeColor))
+        val title = snapshot?.title?.takeIf { it.isNotBlank() }
+        card.auditDeviceTitle.isVisible = title != null
+        if (title != null) card.auditDeviceTitle.text = title
+        val meta = auditCardMeta(snapshot)
+        card.auditDeviceMeta.isVisible = !meta.isNullOrBlank()
+        if (!meta.isNullOrBlank()) card.auditDeviceMeta.text = meta
+        val stream = snapshot?.openableStreamUrl()
+        card.auditStreamButton.isVisible = snapshot != null && stream != null
+        if (snapshot != null && stream != null) {
+            card.auditStreamButton.setText(
+                if (snapshot.isAudioStream()) R.string.audit_open_stream_audio
+                else R.string.audit_open_stream_video,
+            )
+            card.auditStreamButton.setOnClickListener { openAuditStream(device, snapshot) }
+        } else {
+            card.auditStreamButton.setOnClickListener(null)
+        }
+    }
+
+    private fun buildAuditDeviceDetail(device: CastDevice): String {
+        val label = device.protocol.label
+        val detail = device.detail.trim()
+        return if (detail.isNotBlank() && !detail.equals(label, ignoreCase = true)) {
+            "$label · $detail"
+        } else {
+            label
+        }
+    }
+
+    private fun auditCardMeta(snapshot: DisplayAuditSnapshot?): String? {
+        if (snapshot == null) return null
+        val parts = ArrayList<String>()
+        if (!snapshot.ok || snapshot.state == "error") {
+            parts.add(
+                snapshot.error?.takeIf { it.isNotBlank() }
+                    ?: getString(R.string.error_display_no_response),
+            )
+        } else {
+            snapshot.appName?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+            snapshot.contentType?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+            snapshot.url?.takeIf { it.isNotBlank() }?.let { AuditFormat.safeUrl(it) }?.let { parts.add(it) }
+            snapshot.note?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+        }
+        return parts.joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+
+    private fun copyDisplayAuditLog() {
+        val text = buildDisplayAuditReport()
+        if (auditSnapshots.isEmpty() && auditEvents.isEmpty()) {
+            Toast.makeText(this, R.string.audit_checking, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val copied = runCatching {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.audit_title), text))
+        }.isSuccess
+        if (copied) {
+            AppLog.i("Audit", "display audit log copied chars=${text.length}")
+            Toast.makeText(this, R.string.audit_copied, Toast.LENGTH_SHORT).show()
+        } else {
+            AppLog.w("Audit", "display audit log copy failed")
+            Toast.makeText(this, R.string.audit_copy_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun openAuditStream(device: CastDevice, snapshot: DisplayAuditSnapshot) {
+        val url = snapshot.openableStreamUrl() ?: return
+        if (streamPlayerDialog?.isShowing == true) return
+        val views = DialogStreamPlayerBinding.inflate(layoutInflater)
+        streamPlayerBinding = views
+        val title = snapshot.title?.takeIf { it.isNotBlank() } ?: device.name
+        views.streamPlayerTitle.text = title
+        val subtitle = listOfNotNull(
+            device.name,
+            snapshot.contentType?.takeIf { it.isNotBlank() },
+        ).joinToString(" · ")
+        views.streamPlayerSubtitle.text = subtitle
+        views.streamPlayerStatus.setText(R.string.stream_player_loading)
+        views.streamPlayerCloseButton.setOnClickListener { streamPlayerDialog?.dismiss() }
+        val dialog = AlertDialog.Builder(this, R.style.Theme_CastToAll_Dialog)
+            .setView(views.root)
+            .create()
+        streamPlayerDialog = dialog
+        dialog.setOnDismissListener {
+            releaseAuditPlayer()
+            streamPlayerDialog = null
+            streamPlayerBinding = null
+        }
+        val player = ExoPlayer.Builder(this).build()
+        auditPlayer = player
+        views.streamPlayerView.player = player
+        val itemBuilder = MediaItem.Builder()
+            .setUri(url)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+        snapshot.contentType?.trim()?.takeIf { it.isNotBlank() }?.let { itemBuilder.setMimeType(it) }
+        player.setMediaSource(buildAuditMediaSource(url, snapshot, itemBuilder.build()))
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                val status = when (playbackState) {
+                    Player.STATE_BUFFERING -> R.string.stream_player_loading
+                    Player.STATE_READY -> if (player.isPlaying) {
+                        R.string.stream_player_playing
+                    } else {
+                        R.string.stream_player_ready
+                    }
+                    Player.STATE_ENDED -> R.string.stream_player_ended
+                    else -> null
+                }
+                if (status != null) streamPlayerBinding?.streamPlayerStatus?.setText(status)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (player.playbackState != Player.STATE_READY) return
+                streamPlayerBinding?.streamPlayerStatus?.setText(
+                    if (isPlaying) R.string.stream_player_playing else R.string.stream_player_paused,
+                )
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                AppLog.w("Audit", "stream player error device=${device.name} code=${error.errorCode}")
+                streamPlayerBinding?.streamPlayerStatus?.setText(R.string.stream_player_error)
+            }
+        })
+        dialog.show()
+        player.prepare()
+        player.playWhenReady = true
+        AppLog.i(
+            "Audit",
+            "stream player opened device=${device.name} type=${snapshot.contentType ?: "unknown"}",
+        )
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun buildAuditMediaSource(
+        url: String,
+        snapshot: DisplayAuditSnapshot,
+        mediaItem: MediaItem,
+    ): MediaSource {
+        val type = snapshot.contentType?.trim()?.lowercase(Locale.US).orEmpty()
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        val http = DefaultHttpDataSource.Factory().setUserAgent("CastToAll")
+        return when {
+            type == "application/vnd.apple.mpegurl" ||
+                type == "application/x-mpegurl" ||
+                type == "audio/mpegurl" ||
+                type == "audio/x-mpegurl" ||
+                path.endsWith(".m3u8") -> HlsMediaSource.Factory(http).createMediaSource(mediaItem)
+            type == "application/dash+xml" || path.endsWith(".mpd") ->
+                DashMediaSource.Factory(http).createMediaSource(mediaItem)
+            else -> ProgressiveMediaSource.Factory(http).createMediaSource(mediaItem)
+        }
+    }
+
+    private fun releaseAuditPlayer() {
+        streamPlayerBinding?.streamPlayerView?.player = null
+        auditPlayer?.release()
+        auditPlayer = null
     }
 
     private fun buildDisplayAuditReport(): String {

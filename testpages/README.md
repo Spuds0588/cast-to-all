@@ -120,7 +120,7 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 1. Open `http://127.0.0.1:8099/pages/slides.html` (or share the link). The page has no media
    streams; it shows slide 1 of 5 with **no Previous/Next buttons** — swipe left for the next
    slide and right for the previous one (wraps around).
-2. In Cast to All choose **Whole web page** on the start screen, enter the page link and tap
+2. In Cast to All choose **Web page** on the start screen, enter the page link and tap
    the go arrow (sharing the page link to the app opens `Choose video or audio` for streams
    only). A
    landscape preview overlay opens with the page, **Cancel** and **Cast**.
@@ -143,7 +143,7 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 
 1. Put a test `.pdf` and `.odp` on the phone (for example `adb push test.pdf test.odp
    /sdcard/Download/` and pull-to-refresh Downloads), or share/open one with a URI read grant.
-2. On the start screen tap **Slides or PDF** and pick the PDF (the picker is filtered to PDF
+2. On the start screen tap **Slides / PDF** and pick the PDF (the picker is filtered to PDF
    and OpenDocument presentation files). The landscape preview opens directly with the file
    name as title, **Cancel** / **Cast**, and no Previous/Next buttons. Swipe left for the next
    page and right for the previous one.
@@ -201,11 +201,11 @@ No test server is needed. Use a phone and Chromecast on the same Wi-Fi (use only
 designated test Chromecast). On a normal app launch, a quick four-second network check on the
 start screen shows `No castable displays found on this network.` when no display is found.
 
-1. Open Cast to All and tap **Check this network**. The summary shows the phone's Wi-Fi name
-   and IPv4 address (or a not-on-Wi-Fi hint). When displays are found across Chromecast,
-   AirPlay, and DLNA, an `ALL DISPLAYS` card at the top holds icon buttons **Test image to
-   all**, **Warning to all (and bail)**, **Warning to all (keep connection)**, **Stop all
-   casts**, and **Block all displays**. A **Stop broadcast to
+1. Open Cast to All and tap **Check network** (two-column source card grid). The summary shows
+   the phone's Wi-Fi name and IPv4 address (or a not-on-Wi-Fi hint). When displays are found
+   across Chromecast, AirPlay, and DLNA, an `ALL DISPLAYS` card at the top holds icon buttons
+   **Test image to all**, **Warning to all (and bail)**, **Warning to all (keep connection)**,
+   **Stop all casts**, **Block all displays**, and **Audit displays**. A **Stop broadcast to
    all displays** button appears in the card only while a kept warning broadcast is active.
    While a stop or block service is on, **Turn off stop service** / **Turn off block service**
    appears under the stop/block tiles and every other network action is disabled. Below the
@@ -348,7 +348,7 @@ start screen shows `No castable displays found on this network.` when no display
    `LAUNCH_ERROR SYSTEM_ERROR` right after another cast is retried automatically up to twice).
    Controls (pause/play/stop) apply to every active display; the panel shows `Playing on
    Basement TV · Chromecast` or `Paused on N displays`.
-3. **Whole web page** / **Slides or PDF**: tap **Cast** in the preview; the sheet is
+3. **Web page** / **Slides / PDF**: tap **Cast** in the preview; the sheet is
    multi-select (`Tap one or more Chromecasts.`), rows show check marks, and the button reads
    `Cast to 1 display` / `Cast to N displays`. Only select **Basement TV**. Logs: `slide cast
    requested`, `slide sent gen=1`, CASTV2 connect/load, image served twice, status `PAUSED`;
@@ -399,7 +399,7 @@ phone (Android 8) records the microphone because system audio capture needs Andr
    higher. The TV shows a pause of about 10 s while the new stream primes, then plays the new
    orientation in the same cast session. If the phone screen stays portrait, the stream stays
    portrait too.
-7. Real web pages: choose **Whole web page** in Cast to All, paste any normal site link (for
+7. Real web pages: choose **Web page** in Cast to All, paste any normal site link (for
    example `https://en.wikipedia.org/wiki/Screen_mirroring` or
    `https://news.ycombinator.com/`), tap the go arrow, cast to a Chromecast, then scroll the
    preview: the TV updates with each new image (`slide sent gen=2...`).
@@ -442,39 +442,55 @@ phone (Android 8) records the microphone because system audio capture needs Andr
 
 ## Display audit test (phone)
 
-1. On **Check this network**, the **All displays** card has **Audit displays** above the
+1. On **Check network**, the **All displays** card has **Audit displays** above the
    divider. Only displays that are meant to be checked should be on the LAN; the audit sends
    read-only status requests to every listed display (Chromecast CASTV2 receiver/media
    GET_STATUS; DLNA/Sonos AVTransport GetTransportInfo/GetMediaInfo; AirPlay is not probed).
    It never sends cast, stop, block, or load commands.
 2. Tap **Audit displays**. Logs show `Audit: display audit opened devices=N` and one
-   `Audit: <name>: Idle` (or the current state) per display. The dialog shows `CURRENT STATES`,
-   `ACTIVITY LOG`, **Pause watching**, **Close**, and **Save log**. With no active cast, each
-   display usually shows `Idle`.
-3. Cast audio to the designated test display only: share/open
-   `http://127.0.0.1:8099/media/audio.m4a` (test server + `adb reverse tcp:8099 tcp:8099`, or
-   `am start -a android.intent.action.VIEW -d http://127.0.0.1:8099/media/audio.m4a -t audio/mp4
-   -n dev.casttoall.app/.MainActivity`), select only the test Chromecast, tap **Cast to 1
-   display**. Logs include `CastV2: load media ... image=false mime=audio/mp4` and `status=PLAYING`.
-   Open **Audit displays** again: the playing display shows `Playing · Default Media Receiver ·
-   "audio.m4a" · audio/mp4 · http://<host>/<token>/proxy` (the local proxy token is shown as
-   `<token>` in the dialog and saved log; query strings and fragments are removed). When the
-   90 s clip ends, the log adds `<name> changed: Idle · Default Media Receiver`.
-4. Tap **Pause watching**: status says `Paused. Tap Watch displays to check again.`, button
+   `Audit: <name>: Idle` (or the current state) per display. The dialog shows a status line,
+   **Pause watching** and **Copy log** buttons, `CURRENT STATES` as one card per display (name,
+   protocol detail, state pill, title, receiver app, MIME/type URL, notes), an `ACTIVITY LOG`
+   text area, and **Close** / **Save log**. With no active cast, each card usually shows the
+   `Idle` pill with the receiver app or no meta line. The local proxy token is shown as
+   `<token>`; URLs omit query strings and fragments.
+3. Tap **Copy log**. A toast says `Display log copied.` and logs show `Audit: display audit log
+   copied chars=N`. Paste into any text field: the report matches the saved report (header,
+   current states, activity log) and has no query string or raw local proxy token. Copy is
+   refused with the checking toast when no snapshots or events exist yet.
+4. Cast video to the designated test display only: share/open
+   `http://127.0.0.1:8099/media/sample.mp4` (test server + `adb reverse tcp:8099 tcp:8099`,
+   proxy mode), select only the test Chromecast, tap **Cast to 1 display**. Open **Audit
+   displays**: the playing card shows the `Playing` pill, title `sample.mp4`, receiver app
+   `Default Media Receiver`, `video/mp4`, the sanitized proxy URL, and a **Watch stream**
+   button. Tap **Watch stream**: an in-app player dialog opens with the stream title
+   (`sample.mp4`), device/type subtitle, video area, status, and **Close**. Logs show
+   `Audit: stream player opened
+   device=<name> type=video/mp4`, `ExoPlayerImpl: Init ...`, and a `Proxy: stream 200 ...`
+   request. The phone shows the video frame; the player pause/seek controls work and the
+   status updates. Close the preview to return to the audit. Raw stream URLs never appear in
+   logs, the copy report, or the saved report.
+5. For audio, cast `http://127.0.0.1:8099/media/audio.m4a` (90 s) the same way. The playing
+   card shows a **Listen** button; tapping it opens the same player dialog. Image casts and
+   web page casts (for example **Test image** or **Web page**) show no preview button.
+6. Tap **Pause watching**: status says `Paused. Tap Watch displays to check again.`, button
    becomes **Watch displays**, log `Audit: display audit paused`. Tap **Watch displays**: status
    returns to watching, log `Audit: display audit watching`, and checks resume every 4 s.
-5. Tap **Save log**: the Android document picker opens with a default name
+7. Tap **Save log**: the Android document picker opens with a default name
    `cast-audit-YYYYMMDD-HHMMSS.txt`. Tap **SAVE**; log `Audit: display audit log saved bytes=N`.
    The saved text has `Cast to All - Display activity log`, `Generated`, `Displays`, the note
    that URLs omit query/fragment and no cookies/tokens are included, `CURRENT STATES`,
    and `ACTIVITY LOG`. Check the file has no `?` query string and no raw local proxy token.
-6. Tap **Close**: log `Audit: display audit closed events=N`. Leave the dialog and use **Stop
+8. Tap **Close**: log `Audit: display audit closed events=N`. Leave the dialog and use **Stop
    casting** in the bottom panel to end the test cast (`Cast: castv2 stop all (N)`,
    `CastV2: stop requested <host>`).
-7. Sonos/other audio-only receivers: no physical Sonos, DLNA, or AirPlay receiver was on the
+9. Sonos/other audio-only receivers: no physical Sonos, DLNA, or AirPlay receiver was on the
    test LAN. Unit tests cover the Sonos `ZonePlayer` device description with embedded
-   MediaRenderer AVTransport control URL, the `Sonos · <model>` label, and DLNA GetMediaInfo
-   title parsing. With a real Sonos, expect a DLNA row labelled `Sonos · <model>`, regular
-   DLNA cast/control/guard logs, and audit lines with the renderer's transport state and title
-   when it reports `GetMediaInfo`. Audio-only Google Cast speakers use the same `CC1AD845`
-   Default Media Receiver path as Chromecast (untested on audio-only Cast hardware).
+   MediaRenderer AVTransport control URL, the `Sonos · <model>` label, DLNA GetMediaInfo
+   title/MIME parsing, and the audit stream-openability rules. With a real Sonos, expect a
+   DLNA row labelled `Sonos · <model>`, regular DLNA cast/control/guard logs, and audit cards
+   with the renderer's transport state, title, and **Listen** / **Watch stream** when it
+   reports a playable HTTP(S) media URL. Audio-only Google Cast speakers use the same
+   `CC1AD845` Default Media Receiver path as Chromecast (untested on audio-only Cast hardware).
+   Custom receiver apps (such as YouTube or Netflix), DRM streams, and image/page casts show
+   no preview button.

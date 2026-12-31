@@ -8,12 +8,13 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## What it does
 
-- **Three-step wizard** — Normal launch starts with your casting sources as a short title list,
-  each with an icon: **Video** (find video files and HLS/DASH streams on a page or link),
-  **Audio** (find audio files on a page or link), **Whole web page** (show a page on the TV as
-  slides, Chromecast only), **Slides or PDF** (show a local PDF or OpenOffice Impress file as
-  slides, swipe to flip, Chromecast only), **Local file**, **Share screen**, **Camera** (live phone camera and microphone), and **Check
-  this network** (see below). The top bar shows the broadcast-tower logo. After you choose a source
+- **Three-step wizard** — Normal launch starts with a two-column grid of source cards, each
+  with an icon, a short title, and one line of description: **Video** (find video on a page or
+  link), **Audio** (find audio on a page or link), **Web page** (web page as slides,
+  Chromecast only), **Slides / PDF** (show a PDF or slides file), **Local file** (play a file
+  from this phone), **Share screen** (mirror the screen to a TV), **Camera** (stream camera and
+  microphone live), and **Check network** (find displays and send a test image). The top bar
+  shows the broadcast-tower logo. After you choose a source
   and what to cast, the app moves on to cast options and the list of cast locations. When you
   share a link or file to the app, the source step is skipped: a page link opens the stream
   picker (`Choose video or audio`, or narrower when the share names video or audio), and a
@@ -23,8 +24,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   Share or open a PDF or OpenDocument Impress (`.odp`) file to open the slides preview
   directly.
 - **URL bar and file picker** — Paste a video page or stream URL in **Video**, an audio page or
-  stream URL in **Audio**, a page link in **Whole web page**, pick a PDF or `.odp` file in
-  **Slides or PDF**, or pick a local video/audio file in **Local file**.
+  stream URL in **Audio**, a page link in **Web page**, pick a PDF or `.odp` file in
+  **Slides / PDF**, or pick a local video/audio file in **Local file**.
 - **Stream sniffer with Video/Audio intent** — A hidden WebView loads the page, watches network
   requests, and lists detected streams without duplicates. **Video** lists video files and
   HLS/DASH manifests (`.mp4`, `.webm`, `.mkv`, `.mov`, `.m3u8`, `.mpd`) and skips audio files;
@@ -54,12 +55,12 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   reuse the DLNA backend, with no Sonos account, cloud API, or extra library.
 - **Cast to several displays at once** — On **Cast options**, tap any number of Chromecast and
   DLNA displays (the list shows check marks and a **Cast to N displays** button), then cast one
-  stream to all of them. **Whole web page** and **Slides or PDF** pickers also accept several
+  stream to all of them. **Web page** and **Slides / PDF** pickers also accept several
   Chromecasts, and **Camera** also accepts several displays. Displays are not kept in sync.
   **Share screen** and AirPlay stay single-display (tap one AirPlay receiver at a time). Chromecast casting connects directly to each display
   over CASTV2 (the Cast SDK is used only to discover routes), so several sessions can run at
   once.
-- **Cast a web page to the TV** — Choose **Whole web page**, paste the page link and tap the
+- **Cast a web page to the TV** — Choose **Web page**, paste the page link and tap the
   go arrow to open a landscape preview
   of the current page, then **Cast** and pick one or more Chromecasts. The app sends a PNG image of the
   page to the TV and sends a new image whenever the page changes. No screen-capture prompt;
@@ -69,7 +70,7 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   cast and return to the portrait main screen. Real web pages work: the preview loads the page
   in the app's WebView, casts it as a 1280x720 image, and sends a new image when you scroll or
   change slides. Page cast is Chromecast-only; for AirPlay or DLNA use Share screen.
-- **PDF and OpenOffice Impress slides** — Choose **Slides or PDF** and pick a `.pdf` or `.odp`
+- **PDF and OpenOffice Impress slides** — Choose **Slides / PDF** and pick a `.pdf` or `.odp`
   file (or share/open one). It opens in the same landscape preview overlay, with **no
   Previous/Next buttons**: swipe left for the next slide and right for the previous one. PDFs
   are rendered on the phone with Android `PdfRenderer`; OpenOffice Impress decks are rendered
@@ -86,7 +87,7 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   (there is no playback-capture API there). Sharing keeps running while you use other apps;
   stop it from the "Sharing screen" notification, the Cast notification, or **Stop casting** in
   the app.
-- **Check this network** — Before you present, choose **Check this network** to see the phone's
+- **Check network** — Before you present, choose **Check network** to see the phone's
   Wi-Fi name and IPv4 address and the castable displays found on the current network across
   Chromecast, AirPlay, and DLNA. On a normal app launch, a quick four-second check on the start
   screen shows "No castable displays found on this network." when nothing is found. When
@@ -121,20 +122,28 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   display only: casts from this app close their session, and casts from other senders get
   one-shot stop commands; other displays keep casting. Chromecast paths are verified; the
   same image path is attempted for AirPlay and DLNA (untested).
-- **Display audit (read-only)** — On **Check this network**, tap **Audit displays** to open a
+- **Display audit (read-only)** — On **Check network**, tap **Audit displays** to open a
   dialog that checks every listed display now and every 4 seconds while the dialog is open
-  and the app is in the foreground. It shows each display's current state (Idle, Playing,
-  Paused, Loading, App running, error, or unavailable) with the receiver app, title, content
-  type, and URL without query string or fragment, plus a timestamped change log (up to 300
-  events). Chromecast uses a short CASTV2 read-only status probe (never STOP, LAUNCH, or
-  LOAD); DLNA and Sonos use AVTransport `GetTransportInfo` and `GetMediaInfo`; AirPlay shows
-  status as unavailable unless this app is casting to it. **Pause watching** / **Watch
-  displays** stops or resumes checks, and **Save log** writes a `cast-audit-YYYYMMDD-HHMMSS.txt`
-  report through the system document picker. Polling stops when the app goes to the
-  background and resumes on return. The network panel also runs this read-only check every 4
-  seconds while it is open to decide when to show **Stop cast** on a display row. Logs omit
-  query strings, fragments, cookies, PINs, and media data; local proxy path tokens are shown
-  only as `<token>`.
+  and the app is in the foreground. Each display has its own card with its name, protocol
+  detail, a state pill (Idle, Playing, Paused, Loading, Buffering, App running, Error, or
+  Unavailable), title, receiver app, MIME type, URL without query string or fragment, and
+  notes. Below the cards is a text-only selectable **ACTIVITY LOG** with a timestamped line
+  for the first check and each change (up to 300 events). Chromecast uses a short CASTV2
+  read-only status probe (never STOP, LAUNCH, or LOAD); DLNA and Sonos use AVTransport
+  `GetTransportInfo` and `GetMediaInfo`; AirPlay shows status as unavailable unless this app
+  is casting to it. **Pause watching** / **Watch displays** stops or resumes checks,
+  **Copy log** copies the current report to the clipboard for pasting into a message, and
+  **Save log** writes a `cast-audit-YYYYMMDD-HHMMSS.txt` report through the system document
+  picker. When an active card has a known HTTP(S) video or audio stream (Chromecast Default
+  Media Receiver, or DLNA/Sonos with a reported media URL), the card shows **Watch stream**
+  or **Listen**. That opens an in-app stream preview with play/pause/seek controls so you can
+  see or hear what the display is playing. Image streams, web page casts, DRM streams, and
+  custom receiver apps (such as YouTube or Netflix) have no preview button. The raw stream
+  URL stays in memory for the preview only and is never logged, copied, or saved. Polling
+  stops when the app goes to the background and resumes on return. The network panel also
+  runs this read-only check every 4 seconds while it is open to decide when to show **Stop
+  cast** on a display row. Logs and reports omit query strings, fragments, cookies, PINs, and
+  media data; local proxy path tokens are shown only as `<token>`.
 - **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
   `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
   icon, top bar, and test image. The main screen footer shows "Logo: Denali Design · MIT · via
@@ -147,7 +156,7 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
     including PIN/password pairing prompts.
   - **DLNA/UPnP** — Universal fallback for older TVs, receivers, and projectors.
 - **Sign-in / session carryover** — For streams behind a login, tap **Sign in to page** in the
-  **Video** or **Audio** step (or in **Whole web page** / shared-page view) to open the page in
+  **Video** or **Audio** step (or in **Web page** / shared-page view) to open the page in
   a sign-in overlay, log in there, then tap Done. The page reloads with
   the WebView's session cookies, and the proxy sends them to the stream's host (never to other
   hosts such as CDNs).
@@ -166,15 +175,15 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## Usage
 
-1. Open the app normally and pick a source: **Video**, **Audio**, **Whole web page**, **Slides
-   or PDF**, **Local file**, **Share screen**, **Camera**, or **Check this network**. (Or share a video
+1. Open the app normally and pick a source card: **Video**, **Audio**, **Web page**, **Slides
+   / PDF**, **Local file**, **Share screen**, **Camera**, or **Check network**. (Or share a video
    page, local media file, PDF, or `.odp` file to Cast to All from another app: sharing a page
    link skips straight to **Choose video or audio**, a direct media link or media file goes
    straight to **Cast options**, and a PDF or `.odp` opens the slides preview.)
 2. For **Video** or **Audio**, paste the page or stream link and tap the load button, then wait
    for the stream list to fill and tap the stream card you want. **Video** lists video files
-   and HLS/DASH streams; **Audio** lists audio files only. For **Whole web page**, paste the
-   page link and tap the go arrow; the page opens in a landscape preview. For **Slides or
+   and HLS/DASH streams; **Audio** lists audio files only. For **Web page**, paste the
+   page link and tap the go arrow; the page opens in a landscape preview. For **Slides /
    PDF**, pick a `.pdf` or `.odp` file; the slides open in the landscape preview and you swipe
    left or right to flip them. For **Local file**, pick the file in the file picker.
 3. On **Cast options** (or **Cast** in the page preview), check the selected item, switch
@@ -184,8 +193,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
    pick a device from **Cast to**.
 4. Control playback from the panel at the bottom. For AirPlay receivers that ask for a code,
    enter the PIN or password shown on the TV.
-5. If the page needs a login: tap **Sign in to page** in the **Video**, **Audio**, or **Whole
-   web page** step (or in the shared-page view), log in on the page, and tap **Done**. The page
+5. If the page needs a login: tap **Sign in to page** in the **Video**, **Audio**, or **Web
+   page** step (or in the shared-page view), log in on the page, and tap **Done**. The page
    reloads with your session and lists the protected streams.
 
 If a stream fails when proxied, go back to the stream and select it again to switch it to
@@ -195,7 +204,7 @@ For audio on the web, choose **Audio** on the start screen and paste the page li
 file, choose **Local file** (or share an audio file to the app) to cast a local MP3, M4A, or
 other supported audio file.
 
-To check whether a room supports casting, choose **Check this network** on the start screen.
+To check whether a room supports casting, choose **Check network** on the start screen.
 When displays are found, the **All displays** card is at the top of the panel: tap **Test
 image to all**, or tap **Warning to all (and bail)** to send the warning and disconnect
 automatically, or **Warning to all (keep connection)** to keep the connections open. With
@@ -233,12 +242,15 @@ or media on it.
 
 To audit what is on each display, tap **Audit displays** in the **All displays** card. The
 **Display audit** dialog checks every listed display once now and then every 4 seconds while
-it is open in the foreground. It shows **CURRENT STATES** with each display's state, receiver
-app, title, MIME type, and URL (without query or fragment), and an **ACTIVITY LOG** with a
-timestamped line for the first check and each change (for example a display starting or
-stopping playback). Tap **Pause watching** to stop checks and **Watch displays** to resume.
-Tap **Save log** to save `cast-audit-YYYYMMDD-HHMMSS.txt` through the Android document picker.
-The audit never sends stop, launch, load, or other change commands. Leave the dialog with
+it is open in the foreground. It shows **CURRENT STATES** as one card per display with its
+state pill, title, receiver app, MIME type, URL (without query or fragment), and notes, plus
+a text-only **ACTIVITY LOG** with a timestamped line for the first check and each change (for
+example a display starting or stopping playback). Tap **Pause watching** to stop checks and
+**Watch displays** to resume. Tap **Copy log** to copy the current report to the clipboard,
+or **Save log** to save `cast-audit-YYYYMMDD-HHMMSS.txt` through the Android document picker.
+If a display card is playing or paused on a known video or audio stream, tap **Watch stream**
+or **Listen** to open it in the in-app player; close the player to return to the audit. The
+audit never sends stop, launch, load, or other change commands. Leave the dialog with
 **Close**; polling also pauses while the app is in the background and resumes when you
 return.
 
@@ -309,13 +321,13 @@ return.
   change loads a new PNG, so there can be a short gap between slides and there is no animation
   (use **Share screen** for animated content). The preview loads a web page in the app's
   WebView; a bare PDF link does not render there (Android WebView has no PDF viewer). To show
-  a local PDF or OpenOffice Impress deck, use **Slides or PDF** instead.
+  a local PDF or OpenOffice Impress deck, use **Slides / PDF** instead.
 - **PDF / OpenOffice Impress slides** — Chromecast only still images like page cast, with no
   Previous/Next buttons (swipe left/right in the preview). PDF pages are rendered with Android
   `PdfRenderer` at up to 1600 px. `.odp` files are rendered on the phone by the bundled
   `odp-engine` library; its static renderer supports text, shapes and images and skips embedded
   video/audio, OLE objects and charts. Web links to PDFs still need a web viewer inside
-  **Whole web page** (or share/open the file itself).
+  **Web page** (or share/open the file itself).
 - **Screen share** streams the whole display (including system and app UI) over live HLS with a
   rolling window of 16 segments (2 s each, ~30 s) and a few seconds of startup latency. The
   stream starts in the phone's current orientation and follows rotation: when the phone display
@@ -380,7 +392,13 @@ return.
   to every listed display every 4 seconds; pause or close it when not needed. The saved log
   lists current states plus changed states (not every unchanged poll) and keeps at most 300
   log events. Chromecast audit was verified on two Chromecast TVs; the DLNA/Sonos and AirPlay
-  audit paths are untested on real receivers.
+  audit paths are untested on real receivers. **Stream preview** uses ExoPlayer inside the app
+  and needs a known HTTP(S) video/audio URL from the audit: it works for Chromecast Default
+  Media Receiver streams and DLNA/Sonos streams that report a media URL, but not for image
+  casts, custom receiver apps, or DRM-protected media. If the source needs a login cookie or
+  special header that the player request does not carry, preview may fail while the TV keeps
+  playing. Direct MP4 preview was verified on one Chromecast cast; audio preview and HLS/DASH
+  preview were not device-tested.
 - **Sonos and other audio-only receivers:** Sonos support uses local UPnP discovery
   (`urn:schemas-upnp-org:device:ZonePlayer:1`, port 1400) and the existing DLNA AVTransport
   controls; it does not use a Sonos account, cloud API, queue/group management, or Sonos

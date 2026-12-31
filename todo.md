@@ -371,6 +371,45 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 21 — Two-column home, card audit UI, copy log + stream preview (done, Session 33)
+
+- [x] **Home (`activity_main.xml`, `item_source_card.xml`, `MainActivity`):** replaced the
+      single-column list row (`item_source_row.xml` deleted) with a two-column grid of source
+      cards in `sourceRowsContainer` (two weight-1 cards per horizontal row, 5 dp inner
+      margins, 10 dp row gap, `minHeight 138dp`, `bg_card`). Kept all eight source IDs; shortened
+      titles/descriptions (**Video**, **Audio**, **Web page**, **Slides / PDF**, **Local file**,
+      **Share screen**, **Camera**, **Check network**) and subheading "Pick a source."
+- [x] **Audit cards (`dialog_display_audit.xml`, `item_audit_display.xml`, `bg_pill_white` / `bg_pill_outline`, strings):** status line, Watch/Pause and **Copy log** buttons, single
+      scroll area with `CURRENT STATES` cards (one per display: name, detail, state pill, title,
+      sanitized meta, **Watch stream** / **Listen**) and text-only selectable `ACTIVITY LOG`.
+      `auditCards` map updates cards in place so 4 s polls keep scroll and log selection stable;
+      cards rebuild only when the device list changes.
+- [x] **Copy log:** `copyDisplayAuditLog()` puts the same sanitized report as Save log on
+      `ClipboardManager`, shows `Display log copied.`, logs `Audit: display audit log copied
+      chars=N`, and refuses with the checking toast when there are no snapshots/events.
+- [x] **Stream preview model/rules:** `DisplayAuditSnapshot.playableUrl` (in-memory only, never
+      in signature/summary/report), `openableStreamUrl()`, `isAudioStream()`,
+      `AuditFormat.isHttpUrl`. Only active HTTP(S) video/audio streams open (skips images,
+      idle/error/unknown, non-HTTP). Raw Chromecast `contentId` and DLNA `CurrentURI` feed it;
+      `DlnaSoapParser.mimeType` reads `protocolInfo` MIME.
+- [x] **Player:** added media3-exoplayer/-hls/-dash/-ui 1.11.1; `dialog_stream_player.xml` with
+      `PlayerView`; ExoPlayer plays HLS, DASH, or progressive streams with play/pause/seek;
+      status line; logs device/type/error code only; pauses in `onStop`; releases on dismiss/
+      destroy. No new permissions.
+- [x] **Checks:** 101 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 32 warnings.
+- [x] **Verified on S7 edge (debug APK, Session 33; Basement TV only; Guest Room TV never
+      selected/cast to/touched):** viewed two-column home cards and the audit card UI; Copy log
+      toast `Display log copied.` and logcat `display audit log copied chars=414`; cast
+      `sample.mp4` via proxy to Basement TV (`PLAYING`), audit showed `Playing` card with title,
+      MIME/URL (token redacted), and **Watch stream**; tapping opened the player dialog showing
+      the video frame and `Playing`, logs `stream player opened device=Basement TV
+      type=video/mp4` + `ExoPlayerImpl: Init ... AndroidXMedia3/1.11.1` + `Proxy: stream 200`;
+      cleanup restored settings, removed adb reverse/temp files, host server stopped, Emby
+      pid 6477 alive.
+- [ ] **Not verified:** audio **Listen** on device; HLS/DASH preview on device; DLNA/Sonos/
+      AirPlay preview (no hardware); DRM/login/hotlink/token streams or custom receiver apps;
+      player pause/seek taps; clipboard content read-back by automation; background pause.
+
 ## Phase 20 — Remove Disconnect after sending toggle (done, Session 32)
 
 - [x] **UI/resources:** removed `networkDisconnectButton` and the divider above it from the

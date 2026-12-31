@@ -1683,6 +1683,81 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   now-removed toggle; after Session 32, only Warning to all (and bail) leaves a detached
   image.
 
+## 3u. Two-Column Home, Card Audit UI, Copy Log + Stream Preview (Session 33, verified on Chromecast)
+
+- **Home (`activity_main.xml`, `item_source_card.xml`, `MainActivity.setupSourcePanel` /
+  `addSourceRow`):** replaced the old list row layout `item_source_row.xml` (deleted) with
+  `item_source_card.xml` cards. The same eight source IDs are created; `addSourceRow` puts two
+  weight-1 cards (`minHeight 138dp`, `bg_card`, 5 dp inner margins, 10 dp row gap) in each
+  horizontal row inside `sourceRowsContainer`. Strings shortened: **Video** / "Find video on a
+  page or link.", **Audio** / "Find audio on a page or link.", **Web page** / "Web page as
+  slides. Chromecast only.", **Slides / PDF** / "Show a PDF or slides file.", **Local file** /
+  "Play a file from this phone.", **Share screen** / "Mirror this phone's screen to a TV.",
+  **Camera** / "Stream camera and microphone live.", **Check network** / "Find displays and
+  send a test image."; subheading "Pick a source."
+- **Audit cards (`dialog_display_audit.xml`, `item_audit_display.xml`,
+  `bg_pill_white`/`bg_pill_outline`, `MainActivity.renderDisplayAudit`/`bindAuditCard`):**
+  supersedes the single text view from 3p; model/logging unchanged. Top status, Watch/Pause
+  and **Copy log** buttons, then one `ScrollView` with `CURRENT STATES` cards in
+  `auditDisplaysContainer` and text-only selectable monospace `auditLogText`; **Save log** and
+  **Close** stay dialog buttons. `auditCards` (`LinkedHashMap<key, ItemAuditDisplayBinding>`)
+  updates cards in place so 4 s polls do not reset scroll; cards rebuild only when device keys
+  change; `auditLogText` updates only when its text changes. Card shows name, protocol/detail,
+  state pill (white for playing/loading/buffering, outline otherwise), title, meta
+  `appName · contentType · safeUrl · note` (or error), and `auditStreamButton` (**Watch
+  stream** / **Listen**). New `audit_state_*` strings and `bg_pill_*` drawables.
+- **Copy log:** `MainActivity.copyDisplayAuditLog()` builds the same sanitized
+  `buildDisplayAuditReport()` as Save log and puts it on `ClipboardManager` via
+  `ClipData.newPlainText`; refuses with checking toast if there are no snapshots/events; logs
+  `Audit: display audit log copied chars=N` and toast `Display log copied.` (failure toast
+  `Could not copy the display log.`).
+- **Preview model (`DisplayAudit.kt`, `CastManager.kt`, `DlnaBackend.kt`, `DlnaSoap.kt`):**
+  `DisplayAuditSnapshot` gains in-memory `playableUrl: String?` (not in
+  `signature()`/`summary()`/`reportBlock()`), `openableStreamUrl()` and `isAudioStream()`;
+  `AuditFormat.isHttpUrl`. A stream is openable only when `ok`, state in
+  playing/paused/loading/buffering/app, HTTP(S) URL, and not `image/*`; accepts video/audio
+  MIME types, HLS/DASH/`application/ogg`, or media extensions (`.m3u8 .mpd .mp4 .m4v .mov .webm
+  .mkv .ts .mp3 .m4a .aac .ogg .oga .wav .flac`). CastV2 stores the raw `contentId` as
+  `playableUrl`; DLNA `DlnaInspectResult` gains `mimeType` from
+  `DlnaSoapParser.mimeType` (reads the MIME field from `protocolInfo` in plain or escaped
+  DIDL); `CastManager` fills `contentType` and `playableUrl`. `stopCastOnDevice` clears
+  `playableUrl` with the other content fields.
+- **Player (`dialog_stream_player.xml`, `MainActivity.openAuditStream` /
+  `buildAuditMediaSource` / `releaseAuditPlayer`):** added `media3-exoplayer`,
+  `media3-exoplayer-hls`, `media3-exoplayer-dash`, `media3-ui` 1.11.1;
+  `@OptIn(UnstableApi::class)` (`androidx.annotation.OptIn`) on the open/source methods. Dialog
+  has stream title, device/MIME subtitle, 190 dp `PlayerView` (built-in controller), status,
+  and Close. `ExoPlayer.Builder(this)` builds `HlsMediaSource` for HLS MIME/`.m3u8`,
+  `DashMediaSource` for `application/dash+xml`/`.mpd`, else `ProgressiveMediaSource`, with
+  `DefaultHttpDataSource.Factory().setUserAgent("CastToAll")`; sets MIME and media title;
+  listener updates Loading/Playing/Paused/Ready/Stream ended/error status. Logs only
+  `Audit: stream player opened device=<name> type=<mime>` and
+  `stream player error device=<name> code=<int>` (never the URL). Pauses in `onStop`; player
+  releases and `PlayerView.player` clears on dialog dismiss/`onDestroy`; audit dialog dismiss
+  closes the preview. No new permissions.
+- **Checks:** 101 unit tests / 0 failures (new `DisplayAuditTest` openable/unsafe/no-leak tests
+  and `DlnaSoapTest.parsesMimeTypeFromProtocolInfo`); `assembleDebug` OK; lint 0 errors / 32
+  warnings (extra media3 dependency-update notices).
+- **Verified (S7 edge, API 26, debug APK, Session 33; cast only to Basement TV; Guest Room TV
+  never selected, cast to, or touched; audit read-only probes only):** home screenshot viewed
+  with two-column cards for all eight sources and shorter text; audit screenshot viewed with
+  card layouts and state pills for both displays; **Copy log** showed `Display log copied.`
+  toast and logged `display audit log copied chars=414`; cast `sample.mp4` via local proxy to
+  Basement TV (`status=PLAYING`); audit card showed `Playing`, title `sample.mp4`,
+  `Default Media Receiver · video/mp4 · http://<host>:<port>/<token>/proxy`, and **Watch
+  stream**; tapping it opened the player dialog with the video frame visible and status
+  `Playing`, logged `stream player opened device=Basement TV type=video/mp4`,
+  `ExoPlayerImpl: Init ... AndroidXMedia3/1.11.1`, and `Proxy: stream 200 ... sample.mp4`.
+  Cleanup: app force-stopped; `stay_on_while_plugged_in=0`, `user_rotation=0`,
+  `accelerometer_rotation=0`; adb reverse removed; `/sdcard/window.xml` and `/tmp/cta_*`
+  removed; host test server stopped; Emby pid 6477 alive.
+- **Not verified:** audio **Listen** button/tap on device (helper unit-tested); HLS/DASH
+  preview on device; DLNA/Sonos/AirPlay preview (no hardware; DLNA MIME parser unit-tested);
+  DRM, login/hotlink/token streams and custom receiver apps in preview; player pause/seek
+  controls not tapped; clipboard contents not read back by automation (standard
+  `ClipboardManager` call plus toast/log confirmed); preview while audit is backgrounded;
+  `onStop` pause behavior on device.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
@@ -1695,6 +1770,9 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   and byte counts only (never page/icon query strings or tokens). Network check uses existing modules (`Cast` for
   rescan/status, `Ingress` for `wizard step=network`, `PageCast` for test/warning image logs);
   test/warning image logs include byte counts only, never image data or proxy tokens.
+- Display audit preview `playableUrl` stays in memory only; it is never logged, added to
+  `signature()`, copied, or saved. The stream player logs device name, MIME type, and the
+  numeric ExoPlayer error code only, never the stream URL.
 - NEVER log raw cookies, `Authorization` headers, or PINs/passwords. Use
   `AppLog.headerSummary(headers)` and `AppLog.safeUrl(url)`.
 - Include actionable context: HTTP status, target protocol, MIME type, proxied vs direct,

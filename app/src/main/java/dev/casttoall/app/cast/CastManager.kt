@@ -372,12 +372,14 @@ class CastManager(private val app: CastToAllApp) {
                         ok = true,
                         state = state,
                         title = AuditFormat.cleanText(result.title),
+                        contentType = AuditFormat.cleanText(result.mimeType, 80),
                         url = AuditFormat.safeUrl(result.uri),
                         note = if (result.mediaInfoAvailable) {
                             null
                         } else {
                             app.getString(R.string.audit_media_unavailable)
                         },
+                        playableUrl = result.uri?.trim()?.takeIf { AuditFormat.isHttpUrl(it) },
                     )
                 }
             }

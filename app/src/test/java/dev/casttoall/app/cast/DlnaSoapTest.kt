@@ -92,6 +92,16 @@ class DlnaSoapTest {
     }
 
     @Test
+    fun parsesMimeTypeFromProtocolInfo() {
+        val plain = "<DIDL-Lite><res protocolInfo=\"http-get:*:video/mp4:DLNA.ORG_OP=01\">x</res></DIDL-Lite>"
+        assertEquals("video/mp4", DlnaSoapParser.mimeType(plain))
+        val escaped = "<CurrentURIMetaData>&lt;DIDL-Lite&gt;&lt;res protocolInfo=&quot;http-get:*:audio/mpeg:DLNA.ORG_PN=MP3&quot;/&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>"
+        assertEquals("audio/mpeg", DlnaSoapParser.mimeType(escaped))
+        assertNull(DlnaSoapParser.mimeType("<xml/>"))
+        assertNull(DlnaSoapParser.mimeType(null))
+    }
+
+    @Test
     fun parsesTransportStateAndPosition() {
         val stateXml = "<s:Envelope><s:Body><u:GetTransportInfoResponse><CurrentTransportState>PLAYING</CurrentTransportState></u:GetTransportInfoResponse></s:Body></s:Envelope>"
         assertEquals("PLAYING", DlnaSoapParser.transportState(stateXml))

@@ -91,4 +91,62 @@ class DisplayAuditTest {
         )
         assertTrue(sonos.reportBlock().startsWith("Kitchen [DLNA · Sonos · One]"))
     }
+
+    @Test
+    fun openableStreamUrlAllowsOnlyActiveHttpMedia() {
+        val video = DisplayAuditSnapshot(
+            device = device(),
+            state = "playing",
+            contentType = "video/mp4",
+            url = "http://host/<token>/proxy",
+            playableUrl = "http://192.168.1.2:8009/tok/proxy?u=secret",
+        )
+        assertEquals("http://192.168.1.2:8009/tok/proxy?u=secret", video.openableStreamUrl())
+        assertFalse(video.isAudioStream())
+        assertFalse(video.summary().contains("secret"))
+        assertTrue(video.reportBlock().contains("http://host/<token>/proxy"))
+        assertFalse(video.signature().contains("secret"))
+
+        val hls = DisplayAuditSnapshot(
+            device = device(),
+            state = "paused",
+            contentType = "application/vnd.apple.mpegurl",
+            playableUrl = "http://host/live",
+        )
+        assertEquals("http://host/live", hls.openableStreamUrl())
+        assertFalse(hls.isAudioStream())
+
+        val audio = DisplayAuditSnapshot(
+            device = device(),
+            state = "playing",
+            playableUrl = "https://host/song.mp3?token=1",
+        )
+        assertTrue(audio.isAudioStream())
+        assertEquals("https://host/song.mp3?token=1", audio.openableStreamUrl())
+
+        val image = DisplayAuditSnapshot(
+            device = device(),
+            state = "playing",
+            contentType = "image/png",
+            playableUrl = "http://host/image.png",
+        )
+        assertNull(image.openableStreamUrl())
+    }
+
+    @Test
+    fun openableStreamUrlRejectsIdleUnknownAndUnsafeUrls() {
+        fun snapshot(state: String, url: String? = "http://host/video.mp4", type: String = "video/mp4") =
+            DisplayAuditSnapshot(
+                device = device(),
+                state = state,
+                contentType = type,
+                playableUrl = url,
+            )
+        assertNull(snapshot("idle").openableStreamUrl())
+        assertNull(snapshot("unknown").openableStreamUrl())
+        assertNull(snapshot("error").openableStreamUrl())
+        assertNull(snapshot("playing", url = "rtsp://host/video.mp4").openableStreamUrl())
+        assertNull(snapshot("playing", url = "http://host/page", type = "text/html").openableStreamUrl())
+        assertNull(snapshot("playing", url = null).openableStreamUrl())
+    }
 }

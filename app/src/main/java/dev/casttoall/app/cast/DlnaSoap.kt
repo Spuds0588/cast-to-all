@@ -218,6 +218,7 @@ object DlnaSoapParser {
     private val REL_TIME = Regex("<RelTime>([^<]*)</RelTime>", RegexOption.IGNORE_CASE)
     private val CURRENT_URI = Regex("<CurrentURI>([^<]*)</CurrentURI>", RegexOption.IGNORE_CASE)
     private val MEDIA_TITLE = Regex("<dc:title[^>]*>([^<]*)</dc:title>", RegexOption.IGNORE_CASE)
+    private val PROTOCOL_INFO = Regex("protocolInfo\\s*=\\s*\"[^\"]*?:([^:\"]+/[^:\"]+):[^\"]*\"", RegexOption.IGNORE_CASE)
 
     fun transportState(xml: String?): String? =
         xml?.let { STATE.find(it)?.groupValues?.get(1)?.trim() }?.takeIf { it.isNotEmpty() }
@@ -226,6 +227,15 @@ object DlnaSoapParser {
         xml?.let { CURRENT_URI.find(it)?.groupValues?.get(1)?.trim() }
             ?.takeIf { it.isNotEmpty() }
             ?.let { unescapeXml(it) }
+
+    /** Reads the MIME type from protocolInfo in GetMediaInfo metadata, plain or escaped. */
+    fun mimeType(xml: String?): String? {
+        if (xml == null) return null
+        val decoded = unescapeXml(xml)
+        val match = PROTOCOL_INFO.find(xml) ?: PROTOCOL_INFO.find(decoded)
+        return match?.groupValues?.get(1)?.trim()?.lowercase(Locale.US)
+            ?.takeIf { it.contains('/') && !it.any { ch -> ch.isWhitespace() } }
+    }
 
     /** Reads dc:title from GetMediaInfo metadata, including escaped DIDL-Lite markup. */
     fun mediaTitle(xml: String?): String? {

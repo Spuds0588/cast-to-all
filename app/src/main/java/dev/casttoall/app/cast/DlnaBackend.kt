@@ -360,6 +360,7 @@ class DlnaBackend(context: Context) : CastBackend {
                 transportState = transport,
                 title = DlnaSoapParser.mediaTitle(mediaInfo),
                 uri = DlnaSoapParser.mediaUri(mediaInfo),
+                mimeType = DlnaSoapParser.mimeType(mediaInfo),
                 mediaInfoAvailable = mediaInfo != null,
             )
         }
@@ -680,6 +681,7 @@ data class DlnaInspectResult(
     val transportState: String? = null,
     val title: String? = null,
     val uri: String? = null,
+    val mimeType: String? = null,
     val mediaInfoAvailable: Boolean = false,
     val error: String? = null,
 )

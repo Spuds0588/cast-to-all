@@ -11,6 +11,7 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.Locale
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
@@ -39,9 +40,30 @@ object AuditFormat {
         return cleanText(redacted, 140)
     }
 
+    /** True for an absolute HTTP or HTTPS URL. The raw value is never logged. */
+    fun isHttpUrl(url: String?): Boolean {
+        val text = url?.trim() ?: return false
+        return text.startsWith("http://", ignoreCase = true) ||
+            text.startsWith("https://", ignoreCase = true)
+    }
+
     private val PROXY_TOKEN_PATH =
         Regex("""^(https?://[^/]+)/[^/]+/(proxy|local|art|wrap|wraps|live|img)(?=/|$)""")
 }
+
+private val OPENABLE_STATES = setOf("playing", "paused", "loading", "buffering", "app")
+private val VIDEO_EXTENSIONS = listOf(
+    ".m3u8", ".mpd", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".ts",
+)
+private val AUDIO_EXTENSIONS = listOf(
+    ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".wav", ".flac",
+)
+private val HLS_MIME_TYPES = setOf(
+    "application/vnd.apple.mpegurl",
+    "application/x-mpegurl",
+    "audio/mpegurl",
+    "audio/x-mpegurl",
+)
 
 /** One point-in-time view of what a display is showing, for the network audit log. */
 data class DisplayAuditSnapshot(
@@ -55,7 +77,32 @@ data class DisplayAuditSnapshot(
     val url: String? = null,
     val note: String? = null,
     val error: String? = null,
+    /** Raw stream URL for the in-app preview. Never include it in logs or exports. */
+    val playableUrl: String? = null,
 ) {
+    /** Raw URL for the in-app player when the display is showing a known video or audio stream. */
+    fun openableStreamUrl(): String? {
+        if (!ok || state !in OPENABLE_STATES) return null
+        val raw = playableUrl?.trim()?.takeIf { AuditFormat.isHttpUrl(it) } ?: return null
+        val type = contentType?.trim()?.lowercase(Locale.US).orEmpty()
+        if (type.startsWith("image/")) return null
+        val path = raw.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        val videoType = type.startsWith("video/") || type in HLS_MIME_TYPES ||
+            type == "application/dash+xml" || type == "application/ogg"
+        val audioType = type.startsWith("audio/")
+        val videoExt = VIDEO_EXTENSIONS.any { path.endsWith(it) }
+        val audioExt = AUDIO_EXTENSIONS.any { path.endsWith(it) }
+        return if (videoType || audioType || videoExt || audioExt) raw else null
+    }
+
+    fun isAudioStream(): Boolean {
+        val raw = playableUrl?.trim() ?: return false
+        val type = contentType?.trim()?.lowercase(Locale.US).orEmpty()
+        if (type.startsWith("audio/")) return true
+        if (type.startsWith("video/")) return false
+        val path = raw.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        return AUDIO_EXTENSIONS.any { path.endsWith(it) }
+    }
     /** Stable text used to detect changes between checks. */
     fun signature(): String = listOf(
         ok.toString(),
@@ -120,6 +167,7 @@ private data class CastV2InspectResult(
     val url: String? = null,
     val note: String? = null,
     val error: String? = null,
+    val playableUrl: String? = null,
 )
 
 /**
@@ -323,6 +371,7 @@ private object CastV2Audit {
                 contentType = AuditFormat.cleanText(event.contentType, 80),
                 url = AuditFormat.safeUrl(contentId),
                 note = if (apps.size > 1) "${apps.size} apps running" else null,
+                playableUrl = contentId.trim().takeIf { AuditFormat.isHttpUrl(it) },
             )
         } catch (_: Exception) {
             return CastV2InspectResult(false, error = noResponse)
@@ -366,5 +415,6 @@ internal fun castV2AuditSnapshot(
         url = result.url,
         note = result.note,
         error = result.error,
+        playableUrl = result.playableUrl,
     )
 }

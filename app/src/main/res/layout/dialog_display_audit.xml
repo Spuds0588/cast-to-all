@@ -16,34 +16,90 @@
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/auditWatchButton"
-        style="@style/Widget.CastToAll.Button.Outlined.Small"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="@string/audit_pause_button"
-        app:icon="@drawable/ic_refresh"
-        app:iconGravity="textStart"
-        app:iconPadding="5dp"
-        app:iconSize="15dp"
-        app:iconTint="@color/white" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/auditWatchButton"
+            style="@style/Widget.CastToAll.Button.Outlined.Small"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/audit_pause_button"
+            app:icon="@drawable/ic_refresh"
+            app:iconGravity="textStart"
+            app:iconPadding="5dp"
+            app:iconSize="15dp"
+            app:iconTint="@color/white" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/auditCopyButton"
+            style="@style/Widget.CastToAll.Button.Outlined.Small"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="@string/audit_copy_button"
+            app:icon="@drawable/ic_copy"
+            app:iconGravity="textStart"
+            app:iconPadding="5dp"
+            app:iconSize="15dp"
+            app:iconTint="@color/white" />
+    </LinearLayout>
 
     <ScrollView
         android:id="@+id/auditScroll"
         android:layout_width="match_parent"
-        android:layout_height="340dp"
-        android:layout_marginTop="10dp"
+        android:layout_height="300dp"
+        android:layout_marginTop="12dp"
         android:overScrollMode="never">
 
-        <TextView
-            android:id="@+id/auditText"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:lineSpacingExtra="2dp"
-            android:textColor="@color/white"
-            android:textIsSelectable="true"
-            android:textSize="11sp" />
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/audit_section_current"
+                android:textAppearance="@style/TextAppearance.CastToAll.SectionLabel" />
+
+            <TextView
+                android:id="@+id/auditEmptyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:id="@+id/auditDisplaysContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/audit_section_log"
+                android:textAppearance="@style/TextAppearance.CastToAll.SectionLabel" />
+
+            <TextView
+                android:id="@+id/auditLogText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/white"
+                android:textIsSelectable="true"
+                android:textSize="10.5sp" />
+        </LinearLayout>
     </ScrollView>
 </LinearLayout>
