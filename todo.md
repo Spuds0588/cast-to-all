@@ -371,6 +371,43 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 8 — Broadcast tower logo & Check this network test image (done, Session 19)
+
+- [x] **Logo:** Denali Design `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020,
+      Verizon Media); files `branding/broadcast-tower.svg`, `branding/README.md`,
+      `THIRD_PARTY_NOTICES.md`, `assets/logo-LICENSE.txt`; white-on-black Android vectors
+      `ic_logo.xml` (top bar/test image), adaptive + legacy launcher foregrounds; in-app footer
+      `Logo: Denali Design · MIT · via SVG Repo`.
+- [x] **Source row:** `sourceNetworkRow` ("Check this network" / "See castable displays here,
+      then send one a test image.") added as the sixth/last row; source rows now count six.
+- [x] **Network panel (`networkPanel`, `WizardStep.NETWORK`):** `networkSummary` shows Wi-Fi IPv4
+      from `NetworkUtils.localIpv4Address()` or a no-Wi-Fi hint; live device list across
+      Chromecast/AirPlay/DLNA (`item_network_device.xml`); scan status messages; **Scan again**
+      calls `CastManager.rescan()` (`Cast: rescan discovery`); Back -> SOURCE; footer credit
+      visible.
+- [x] **Test image:** `TestImage.png(context)` builds a 1280x720 black PNG with white
+      broadcast-tower logo, `Cast to All`, `Test image`, `If you can see this, casting works.`;
+      tapping a display calls `sendTestImageToDevice` -> `PageCastController.sendTestImage`
+      (existing image channel / `image/png`, `isImage=true`); status `Sending...` ->
+      `Test image sent to <device>. Check the display.` on PAUSED/PLAYING; error/stop states;
+      Stop casting -> `Test image stopped.`; page-cast Cast stops an active test image first
+      (keeping the preview open).
+- [x] **Verified on S7 edge (Basement TV only, Session 19):** home and network panel screenshots
+      checked (logo in top bar, 6 rows, footer credit); `Check this network` shows Wi-Fi IP +
+      `Found 2 castable display(s)` (Basement TV, Guest Room TV), `Scan again` rescans; tapping
+      **Basement TV** only: `test image png bytes=30080`, `test image requested -> Basement TV
+      (Chromecast)`, channel ready, `test image sent gen=1 bytes=30080`, image served twice,
+      load accepted, state 5->3; status `Test image sent to Basement TV. Check the display.`;
+      now-playing `Test image` / `Paused on Basement TV · Chromecast`; proxy PNG fetched and
+      viewed (1280x720 logo/test image); Stop -> `test image stopped (stopped)`, channel
+      removed, session 2161, status `Test image stopped.`; test image active -> page cast flow
+      stopped it and cast slides (`slides.html` gen=1 11643 B, served, load accepted, state 3),
+      Back stop clean; launcher icon seen in App info; 75 unit tests pass, assembleDebug OK,
+      lint 0 errors / 21 warnings.
+- [ ] Not verified: TV picture by eye (camera off; fetched test PNG and receiver load status
+      used); AirPlay/DLNA test image delivery (no such receiver on this LAN; same image channel
+      is attempted); no-Wi-Fi summary state on device (code path only).
+
 ## Phase 7 — Slides swipe-only, PDF & OpenDocument Impress (done, Session 18)
 
 - [x] **Swipe-only slides:** `testpages/site/pages/slides.html` has no Previous/Next buttons
@@ -498,6 +535,9 @@ third-party dependencies where possible.
 - Cast Default Media Receiver requires Play Services on the phone; emulator/device without Play
   Services will show the "no devices found" path.
 - `targetSdk 37` bump (if ever) needs `ACCESS_LOCAL_NETWORK` runtime permission (see `agents.md`).
+- **Phase 8 follow-ups:** test image over AirPlay/DLNA is untested (no such receiver on this
+  LAN); the no-Wi-Fi summary state was not seen on device; the logo is a third-party MIT asset —
+  keep the in-app footer credit and `THIRD_PARTY_NOTICES.md` / `branding/README.md` in sync.
 - 21 lint warnings accepted for v1 (dependency/tool updates, UseKtx style suggestions,
   targetSdk notice, overdraw, plurals, locked orientation); revisit only if moving to release
   hardening.

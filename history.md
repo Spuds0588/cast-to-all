@@ -3,6 +3,107 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 19: Broadcast tower logo + Check this network test image
+
+**User request:** give the app a logo of a broadcast tower with waves coming off it, look at SVG
+Repo for an appropriate SVG, and attribute it in the repo and elsewhere; add a feature to check
+which castable devices are on the current network, with a test image users can send to a display
+to confirm casting will work where they are presenting or sharing.
+
+**Built:**
+- **Logo:** chose Denali Design `broadcast-tower-solid` on SVG Repo
+  (`https://www.svgrepo.com/svg/444956/broadcast-tower-solid`; upstream
+  `denali-design/denali-icons` `svg/broadcast-tower-solid.svg`; MIT, Copyright 2020, Verizon
+  Media). Saved the SVG as `branding/broadcast-tower.svg`; added `branding/README.md`, top-level
+  `THIRD_PARTY_NOTICES.md`, and full MIT text in `app/src/main/assets/logo-LICENSE.txt`.
+  White-on-black Android vectors: `ic_logo.xml` (24dp, 48 viewport) for the top bar and test
+  image; `ic_launcher_foreground.xml` (adaptive foreground, viewport 48, group scale 0.70 /
+  translate 7.2), `ic_launcher_legacy.xml` and `ic_launcher_round_legacy.xml` (viewport 48,
+  group scale 0.72 / translate 6.72). Top bar `logoImage` shown only on the SOURCE step; in-app
+  footer `logoCreditText` inside the main ScrollView reads `Logo: Denali Design · MIT · via SVG
+  Repo` (also in README, branding README and notices).
+- **Source row:** sixth/last source row `sourceNetworkRow` — **Check this network** /
+  "See castable displays here, then send one a test image." (in `values/ids.xml`; source rows
+  inflated from `item_source_row.xml`; `sourceScreenRow` no longer uses `last = true`). Tapping
+  it clears status, calls `castManager.startDiscovery()`, and opens `showNetworkCheck()`.
+- **Network check `networkPanel` (`WizardStep.NETWORK`):** heading "Can you cast here?";
+  `networkSummary` shows `NetworkUtils.localIpv4Address()` (`This phone is on Wi-Fi at <ip>...`)
+  or the not-on-Wi-Fi hint; live list of discovery devices across Chromecast/AirPlay/DLNA in
+  `networkDevicesContainer` using new `item_network_device.xml` (name, detail, protocol,
+  `Send test image ›` action; tap row sends test image); `networkScanStatus` shows
+  scanning/no-devices/found wording plus discovery notes; `networkRescanButton` ("Scan again")
+  calls new `CastManager.rescan()` (stop + start discovery on all backends; logs
+  `Cast: rescan discovery`), then re-renders; `networkTestStatus` shows send progress/result.
+  Back returns to SOURCE; `logoImage` hidden outside SOURCE; log `Ingress: wizard step=network
+  devices=N`. `activity_main.xml` has 75 views (lint TooManyViews limit 80).
+- **Test image (`pagecast/TestImage.kt`):** `TestImage.png(context)` builds a 1280x720 black PNG
+  on `Dispatchers.Default`: thin faint frame, centered white `ic_logo` (220 px, top at 130),
+  "Cast to All" (56 px white), "Test image" (28 px gray), "If you can see this, casting
+  works." (22 px dim gray); ~30 KB. `sendTestImageToDevice(device)` stops any active test image
+  or page cast (`testCastDevice` kept set during `stop()` so the `onEnded` callback does not
+  tear down an open page preview), stops an active cast, requests notification permission,
+  sets `testCastDevice/testCastProtocol`, shows `Sending a test image to <device>...`, renders
+  the PNG, and calls new `PageCastController.sendTestImage(protocol, device, title, png)`
+  (`start(test = true, png = png)`; logs `test image requested`, `test image png bytes=...`,
+  `test image channel ready`, `test image sent gen=1 bytes=...`). Reuses the existing image
+  channel and Chromecast image LOAD path (`image/png`, `isImage=true`, `STREAM_TYPE_NONE`).
+  While active, `updateNetworkTestStatusFromActive(active)` shows `Test image sent to
+  <device>. Check the display.` once on PAUSED/PLAYING or `Test image failed on <device>:
+  <error>` on ERROR. Bottom panel shows `Test image` / `Paused on <device> · Chromecast` with
+  Stop casting. Watchdog timeout now uses `The display did not respond.` for test images and
+  logs `cast session ended; stopping test image`. Stop ends clean: `test image stopped
+  (stopped)`, image channel removed, `session ended error=2161`; UI shows `Test image
+  stopped.`; `handlePageCastEnded` handles the test-image branch without closing the preview.
+  `startPageCastFlow()` stops an active test image before opening the page-cast picker.
+- **Strings:** `title_network`, `source_network_title/desc`, `network_heading`,
+  `network_summary_wifi/no_wifi`, `network_scanning/no_devices/devices_found/
+  devices_found_scanning`, `network_rescan`, `network_test_action/title/sending/sent/failed/
+  stopped/make_failed/timeout`, `test_image_hint`, `logo_attribution`.
+
+**Device verification (S7 edge API 26, Basement TV only, camera off, screenshots + UI dumps +
+logs):**
+- **Home:** screenshot viewed — white broadcast-tower logo with waves in the top bar, title
+  `Cast to All`, six source rows including `Check this network`; launcher icon viewed in App
+  info (black rounded square, white tower). Footer credit viewed on network screen.
+- **Network check:** opened from the row; `wizard step=network devices=2`; screenshot/UI dump
+  showed heading `Can you cast here?`, Wi-Fi IPv4 summary, `Found 2 castable display(s). Tap one
+  to send a test image.`, rows `Basement TV` (Chromecast) and `Guest Room TV` (Chromecast HD)
+  with `Send test image ›`, `Scan again`, and footer `Logo: Denali Design · MIT · via SVG
+  Repo`. `Scan again` logged `Cast: rescan discovery` and AirPlay rescanning; list stayed at 2.
+- **Test image (Basement TV only):** tapping the Basement TV row produced `test image png
+  bytes=30080`, `test image requested -> Basement TV (Chromecast)`, `image channel created`,
+  `test image channel ready`, `test image sent gen=1 bytes=30080 -> Basement TV`, cast requested
+  `mime=image/png`, connected, `load media mime=image/png image=true`, `Proxy: image served ...
+  gen=1 len=30080` twice, `load accepted by receiver`, media status `state=5` -> `state=3`
+  (PAUSED). UI showed `Test image sent to Basement TV. Check the display.` and bottom panel
+  `Test image` / `Paused on Basement TV · Chromecast` (screenshot viewed). The exact PNG served
+  by the proxy was fetched from the PC during the active cast and viewed: 1280x720 black,
+  white tower + waves logo, `Cast to All`, `Test image`, `If you can see this, casting works.`,
+  thin frame (30,080 bytes).
+- **Stop:** tapped Stop casting -> `Cast: stop casting`, `session ending`, `session ended
+  error=2161`, `cast session ended; stopping test image`, `test image stopped (stopped)`,
+  `image channel removed id=... gen=1`; UI status `Test image stopped.`, panel hidden.
+- **Page-cast regression + edge:** after a standard page cast (`slides.html` -> preview -> Cast
+  -> Basement TV -> Back) verified `slide cast requested -> Basement TV (Chromecast)`, `slide
+  sent gen=1 bytes=11643`, image served, `load accepted`, state 3, Back stopped clean with
+  `page cast stopped`, channel removed, `page preview closed`, session 2161, rotation 0. Then
+  tested the interaction: sent a test image to Basement TV, went Back to source, opened
+  `slides.html` preview, tapped Cast (which stopped the test image and kept the preview open),
+  tapped Basement TV -> `slide cast requested`, `slide sent gen=1 bytes=11643`, load accepted,
+  state 3; Back stopped clean. Fixed the test-stop ordering during this check so the page
+  preview is not torn down by the synchronous `onEnded` callback.
+- **Checks:** 75 unit tests pass; `assembleDebug` OK; `lintDebug` 0 errors / 21 warnings (fixed
+  new `DisableBaselineAlignment`, `SmallSp`, and two `PluralsCandidate` warnings to stay at the
+  baseline).
+- **Cleanup:** app force-stopped, test server stopped, `adb reverse` removed, `/sdcard/ui.xml`
+  removed, temp files removed, `stay_on_while_plugged_in` -> 0, `user_rotation` -> 0, Emby pid
+  6477 alive, 0 active app notifications.
+
+**Unverified:** TV picture by eye (camera off; proxy PNG viewed and receiver load accepted
+used); AirPlay/DLNA test image delivery (no such receiver on this LAN; the same image channel
+is attempted); the no-Wi-Fi summary state on device (code path only); logo scaling on an
+Android 8+ adaptive-icon launcher mask beyond the legacy icon view in App info.
+
 ## 2026-12-31 — Session 18: Slides swipe-only, local PDF and OpenDocument Impress (.odp) slides
 
 **User feedback:** slides must have no Previous/Next buttons on the screen — flip through them

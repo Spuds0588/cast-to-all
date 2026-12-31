@@ -102,6 +102,13 @@ class CastManager(private val app: CastToAllApp) {
         backends.forEach { it.stopDiscovery() }
     }
 
+    /** Restarts scanning for every protocol (Check this network > Scan again). */
+    fun rescan() {
+        AppLog.i("Cast", "rescan discovery")
+        backends.forEach { it.stopDiscovery() }
+        backends.forEach { it.startDiscovery() }
+    }
+
     fun cast(protocol: CastProtocol, device: CastDevice, media: CastMedia) {
         AppLog.i(
             "Cast",

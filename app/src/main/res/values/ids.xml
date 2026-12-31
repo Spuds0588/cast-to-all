@@ -5,4 +5,5 @@
     <item name="sourceSlidesRow" type="id" />
     <item name="sourceFileRow" type="id" />
     <item name="sourceScreenRow" type="id" />
+    <item name="sourceNetworkRow" type="id" />
 </resources>

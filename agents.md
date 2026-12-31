@@ -292,7 +292,9 @@
     `[0,0][1280,720]`). Stop with Back, preview Stop, or Stop in the Cast notification.
   - **Watchdog:** `PageCastController` (500 ms ticks, 25 s start timeout) matches the active
     cast by protocol + device id OR name + title (route id from the picker differs from Cast
-    SDK device id).
+    SDK device id). For test-image sessions (`testImageMode`) the timeout message is
+    `network_test_timeout` (`The display did not respond.`) and the ended log says
+    `cast session ended; stopping test image`.
   - **Real-site check (Session 15):** example.com, Wikipedia, Hacker News, GitHub repo, BBC
     News and timeanddate loaded in the sniffer and preview and cast as 1280x720 PNGs (79–757
     KB; `slide sent gen=1`, image served twice, state 5 -> 3; viewed PNGs matched the phone
@@ -442,20 +444,24 @@
   TV picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio HLS.
 - Capture is page-only while casting page slides: preview bar and system bars hidden (UI dump:
   WebView `[0,0][1280,720]`).
-- PDF note: the preview is an Android WebView, which does not render bare PDF files; slide
-  decks / PDFs must be shown by a web page (web viewer). No PDF renderer in the app.
+- PDF note (updated Session 18): the web preview is still an Android WebView, which does not
+  render bare PDF files (use **Slides or PDF** with `PdfRenderer`, or a web viewer).
 
-## 3f. Wizard UI (Sessions 16–17, updated Session 18, verified)
+## 3f. Wizard UI (Sessions 16–17, updated Sessions 18–19, verified)
 
-- **Layout (`activity_main.xml`):** top bar = `navBackButton` (hidden when no back), dynamic
+- **Layout (`activity_main.xml`):** top bar = `navBackButton` (hidden when no back),
+  `logoImage` (white broadcast-tower `ic_logo`, visible only on SOURCE; Session 19), dynamic
   `titleText` (`Cast to All` / `Video or audio` / `Whole web page` / `Choose a video` /
-  `Cast options`), `logButton`. Global `statusText` below the top bar is `GONE` when blank
-  (`setStatus("")`). Old top-bar Sign in / Cast page / Share screen / Cast route buttons are
-  removed. Layout has 65 views (Session 18; lint TooManyViews limit 80): the source rows live
-  in `item_source_row.xml` and are inflated into `sourceRowsContainer` in
-  `setupSourcePanel()`/`addSourceRow()`, with stable row ids from `values/ids.xml`.
+  `Cast options` / `Check this network`), `logButton`. Global `statusText` below the top bar is
+  `GONE` when blank (`setStatus("")`). Old top-bar Sign in / Cast page / Share screen / Cast
+  route buttons are removed. Layout has 75 views (Session 19; lint TooManyViews limit 80): the
+  source rows live in `item_source_row.xml` and are inflated into `sourceRowsContainer` in
+  `setupSourcePanel()`/`addSourceRow()`, with stable row ids from `values/ids.xml`; network
+  device rows live in `item_network_device.xml` (7 views) and are inflated into
+  `networkDevicesContainer`. Bottom of the main ScrollView has `logoCreditText`
+  (`logo_attribution`: `Logo: Denali Design · MIT · via SVG Repo`).
 - **Steps (panels in one ScrollView):**
-  - `sourcePanel` (SOURCE): `What do you want to cast?` + five clickable title rows inflated
+  - `sourcePanel` (SOURCE): `What do you want to cast?` + six clickable title rows inflated
     from `item_source_row.xml` (18sp title, 13sp subtitle, chevron `ic_chevron_right` via
     `app:drawableEndCompat`/`app:drawableTint`, 1dp divider inside each row except the last;
     no buttons; row background is `android:foreground="?attr/selectableItemBackground"` to
@@ -471,6 +477,9 @@
       picker -> CAST candidate back = SOURCE.
     - `sourceScreenRow` — `Share screen` / `Mirror this phone's screen with audio.` -> CAST
       with `ScreenShare` target back = SOURCE.
+    - `sourceNetworkRow` (Session 19, last row) — `Check this network` / `See castable displays
+      here, then send one a test image.` -> clears status, `castManager.startDiscovery()`,
+      `showNetworkCheck()`.
   - `webPanel` (WEB, `webMode` = `STREAMS` or `PAGE`): `webPageHint` shows only in PAGE;
     `webUrlRow` (urlInput + loadUrlButton) hidden in share mode; `webUaRow` hidden in share and
     PAGE modes; `webSharedText` (`Shared page · <host>`) shows only in share mode;
@@ -484,17 +493,27 @@
     section hidden for `ScreenShare`), inline Cast to list `castDevicesContainer` +
     `castDevicesStatus` rendered from `castManager.discovery` with `ItemDeviceBinding`.
     `ScreenShare` selection shows `Screen share` / `Whole screen with audio`.
-- **State (`MainActivity`):** `WizardStep { SOURCE, WEB, CAST }`, `WebMode { STREAMS, PAGE }`,
+  - `networkPanel` (NETWORK, Session 19): heading `Can you cast here?`, `networkSummary`
+    (Wi-Fi IPv4 via `NetworkUtils.localIpv4Address()` or a no-Wi-Fi hint), `networkScanStatus`,
+    `networkDevicesContainer` (rows inflated from `item_network_device.xml`: name, detail,
+    protocol, `Send test image ›`; whole row clickable), `networkRescanButton` (`Scan again`),
+    and `networkTestStatus`. Logo hidden while on this step; footer credit still visible.
+- **State (`MainActivity`):** `WizardStep { SOURCE, WEB, CAST, NETWORK }`,
+  `WebMode { STREAMS, PAGE }`,
   `SlideSource { NONE, WEB, PDF, ODP }`, `CastTarget { Candidate(candidate), ScreenShare }`,
   `castTarget`, `castBackStep`, `sharedWeb`, `webMode`, `discoveryUi`, `slideSource`,
   `docTitle`, `docLoadToken`, PDF (`pdfRenderer`, `pdfPfd`, `pdfPageCount`, `pdfPageIndex`,
-  `pdfBitmap`), ODP (`odpBytes`, `odpViewerReady`). Methods: `showSourceStep()`,
-  `showWebStep(share, mode)`, `showCastStep(target, back)`, `selectCandidate()`,
-  `updateWizardChrome()`, `handleWizardBack()`, `renderCastTarget()`, `renderCastDevices(ui)`,
-  `onCastLocationPicked()`, `startScreenShareToDevice(device)`, `openSharedLocalFile()`,
-  `normalizeHttpUrl(raw)`, `openPagePreview(url)`, `startPageCastOverlay(urlOverride)`,
-  `openDocumentPreview(uri)`, `openPdfPreview`, `showPdfPage`, `closePdfRenderer`,
-  `openOdpPreview`, `uploadOdpToViewerIfReady`, `prepareSlideOverlay`.
+  `pdfBitmap`), ODP (`odpBytes`, `odpViewerReady`), test image (`testCastDevice`,
+  `testCastProtocol`, `testCastConfirmed`). Methods: `showSourceStep()`,
+  `showWebStep(share, mode)`, `showCastStep(target, back)`, `showNetworkCheck()`,
+  `setupNetworkPanel()`, `renderNetworkDevices(ui)`, `setNetworkTestStatus(message)`,
+  `sendTestImageToDevice(device)`, `updateNetworkTestStatusFromActive(active)`,
+  `selectCandidate()`, `updateWizardChrome()`, `handleWizardBack()`, `renderCastTarget()`,
+  `renderCastDevices(ui)`, `onCastLocationPicked()`, `startScreenShareToDevice(device)`,
+  `openSharedLocalFile()`, `normalizeHttpUrl(raw)`, `openPagePreview(url)`,
+  `startPageCastOverlay(urlOverride)`, `openDocumentPreview(uri)`, `openPdfPreview`,
+  `showPdfPage`, `closePdfRenderer`, `openOdpPreview`, `uploadOdpToViewerIfReady`,
+  `prepareSlideOverlay`.
   `updateProxied` updates both the candidate list and the active `castTarget`.
   `sourceStreamRow` drops leftover local candidates; `openUrl` clears all candidates then
   either shows CAST (direct media, back = WEB) or sniffs the page in STREAMS mode.
@@ -508,9 +527,9 @@
   `pageCastBackCallback` (LIFO: page-cast overlay Back still wins). `navBackButton` visible and
   callback enabled only when the step has a back target: CAST -> `castBackStep` (WEB for a
   stream chosen from WEB, SOURCE for Local file / Share screen, null for shared direct URL or
-  shared file), WEB normal (STREAMS or PAGE) -> SOURCE, WEB shared -> none (system Back exits),
-  SOURCE -> none. `showWebStep` preserves shared-mode chrome and empty-streams wording
-  (`empty_streams_share` vs `empty_streams_web`).
+  shared file), WEB normal (STREAMS or PAGE) -> SOURCE, NETWORK -> SOURCE, WEB shared -> none
+  (system Back exits), SOURCE -> none. `showWebStep` preserves shared-mode chrome and
+  empty-streams wording (`empty_streams_share` vs `empty_streams_web`).
 - **Ingress routing:** page URL share/VIEW -> `openUrl(url)` then `showWebStep(share = true)`
   (always STREAMS, title `Choose a video`); direct media URL share/VIEW -> clear candidates,
   `addDirectCandidate`, CAST back = null; shared local file / VIEW content|file -> clear
@@ -520,7 +539,8 @@
   (slides preview opens directly, no cast step); invalid shared text -> `showSourceStep()` +
   invalid-link status. Normal launch calls `showSourceStep()` then `handleIntent(intent)`.
   Logs: `Ingress: wizard step=source`, `wizard step=web shared=<bool> mode=<streams|page>`,
-  `wizard step=cast target=<title|screen>`, `page source <url>`.
+  `wizard step=cast target=<title|screen>`, `wizard step=network devices=N`, `page source
+  <url>`.
 - **Device picking:** `onCastLocationPicked(protocol, device)` casts the selected candidate
   (`castCandidate`) or starts screen share (`startScreenShareToDevice`). `DevicePickerSheet`
   is still used only by the page-cast preview overlay's Cast button.
@@ -533,7 +553,13 @@
   `Whole web page`, `title_choose_video` `Choose a video`, `title_cast` `Cast options`.
   Session 18 adds `source_slides_title` `Slides or PDF`, `source_slides_desc`,
   `status_unsupported_document`, `status_could_not_open_file`, `slides_label` `Slides`.
-  Removed `title_web`, `source_web/file/screen`, `action_page_cast`.
+  Session 19 adds `title_network`/`source_network_title` `Check this network`,
+  `source_network_desc`, `network_heading` `Can you cast here?`, `network_summary_wifi/no_wifi`,
+  `network_scanning/no_devices`, `network_devices_found` / `network_devices_found_scanning`
+  (count passed as `%1$s` to avoid a `PluralsCandidate` lint warning), `network_rescan` `Scan
+  again`, `network_test_action` `Send test image ›`, `network_test_title` `Test image`,
+  `test_image_hint`, `network_test_sending/sent/failed/stopped/make_failed/timeout`,
+  `logo_attribution`. Removed `title_web`, `source_web/file/screen`, `action_page_cast`.
 - **Verified (S7 edge + Basement TV):**
   - Session 16: normal source screen; WEB -> multi page -> card -> CAST (Proxy/Direct toggle,
     inline devices); stream + local file + screen share cast and stop; back chain CAST -> WEB
@@ -555,6 +581,14 @@
     Basement TV with gen=1 then gen=2 after a swipe (served twice, load accepted, state 3),
     Back stop clean; VIEW content URI with grant opens PDF and ODP previews directly. Details
     in 3g.
+  - Session 19: six title-row source screen with top-bar logo; `Check this network` shows
+    Wi-Fi IPv4 summary and two LAN displays (`Basement TV`, `Guest Room TV`); `Scan again`
+    logged `Cast: rescan discovery`; tapping only Basement TV sent the test image (`test image
+    sent gen=1 bytes=30080`, served twice, load accepted, state 5->3, UI `Test image sent to
+    Basement TV. Check the display.`, panel `Test image` / `Paused on Basement TV ·
+    Chromecast`); Stop clean (`test image stopped (stopped)`, channel removed, session 2161);
+    test image active -> page cast flow stopped it and cast `slides.html` gen=1 11643 B ->
+    Back stop clean; launcher icon seen in App info. Details in 3h.
 
 ## 3g. Slides: Swipe-Only Pages, PDF & OpenDocument Impress (Session 18, verified)
 
@@ -618,12 +652,86 @@
   charts); test deck was 2.2 KB (single chunk), multi-chunk upload untested; cast is
   Chromecast-only still images like page cast; TV picture not viewed by camera.
 
+## 3h. Broadcast Tower Logo & Check this network Test Image (Session 19, verified)
+
+- **Logo source and attribution:** Denali Design `broadcast-tower-solid` from SVG Repo
+  (`https://www.svgrepo.com/svg/444956/broadcast-tower-solid`; upstream
+  `https://github.com/denali-design/denali-icons/blob/master/svg/broadcast-tower-solid.svg`;
+  MIT, Copyright 2020, Verizon Media). Files: `branding/broadcast-tower.svg` (downloaded SVG),
+  `branding/README.md`, `THIRD_PARTY_NOTICES.md`, `app/src/main/assets/logo-LICENSE.txt`
+  (full MIT text). **Keep these notices and the in-app credit if the logo is reused.**
+- **Vectors (white fill on the black theme):** `res/drawable/ic_logo.xml` (24dp, viewport 48;
+  top bar `logoImage` and `TestImage`), `ic_launcher_foreground.xml` (adaptive foreground,
+  viewport 48, group scale 0.70 / translate 7.2), `ic_launcher_legacy.xml` and
+  `ic_launcher_round_legacy.xml` (viewport 48, group scale 0.72 / translate 6.72). Top-bar
+  `logoImage` is visible only on SOURCE (`updateWizardChrome`). Footer `logoCreditText` at the
+  bottom of the main ScrollView reads `Logo: Denali Design · MIT · via SVG Repo`
+  (`logo_attribution`).
+- **Network check UI:** `sourceNetworkRow` opens `showNetworkCheck()` (`wizardStep = NETWORK`,
+  title `Check this network`, panel `networkPanel`, hides other panels, clears status and
+  stale test status, scrolls to top, logs `Ingress: wizard step=network devices=N`). Summary:
+  `NetworkUtils.localIpv4Address()` -> `network_summary_wifi` or `network_summary_no_wifi`.
+  `setupNetworkPanel()` wires `networkRescanButton` to `castManager.rescan()` (new: stop then
+  start discovery on all backends; logs `Cast: rescan discovery`) plus `renderNetworkDevices`.
+  Discovery collector calls both `renderCastDevices(ui)` and `renderNetworkDevices(ui)`.
+  `renderNetworkDevices(ui)` inflates `item_network_device.xml` rows (name, detail, protocol
+  label, `Send test image ›` action; tap -> `sendTestImageToDevice(device)`), shows status:
+  scanning / no-devices hint (Wi-Fi + guest/hotel/VPN hint) / found count (with scanning
+  suffix while still looking, plus discovery notes), hides container when empty. Back returns
+  to SOURCE.
+- **Test image:** `pagecast/TestImage.kt` `TestImage.png(context)` renders 1280x720 on
+  `Dispatchers.Default`: black background, faint thin frame, 220 px white `ic_logo`, `Cast to
+  All` (56 px white), `Test image` (28 px gray), `If you can see this, casting works.` (22 px
+  dim gray), PNG (~30 KB). `sendTestImageToDevice(device)`:
+  - If a test image or page cast is running: calls `app.pageCast.stop()` while
+    `testCastDevice` is still set (so `handlePageCastEnded` takes the test-image branch and
+    does not close an open page preview), then clears test fields and status. Stops any
+    active cast (`castManager.stop()`), asks for notification permission on Android 13+, sets
+    `testCastDevice/testCastProtocol`, `testCastConfirmed = false`, shows `Sending a test image
+    to <device>...`.
+  - Renders `TestImage.png` on `Dispatchers.Default`; if the selection changed meanwhile it
+    aborts; on failure shows `Could not make the test image.` and logs `test image render
+    failed`; logs `test image png bytes=N`; calls
+    `PageCastController.sendTestImage(protocol, device, title = network_test_title, png)`, then
+    `renderActive`.
+  - `PageCastController.sendTestImage` -> `start(test = true, png = png)`: logs `test image
+    requested -> <device> (<protocol>)`, starts/creates the proxy image channel (logs `test
+    image channel ready id=... -> <device>`), publishes pending PNG via `publishImage()`
+    (`test image sent gen=1 bytes=... -> <device>`; `CastMedia(mime = image/png,
+    isImage = true, title = Test image)`), reuses the Chromecast still-image LOAD path. Watchdog matches the
+    active cast and on timeout uses `network_test_timeout` (`The display did not respond.`)
+    and log `cast session ended; stopping test image`; finish log `test image stopped
+    (stopped)` when clean, `image channel removed`.
+  - `updateNetworkTestStatusFromActive(active)` (called from `renderActive`): matching device
+    (id or name) and protocol; PAUSED/PLAYING sets `testCastConfirmed` once and shows `Test
+    image sent to <device>. Check the display.`; ERROR shows `Test image failed on <device>:
+    <error>`. `handlePageCastEnded(message)`: if `testCastDevice != null`, clears test fields,
+    shows failed message or, when message is null, `Test image stopped.`, and returns before the
+    page-preview teardown. `startPageCastFlow()` stops an active test image before the page
+    cast picker (overlay stays open).
+- **Verified (S7 edge, Basement TV only; screenshots, UI dumps, logs):** home shows logo, six
+  rows; network panel shows Wi-Fi IPv4, 2 displays (Basement TV + Guest Room TV, only Basement
+  TV tapped), Scan again logs rescan; test image logs `png bytes=30080`, requested, channel
+  ready, `sent gen=1 bytes=30080`, image served twice, load accepted, state 5->3; UI `Test
+  image sent to Basement TV. Check the display.` + panel `Test image` / `Paused on Basement TV
+  · Chromecast`; served PNG fetched and viewed (1280x720 logo/test image); Stop clean (`test
+  image stopped (stopped)`, channel removed, session 2161, status `Test image stopped.`);
+  `slides.html` page cast regression gen=1 11643 B served/load accepted/state 3, Back stop
+  clean; test image active -> page cast flow stopped it, preview stayed, slide cast gen=1
+  11643 B succeeded; launcher icon viewed in App info; footer credit visible.
+- **Limits / untested:** test image over AirPlay/DLNA is wired through the same image channel
+  but untested (no AirPlay/DLNA receiver on this LAN); no-Wi-Fi summary state wasn't exercised
+  on device; TV picture not viewed by camera (proxy PNG viewed instead); test image is a still
+  image like page slides.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
 - Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `AirPlay`, `DLNA`, `PageCast`,
-  `ScreenShare`. Format: `CastToAll:<Module>`.
+  `ScreenShare`. Format: `CastToAll:<Module>`. Network check uses existing modules (`Cast` for
+  rescan/status, `Ingress` for `wizard step=network`, `PageCast` for `test image ...` logs);
+  test image logs include byte counts only, never image data or proxy tokens.
 - NEVER log raw cookies, `Authorization` headers, or PINs/passwords. Use
   `AppLog.headerSummary(headers)` and `AppLog.safeUrl(url)`.
 - Include actionable context: HTTP status, target protocol, MIME type, proxied vs direct,
@@ -665,7 +773,8 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
   wake with `input keyevent 224` + swipe up when needed.
   - **CAST TARGET RULE: use only "Basement TV" (the primary test Chromecast) for all
     casting tests. Never cast to any other receiver (including other Chromecasts on the LAN)
-    without asking the user first.**
+    without asking the user first.** The network check list also shows other LAN displays
+    (e.g. Guest Room TV): never tap those rows; tap only Basement TV.
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
   (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Do not push, force-push, or
   rewrite history without the user's request; never commit `local.properties`, keystores,

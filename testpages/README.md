@@ -151,6 +151,30 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    (use `-t application/vnd.oasis.opendocument.presentation` for an `.odp`). The slides
    preview opens directly.
 
+## Network check & test image (phone)
+
+No test server is needed. Use a phone and Chromecast on the same Wi-Fi (use only the
+designated test Chromecast).
+
+1. Open Cast to All and tap **Check this network**. The summary shows the phone's Wi-Fi IPv4
+   address (or a not-on-Wi-Fi hint), then the castable displays found across Chromecast, AirPlay,
+   and DLNA. Logs: `Ingress: wizard step=network devices=N`.
+2. Tap **Scan again**. Logs: `Cast: rescan discovery`; the device list updates when discovery
+   finishes.
+3. Tap the test display row (**Basement TV**). Expected logs: `PageCast: test image png
+   bytes=30080`, `test image requested -> Basement TV (Chromecast)`, `test image channel ready`,
+   `test image sent gen=1 bytes=30080 -> Basement TV`, `Proxy: image served ... gen=1
+   len=30080` (twice), `Cast: load accepted by receiver`, and media status `state=5` -> `state=3`
+   (still image). The UI shows `Test image sent to Basement TV. Check the display.` and the
+   bottom panel shows `Test image` / `Paused on Basement TV · Chromecast`. The TV should show a
+   black 1280x720 image with the white broadcast-tower logo, `Cast to All`, `Test image`, and
+   `If you can see this, casting works.`.
+4. Tap **Stop casting** in the bottom panel. Expected logs: `PageCast: test image stopped
+   (stopped)`, `Proxy: image channel removed`, `Cast: session ended error=2161`; the UI shows
+   `Test image stopped.` and no Cast to All notification remains.
+5. Optional failure check: if no displays appear, the panel explains that the phone and display
+   must share Wi-Fi and that guest/hotel/conference Wi-Fi or a VPN can block discovery.
+
 ## Live screen share test (phone)
 
 Use this for the catch-all screen share (whole screen + audio). Cast to a Chromecast; the test

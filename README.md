@@ -11,10 +11,10 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 - **Three-step wizard** — Normal launch starts with your casting sources as a short title list:
   **Video or audio** (find a video or audio stream on a page or link), **Whole web page** (show
   a page on the TV as slides, Chromecast only), **Slides or PDF** (show a local PDF or
-  OpenOffice Impress file as slides, swipe to flip, Chromecast only), **Local file**, and
-  **Share screen**. After you
-  choose a source and what to cast, the app moves on to cast options and the list of cast
-  locations. When you share a link or file to the app, the source step is skipped: a page link
+  OpenOffice Impress file as slides, swipe to flip, Chromecast only), **Local file**,
+  **Share screen**, and **Check this network** (see below). The top bar shows the broadcast-tower
+  logo. After you choose a source and what to cast, the app moves on to cast options and the
+  list of cast locations. When you share a link or file to the app, the source step is skipped: a page link
   opens the stream picker (`Choose a video`), and a direct media link or shared file goes
   straight to cast options and locations.
 - **Share sheet ingress** — Share a page link from Chrome, Firefox, Brave, or any app with a
@@ -66,6 +66,17 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   (there is no playback-capture API there). Sharing keeps running while you use other apps;
   stop it from the "Sharing screen" notification, the Cast notification, or **Stop casting** in
   the app.
+- **Check this network** — Before you present, choose **Check this network** to see the phone's
+  Wi-Fi IPv4 address and the castable displays found on the current network across Chromecast,
+  AirPlay, and DLNA. **Scan again** restarts discovery. Tap a display to send a 1280x720 black
+  test image with the white broadcast-tower logo, "Cast to All", "Test image", and "If you can
+  see this, casting works." to confirm that the display can show a cast. Works best on
+  Chromecast; the same image path is attempted for AirPlay and DLNA (untested).
+- **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
+  `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
+  icon, top bar, and test image. The main screen footer shows "Logo: Denali Design · MIT · via
+  SVG Repo"; full attribution is in [branding/README.md](branding/README.md) and
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Three cast protocols**
   - **Google Cast** — Chromecast and Google TV via the Cast SDK Default Media Receiver.
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
@@ -92,10 +103,10 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 ## Usage
 
 1. Open the app normally and pick a source: **Video or audio**, **Whole web page**, **Slides or
-   PDF**, **Local file**, or **Share screen**. (Or share a video page, local media file, PDF,
-   or `.odp` file to Cast to All from another app: sharing a page link skips straight to
-   **Choose a video**, a direct media link or media file goes straight to **Cast options**, and
-   a PDF or `.odp` opens the slides preview.)
+   PDF**, **Local file**, **Share screen**, or **Check this network**. (Or share a video page,
+   local media file, PDF, or `.odp` file to Cast to All from another app: sharing a page link
+   skips straight to **Choose a video**, a direct media link or media file goes straight to
+   **Cast options**, and a PDF or `.odp` opens the slides preview.)
 2. For **Video or audio**, paste the page or stream link and tap the load button, then wait
    for the stream list to fill and tap the stream card you want. For **Whole web page**, paste
    the page link and tap the go arrow; the page opens in a landscape preview. For **Slides or
@@ -117,6 +128,10 @@ If a stream fails when proxied, go back to the stream and select it again to swi
 For audio, choose **Local file** (or share an audio file to the app) to cast a local MP3, M4A,
 or other supported audio file.
 
+To check whether a room supports casting, choose **Check this network** on the start screen.
+Wait for the display list, tap **Scan again** if needed, then tap one display to send it a test
+image. Tap **Stop casting** in the bottom panel when done.
+
 ## Known limitations
 
 - **DRM** protected streams (Widevine, FairPlay, PlayReady) cannot be cast.
@@ -132,6 +147,11 @@ or other supported audio file.
   HLS and MP4 streams play. AirPlay has no DASH support; DLNA DASH playback is untested.
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
   local discovery. The Cast to list shows a hint when nothing is found.
+- **Network check / test image:** uses the same discovery as **Cast to** (Chromecast requires
+  Google Play Services; guest/hotel/conference Wi-Fi and VPNs can block discovery). The summary
+  shows the Wi-Fi/Ethernet IPv4 address, or a message when the phone is not on Wi-Fi. The test
+  image is a still PNG like page slides and is verified on Chromecast; the AirPlay/DLNA test
+  image path is wired through the same image channel but is untested on real receivers.
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
 - **Audio-only HLS** is wrapped on the proxy: each audio segment is muxed with a still H.264
   video track (black screen, white headphones icon) and served as MPEG-TS, so Chromecast shows
@@ -225,18 +245,24 @@ app/src/main/java/dev/casttoall/app/
   sniffer/               Hidden WebView sniffer + MediaCandidate
   proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
   cast/                  CastManager, GoogleCastBackend, AirPlayBackend, DlnaBackend, services
-  pagecast/              PageCastController (slides), PageSnapshotGate
+  pagecast/              PageCastController (slides and network test image), PageSnapshotGate, TestImage
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
   live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet
   util/                  AppLog, NetworkUtils, MediaTypes (matcher/MIME helpers)
-app/src/main/assets/   odp-engine.js + odp_viewer.html (OpenDocument-Engine-Suite, MIT)
+app/src/main/assets/   odp-engine.js + odp_viewer.html (OpenDocument-Engine-Suite, MIT), logo-LICENSE.txt
+branding/               Original broadcast-tower SVG and logo attribution (not in the APK)
 
+THIRD_PARTY_NOTICES.md Third-party attribution and license texts
 testpages/               Synthetic test server, pages, and media generator (not in the APK)
 ```
 
 ## Third-party components
 
+- [Denali Design `broadcast-tower-solid`](https://www.svgrepo.com/svg/444956/broadcast-tower-solid)
+  (MIT, Copyright 2020, Verizon Media) — broadcast-tower logo (`branding/broadcast-tower.svg`,
+  app icon, top bar, and test image); full notice in `THIRD_PARTY_NOTICES.md` and
+  `app/src/main/assets/logo-LICENSE.txt`
 - [airkast](https://github.com/aivanyuk/airkast) (Apache-2.0) — AirPlay 2 sender
 - [OpenDocument-Engine-Suite](https://github.com/Spuds0588/OpenDocument-Engine-Suite) `odp-engine`
   (MIT, Copyright (c) 2026 Corey Burns) — OpenOffice Impress (`.odp`) slide rendering in the

@@ -74,8 +74,10 @@ import dev.casttoall.app.databinding.ActivityMainBinding
 import dev.casttoall.app.databinding.DialogSignInBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.databinding.ItemDeviceBinding
+import dev.casttoall.app.databinding.ItemNetworkDeviceBinding
 import dev.casttoall.app.databinding.ItemSourceRowBinding
 import dev.casttoall.app.pagecast.PageSnapshotGate
+import dev.casttoall.app.pagecast.TestImage
 import dev.casttoall.app.sniffer.MediaCandidate
 import dev.casttoall.app.sniffer.SniffEvent
 import dev.casttoall.app.sniffer.SnifferEngine
@@ -84,6 +86,7 @@ import dev.casttoall.app.util.AppLog
 import dev.casttoall.app.util.DetectedMedia
 import dev.casttoall.app.util.MediaKind
 import dev.casttoall.app.util.MediaUrlMatcher
+import dev.casttoall.app.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,7 +101,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sniffer: SnifferEngine
     private val candidates = ArrayList<MediaCandidate>()
 
-    private enum class WizardStep { SOURCE, WEB, CAST }
+    private enum class WizardStep { SOURCE, WEB, CAST, NETWORK }
 
     private sealed class CastTarget {
         data class Candidate(val candidate: MediaCandidate) : CastTarget()
@@ -115,6 +118,9 @@ class MainActivity : AppCompatActivity() {
     private var sharedWeb = false
     private var webMode = WebMode.STREAMS
     private var discoveryUi = DiscoveryUiState()
+    private var testCastDevice: CastDevice? = null
+    private var testCastProtocol: CastProtocol? = null
+    private var testCastConfirmed = false
     private var desktopMode = false
     private var isUserSeeking = false
     private var secretDialog: AlertDialog? = null
@@ -204,6 +210,7 @@ class MainActivity : AppCompatActivity() {
         setupSourcePanel()
         setupWebPanel()
         setupCastPanel()
+        setupNetworkPanel()
         setupPageCast()
         setupIngress()
         setupSniffer()
@@ -239,6 +246,7 @@ class MainActivity : AppCompatActivity() {
                     app.castManager.discovery.collect { ui ->
                         discoveryUi = ui
                         renderCastDevices(ui)
+                        renderNetworkDevices(ui)
                     }
                 }
             }
@@ -334,9 +342,18 @@ class MainActivity : AppCompatActivity() {
             R.id.sourceScreenRow,
             R.string.source_screen_title,
             R.string.source_screen_desc,
-            last = true,
         ) {
             showCastStep(CastTarget.ScreenShare, WizardStep.SOURCE)
+        }
+        addSourceRow(
+            R.id.sourceNetworkRow,
+            R.string.source_network_title,
+            R.string.source_network_desc,
+            last = true,
+        ) {
+            setStatus("")
+            app.castManager.startDiscovery()
+            showNetworkCheck()
         }
     }
 
@@ -372,6 +389,13 @@ class MainActivity : AppCompatActivity() {
         }
         binding.castOpenButton.setOnClickListener {
             (castTarget as? CastTarget.Candidate)?.let { openExternal(it.candidate) }
+        }
+    }
+
+    private fun setupNetworkPanel() {
+        binding.networkRescanButton.setOnClickListener {
+            app.castManager.rescan()
+            renderNetworkDevices(discoveryUi)
         }
     }
 
@@ -470,6 +494,7 @@ class MainActivity : AppCompatActivity() {
         binding.sourcePanel.visibility = View.VISIBLE
         binding.webPanel.visibility = View.GONE
         binding.castPanel.visibility = View.GONE
+        binding.networkPanel.visibility = View.GONE
         setStatus("")
         binding.scrollView.scrollTo(0, 0)
         updateWizardChrome()
@@ -491,6 +516,7 @@ class MainActivity : AppCompatActivity() {
         binding.sourcePanel.visibility = View.GONE
         binding.webPanel.visibility = View.VISIBLE
         binding.castPanel.visibility = View.GONE
+        binding.networkPanel.visibility = View.GONE
         binding.webPageHint.visibility = if (pageMode) View.VISIBLE else View.GONE
         binding.webUrlRow.visibility = if (share) View.GONE else View.VISIBLE
         binding.webUaRow.visibility = if (share || pageMode) View.GONE else View.VISIBLE
@@ -517,6 +543,7 @@ class MainActivity : AppCompatActivity() {
         binding.sourcePanel.visibility = View.GONE
         binding.webPanel.visibility = View.GONE
         binding.castPanel.visibility = View.VISIBLE
+        binding.networkPanel.visibility = View.GONE
         setStatus("")
         renderCastTarget()
         renderCastDevices(discoveryUi)
@@ -529,6 +556,27 @@ class MainActivity : AppCompatActivity() {
         AppLog.i("Ingress", "wizard step=cast target=$label")
     }
 
+    private fun showNetworkCheck() {
+        wizardStep = WizardStep.NETWORK
+        binding.titleText.setText(R.string.title_network)
+        binding.sourcePanel.visibility = View.GONE
+        binding.webPanel.visibility = View.GONE
+        binding.castPanel.visibility = View.GONE
+        binding.networkPanel.visibility = View.VISIBLE
+        setStatus("")
+        val ip = NetworkUtils.localIpv4Address()
+        binding.networkSummary.text = if (ip != null) {
+            getString(R.string.network_summary_wifi, ip)
+        } else {
+            getString(R.string.network_summary_no_wifi)
+        }
+        if (testCastDevice == null) setNetworkTestStatus("")
+        renderNetworkDevices(discoveryUi)
+        binding.scrollView.scrollTo(0, 0)
+        updateWizardChrome()
+        AppLog.i("Ingress", "wizard step=network devices=${discoveryUi.devices.size}")
+    }
+
     private fun selectCandidate(candidate: MediaCandidate) {
         val current = candidates.firstOrNull { it.id == candidate.id } ?: candidate
         showCastStep(CastTarget.Candidate(current), WizardStep.WEB)
@@ -539,7 +587,9 @@ class MainActivity : AppCompatActivity() {
             WizardStep.SOURCE -> false
             WizardStep.WEB -> !sharedWeb
             WizardStep.CAST -> castBackStep != null
+            WizardStep.NETWORK -> true
         }
+        binding.logoImage.visibility = if (wizardStep == WizardStep.SOURCE) View.VISIBLE else View.GONE
         binding.navBackButton.visibility = if (canGoBack) View.VISIBLE else View.GONE
         wizardBackCallback.isEnabled = canGoBack
     }
@@ -553,6 +603,7 @@ class MainActivity : AppCompatActivity() {
                 WizardStep.WEB -> showWebStep(sharedWeb)
                 else -> finish()
             }
+            WizardStep.NETWORK -> showSourceStep()
         }
     }
 
@@ -618,6 +669,99 @@ class MainActivity : AppCompatActivity() {
         }
         binding.castDevicesStatus.text = status
         binding.castDevicesStatus.visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun renderNetworkDevices(ui: DiscoveryUiState) {
+        if (!::binding.isInitialized) return
+        binding.networkDevicesContainer.removeAllViews()
+        val inflater = layoutInflater
+        for (device in ui.devices) {
+            val row = ItemNetworkDeviceBinding.inflate(inflater, binding.networkDevicesContainer, false)
+            row.networkDeviceName.text = device.name
+            row.networkDeviceDetail.text = device.detail
+            row.networkDeviceProtocol.text = protocolLabel(device.protocol)
+            row.root.setOnClickListener { sendTestImageToDevice(device) }
+            binding.networkDevicesContainer.addView(row.root)
+        }
+        val notes = ui.notes.joinToString("\n")
+        val scanningText = getString(R.string.network_scanning)
+        val status = when {
+            ui.devices.isEmpty() && notes.isNotEmpty() ->
+                notes + if (ui.scanning) "\n$scanningText" else ""
+            ui.devices.isEmpty() && ui.scanComplete -> getString(R.string.network_no_devices)
+            ui.devices.isEmpty() -> scanningText
+            ui.scanning && !ui.scanComplete -> getString(R.string.network_devices_found_scanning, ui.devices.size.toString())
+            else -> {
+                val found = getString(R.string.network_devices_found, ui.devices.size.toString())
+                if (notes.isNotEmpty()) "$found\n$notes" else found
+            }
+        }
+        binding.networkScanStatus.text = status
+        binding.networkScanStatus.visibility = if (status.isBlank()) View.GONE else View.VISIBLE
+        binding.networkDevicesContainer.visibility = if (ui.devices.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun setNetworkTestStatus(message: String) {
+        binding.networkTestStatus.text = message
+        binding.networkTestStatus.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private fun sendTestImageToDevice(device: CastDevice) {
+        if (app.pageCast.running.value) {
+            testCastDevice = null
+            testCastProtocol = null
+            testCastConfirmed = false
+            app.pageCast.stop()
+        }
+        if (app.castManager.active.value != null) app.castManager.stop()
+        requestNotificationPermissionIfNeeded()
+        testCastDevice = device
+        testCastProtocol = device.protocol
+        testCastConfirmed = false
+        setNetworkTestStatus(getString(R.string.network_test_sending, device.name))
+        lifecycleScope.launch {
+            val png = withContext(Dispatchers.Default) {
+                runCatching { TestImage.png(this@MainActivity) }.getOrNull()
+            }
+            if (testCastDevice?.id != device.id || testCastProtocol != device.protocol) return@launch
+            if (png == null || png.isEmpty()) {
+                testCastDevice = null
+                testCastProtocol = null
+                testCastConfirmed = false
+                setNetworkTestStatus(getString(R.string.network_test_make_failed))
+                AppLog.w("PageCast", "test image render failed")
+                return@launch
+            }
+            AppLog.i("PageCast", "test image png bytes=${png.size}")
+            app.pageCast.sendTestImage(device.protocol, device, getString(R.string.network_test_title), png)
+            renderActive(app.castManager.active.value)
+        }
+    }
+
+    private fun updateNetworkTestStatusFromActive(active: ActiveCast?) {
+        val device = testCastDevice ?: return
+        val protocol = testCastProtocol ?: return
+        if (active == null || active.protocol != protocol) return
+        if (active.device.id != device.id && active.device.name != device.name) return
+        when (active.status) {
+            PlaybackStatus.PAUSED, PlaybackStatus.PLAYING -> {
+                if (!testCastConfirmed) {
+                    testCastConfirmed = true
+                    setNetworkTestStatus(getString(R.string.network_test_sent, device.name))
+                }
+            }
+            PlaybackStatus.ERROR -> {
+                testCastConfirmed = false
+                setNetworkTestStatus(
+                    getString(
+                        R.string.network_test_failed,
+                        device.name,
+                        active.error ?: getString(R.string.error_cast_generic),
+                    ),
+                )
+            }
+            else -> Unit
+        }
     }
 
     private fun onCastLocationPicked(protocol: CastProtocol, device: CastDevice) {
@@ -1059,6 +1203,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         binding.nowPlayingPanel.visibility = View.VISIBLE
+        updateNetworkTestStatusFromActive(active)
         binding.nowPlayingTitle.text = active.mediaTitle ?: active.device.name
         binding.nowPlayingStatus.text = when (active.status) {
             PlaybackStatus.CONNECTING -> getString(R.string.now_playing_connecting, active.device.name)
@@ -1472,7 +1617,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startPageCastFlow() {
-        if (app.pageCast.running.value) return
+        if (app.pageCast.running.value) {
+            if (testCastDevice != null) {
+                // Stop the test image first. Keep testCastDevice set during stop() so the
+                // onEnded callback does not tear down the page preview that is now open.
+                app.pageCast.stop()
+                testCastDevice = null
+                testCastProtocol = null
+                testCastConfirmed = false
+                setNetworkTestStatus("")
+            } else {
+                return
+            }
+        }
         val source = slideSource
         val mediaTitle = if (source == SlideSource.PDF || source == SlideSource.ODP) {
             docTitle ?: getString(R.string.slides_label)
@@ -1505,6 +1662,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handlePageCastEnded(message: String?) {
+        val testDevice = testCastDevice
+        if (testDevice != null) {
+            testCastDevice = null
+            testCastProtocol = null
+            testCastConfirmed = false
+            if (message != null) {
+                setNetworkTestStatus(getString(R.string.network_test_failed, testDevice.name, message))
+            } else {
+                setNetworkTestStatus(getString(R.string.network_test_stopped))
+            }
+            return
+        }
         if (binding.pageCastOverlay.visibility != View.VISIBLE) return
         teardownPageCastPreview()
         setStatus(message ?: getString(R.string.status_page_cast_stopped))
