@@ -3,6 +3,98 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 17: Split stream vs whole-page sources; title-style source list
+
+**User feedback:** the wizard combined web page and link into one option, so it was not clear
+whether the app grabs a video/audio stream or shows the whole page. Split those into different
+options, and make the source choices look like titles, not a list of buttons.
+
+**Built:**
+- **Source step (`sourcePanel`) is now four title rows** (clickable vertical rows: 18sp medium
+  white title, 13sp secondary subtitle, right chevron `ic_chevron_right` via
+  `app:drawableEndCompat`/`app:drawableTint`, 1dp divider between rows):
+  - `sourceStreamRow` — **Video or audio** / "Find a video or audio stream on a page or link."
+  - `sourcePageRow` — **Whole web page** / "Show a page on the TV as slides. Chromecast only."
+  - `sourceFileRow` — **Local file** / "Play a video or audio file from this phone."
+  - `sourceScreenRow` — **Share screen** / "Mirror this phone's screen with audio."
+  Subheading now "Pick a source, then choose what to cast." Removed
+  `Widget.CastToAll.Button.Source`, the three source button drawables (`ic_folder`,
+  `ic_page_cast`, `ic_screen_share`), and the `pageCastButton` control.
+- **Web panel modes (`WebMode { STREAMS, PAGE }`):** `showWebStep(share, mode)`.
+  - **STREAMS** (Source "Video or audio" or shared page link): title `Video or audio`
+    (`title_stream`) or `Choose a video`; URL row, UA row, `Sign in to page` only; streams list.
+    Shared mode hides URL/UA rows, shows `Shared page · host`, no back arrow; empty text is
+    "No video or audio streams found on this page."
+  - **PAGE** (Source "Whole web page"): title `Whole web page` (`title_page`); `webPageHint`
+    "Enter a page link. The page opens in a preview you can cast to a Chromecast."; URL hint
+    `Paste web page link`; UA row and streams header/list/empty hidden; `Sign in to page`
+    visible. Entering a link and tapping go/Enter calls `openPagePreview(url)` — sets
+    `lastPageUrl`, logs `Ingress: page source ...`, opens the landscape preview overlay
+    directly (`startPageCastOverlay(url)`); there is no separate Cast page button. In the
+    overlay, Cast -> `DevicePickerSheet` -> Basement TV. Back/Cancel closes and returns to the
+    PAGE step in portrait; casting stop shows the status on the PAGE step.
+- **URL handling:** `handleUrlInput()` now uses shared `normalizeHttpUrl()`; in PAGE mode it
+  opens the preview, otherwise `openUrl()` (direct media -> CAST, page -> sniffer).
+  `signInTargetUrl()` in PAGE mode uses the URL field; `showSignIn` Done in PAGE mode sets the
+  URL field and reopens the preview via `openPagePreview(targetUrl)`. `startPageCastOverlay`
+  takes an explicit `urlOverride`.
+- Layout view count kept at 79 (under lint TooManyViews limit 80) by folding each source row
+  into title+subtitle with a compound chevron drawable instead of a separate icon/chevron view.
+- Strings: added `title_stream`, `title_page`, `source_stream_title/desc`,
+  `source_page_title/desc`, `source_file_title/desc`, `source_screen_title/desc`,
+  `web_page_hint`, `url_hint_page`; removed `title_web`, `source_web/file/screen`,
+  `action_page_cast`; updated `source_subheading`, `empty_streams_share`.
+
+**Verified on S7 edge (API 26, Basement TV only; screenshots + UI dumps + logs; test server +
+`adb reverse`):**
+- **Home:** four title rows with subtitles and chevrons, no buttons (screenshot viewed):
+  Video or audio, Whole web page, Local file, Share screen; title bar `Cast to All` with no back
+  arrow.
+- **Video or audio source:** tap row -> title `Video or audio`, URL hint `Paste video page or
+  stream URL`, UA row visible, `Sign in to page` only (no Cast page), streams label + empty
+  text. Loaded `multi.html` -> 4 candidates; selected `sample.mp4` -> Cast options with inline
+  devices; cast to Basement TV: `connected`, `load media mime=video/mp4`, `load accepted`,
+  state=2 PLAYING. Stop -> `Cast stopped.`; back twice -> `Video or audio` -> source home.
+- **Whole web page source:** tap row -> title `Whole web page`, hint text visible (screenshot
+  viewed), URL hint `Paste web page link`, UA row and streams hidden, `Sign in to page`
+  visible; log `wizard step=web shared=false mode=page`. Entered `slides.html` and tapped go ->
+  `Ingress: page source ...`, `PageCast: page preview open ...`; landscape preview overlay
+  opened directly (`Page · 127.0.0.1`, Cancel / Cast). Back/Cancel returns to PAGE step in
+  portrait.
+- **Page cast from the new source:** the first attempt hit the known transient Cast error
+  (`session ended error=2156`); the page-cast watchdog closed the preview after ~25 s with
+  `Could not cast the page.`. Retry (fresh app launch) succeeded: `slide cast requested`,
+  `slide cast channel ready`, `slide sent gen=1 bytes=19907`, `Cast: cast requested ...
+  mime=image/png`, `connected to Basement TV`, `load media mime=image/png image=true`,
+  `Proxy: image served ... gen=1 len=19907` (twice), `load accepted by receiver`, state 5 -> 3
+  (PAUSED still image). Back while casting: status `Cast stopped.` on the PAGE step,
+  `page cast stopped (stopped)`, `image channel removed`, `page preview closed`,
+  `stop casting`, `session ended error=2161`, rotation 0, 0 notifications.
+- **Share page URL** (`multi.html`): `Choose a video`, no back arrow, `Shared page · 127.0.0.1`,
+  `Sign in to page` only (no Cast page), 4 stream cards; system Back exits to launcher
+  (screenshot viewed).
+- **Share direct media URL** (`media/sample.mp4`): straight to Cast options, no back arrow,
+  Selected `sample.mp4` / `Video · Direct link · via local proxy`, Basement TV / Guest Room TV;
+  system Back exits.
+- **Source row wiring:** Share screen row -> Cast options `Screen share` / `Whole screen with
+  audio`, options hidden, devices listed; back -> source. Local file row -> DocumentsUI picker
+  opened; back -> source home. (Screen-share and local-file casts were verified in Session 16
+  and their logic is unchanged; only the row IDs were rewired and checked at UI entry.)
+
+**Checks:** 75 unit tests pass, `assembleDebug` OK, `lintDebug` 0 errors / 21 warnings.
+
+**Cleanup:** app force-stopped, test server stopped, `adb reverse` removed, `/sdcard/ui.xml`
+removed, temp `/tmp` files removed, `stay_on_while_plugged_in` -> 0, `user_rotation` -> 0,
+Emby pid 6477 alive, 0 app notifications.
+
+**Not verified / notes:** TV picture by eye (camera off; logs/UI/receiver status as before);
+screen-share and local-file recast not repeated this session (UI entry only); PAGE-mode sign-in
+(open sign-in overlay -> Done -> preview reopens) wired but not exercised; the intermittent
+first-cast `2156` still happens (existing Cast SDK race, retry works) and when it hits page cast
+the preview stays on the casting layout until the 25 s watchdog closes it with
+`Could not cast the page.`. PAGE step keeps the previous URL text when switching from the
+stream step (user replaces it); harmless.
+
 ## 2026-12-31 — Session 16: Wizard UI (source → streams → cast options + locations; share-aware)
 
 **User direction:** refine the UI into a wizard. Normal launch shows casting source options as

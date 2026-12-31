@@ -107,8 +107,9 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 
 1. Share `http://127.0.0.1:8099/pages/slides.html`. The page has no media streams; it shows
    slide 1 of 5 with **Previous** / **Next** buttons.
-2. Tap **Cast page** in the Web page or link step (or in `Choose a video` after sharing the
-   page). A landscape preview overlay opens with the page, **Cancel** and **Cast**.
+2. In Cast to All choose **Whole web page** on the start screen, enter the page link and tap
+   the go arrow (sharing the page link to the app opens `Choose a video` for streams only). A
+   landscape preview overlay opens with the page, **Cancel** and **Cast**.
 3. Tap **Cast**, pick a Chromecast. No screen-capture consent dialog appears.
 4. After a few seconds the TV shows the page. Expected logs: `slide cast requested`,
    `image channel created`, `slide cast channel ready`, `slide sent gen=1 bytes=...`,
@@ -161,6 +162,7 @@ phone (Android 8) records the microphone because system audio capture needs Andr
    higher. The TV shows a pause of about 10 s while the new stream primes, then plays the new
    orientation in the same cast session. If the phone screen stays portrait, the stream stays
    portrait too.
-7. Real web pages: share any normal site (for example `https://en.wikipedia.org/wiki/Screen_mirroring`
-   or `https://news.ycombinator.com/`), tap **Cast page**, cast to a Chromecast, then scroll
-   the preview: the TV updates with each new image (`slide sent gen=2...`).
+7. Real web pages: choose **Whole web page** in Cast to All, paste any normal site link (for
+   example `https://en.wikipedia.org/wiki/Screen_mirroring` or
+   `https://news.ycombinator.com/`), tap the go arrow, cast to a Chromecast, then scroll the
+   preview: the TV updates with each new image (`slide sent gen=2...`).

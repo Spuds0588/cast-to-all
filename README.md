@@ -8,15 +8,17 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## What it does
 
-- **Three-step wizard** — Normal launch starts with your casting sources as buttons (Web page
-  or link, Local file, Share screen). After you choose a source and a stream/file, the app moves
-  on to cast options and the list of cast locations. When you share a link or file to the app,
-  the source step is skipped: a page link opens the stream picker (`Choose a video`), and a
-  direct media link or shared file goes straight to cast options and locations.
+- **Three-step wizard** — Normal launch starts with your casting sources as a short title list:
+  **Video or audio** (find a video or audio stream on a page or link), **Whole web page** (show
+  a page on the TV as slides, Chromecast only), **Local file**, and **Share screen**. After you
+  choose a source and what to cast, the app moves on to cast options and the list of cast
+  locations. When you share a link or file to the app, the source step is skipped: a page link
+  opens the stream picker (`Choose a video`), and a direct media link or shared file goes
+  straight to cast options and locations.
 - **Share sheet ingress** — Share a page link from Chrome, Firefox, Brave, or any app with a
   browser; Cast to All sniffs the page for streams. Share a local video or audio file directly.
-- **URL bar and file picker** — Paste a video page or stream URL or pick a local file from the
-  Web page or link / Local file source steps.
+- **URL bar and file picker** — Paste a video/audio page or stream URL in **Video or audio**,
+  paste a page link in **Whole web page**, or pick a local file in **Local file**.
 - **Stream sniffer** — A hidden WebView loads the page, watches network requests, and lists
   detected streams (`.m3u8`, `.mp4`, `.webm`, `.mkv`, `.mpd`, audio formats) without duplicates.
   Switch between Mobile and Desktop user agent per page.
@@ -32,8 +34,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   For **audio-only HLS** (which Chromecast would show as a black screen), the proxy wraps each
   segment in a video track with the same still headphones icon, so the TV shows the icon while
   the audio plays.
-- **Cast a web page to the TV** — In the Web page or link step (or after sharing a page link),
-  tap **Cast page** to open a landscape preview
+- **Cast a web page to the TV** — Choose **Whole web page**, paste the page link and tap the
+  go arrow to open a landscape preview
   of the current page, then **Cast** and pick a Chromecast. The app sends a PNG image of the
   page to the TV and sends a new image whenever the page changes. No screen-capture prompt;
   good for slide decks and web pages shown as slides. Change slides on
@@ -58,8 +60,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
     including PIN/password pairing prompts.
   - **DLNA/UPnP** — Universal fallback for older TVs, receivers, and projectors.
 - **Sign-in / session carryover** — For streams behind a login, tap **Sign in to page** in the
-  Web page or link step (or shared-page view) to open the page in a sign-in overlay, log in
-  there, then tap Done. The page reloads with
+  **Video or audio** step (or in **Whole web page** / shared-page view) to open the page in a
+  sign-in overlay, log in there, then tap Done. The page reloads with
   the WebView's session cookies, and the proxy sends them to the stream's host (never to other
   hosts such as CDNs).
 - **Open in another app** — One-tap handoff from the Cast options step to VLC, MX Player, or
@@ -77,20 +79,23 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## Usage
 
-1. Open the app normally and pick a source: **Web page or link**, **Local file**, or **Share
-   screen**. (Or share a video page or local file to Cast to All from another app: sharing a
-   page link skips straight to **Choose a video**, and a direct media link or shared file goes
-   straight to **Cast options**.)
-2. For a web page, paste the URL and tap the load button, then wait for the stream list to
-   fill and tap the stream card you want. For a local file, pick it in the file picker.
-3. On **Cast options**, check the selected item, switch **Proxy** / **Direct** if needed (or
-   **Open in another app**), then pick a location from **Cast to** (Chromecast, AirPlay, or
-   DLNA). For **Share screen**, just pick a device from **Cast to**.
+1. Open the app normally and pick a source: **Video or audio**, **Whole web page**, **Local
+   file**, or **Share screen**. (Or share a video page or local file to Cast to All from another
+   app: sharing a page link skips straight to **Choose a video**, and a direct media link or
+   shared file goes straight to **Cast options**.)
+2. For **Video or audio**, paste the page or stream link and tap the load button, then wait
+   for the stream list to fill and tap the stream card you want. For **Whole web page**, paste
+   the page link and tap the go arrow; the page opens in a landscape preview. For **Local
+   file**, pick the file in the file picker.
+3. On **Cast options** (or **Cast** in the page preview), check the selected item, switch
+   **Proxy** / **Direct** if needed (or **Open in another app**), then pick a location from
+   **Cast to** (Chromecast, AirPlay, or DLNA). For **Share screen**, just pick a device from
+   **Cast to**.
 4. Control playback from the panel at the bottom. For AirPlay receivers that ask for a code,
    enter the PIN or password shown on the TV.
-5. If the page needs a login: in the Web page or link step tap **Sign in to page**, log in on
-   the page, and tap **Done**. The page reloads with your session and lists the protected
-   streams.
+5. If the page needs a login: tap **Sign in to page** in the **Video or audio** or **Whole web
+   page** step (or in the shared-page view), log in on the page, and tap **Done**. The page
+   reloads with your session and lists the protected streams.
 
 If a stream fails when proxied, go back to the stream and select it again to switch it to
 **Direct** (or the reverse).

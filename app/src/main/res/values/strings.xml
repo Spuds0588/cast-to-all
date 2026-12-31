@@ -6,18 +6,24 @@
     <string name="action_logs">Logs</string>
     <string name="action_back">Back</string>
     <string name="action_sign_in">Sign in to page</string>
-    <string name="action_page_cast">Cast page</string>
-    <string name="title_web">Web page or link</string>
+    <string name="title_stream">Video or audio</string>
+    <string name="title_page">Whole web page</string>
     <string name="title_choose_video">Choose a video</string>
     <string name="title_cast">Cast options</string>
     <string name="source_heading">What do you want to cast?</string>
-    <string name="source_subheading">Pick a source, then choose the video and where to cast it.</string>
-    <string name="source_web">Web page or link</string>
-    <string name="source_file">Local file</string>
-    <string name="source_screen">Share screen</string>
+    <string name="source_subheading">Pick a source, then choose what to cast.</string>
+    <string name="source_stream_title">Video or audio</string>
+    <string name="source_stream_desc">Find a video or audio stream on a page or link.</string>
+    <string name="source_page_title">Whole web page</string>
+    <string name="source_page_desc">Show a page on the TV as slides. Chromecast only.</string>
+    <string name="source_file_title">Local file</string>
+    <string name="source_file_desc">Play a video or audio file from this phone.</string>
+    <string name="source_screen_title">Share screen</string>
+    <string name="source_screen_desc">Mirror this phone\'s screen with audio.</string>
     <string name="web_shared_host">Shared page · %1$s</string>
+    <string name="web_page_hint">Enter a page link. The page opens in a preview you can cast to a Chromecast.</string>
     <string name="empty_streams_web">Paste a page or stream link above to find videos and audio.</string>
-    <string name="empty_streams_share">No video or audio found yet. Tap Cast page to share this page as slides.</string>
+    <string name="empty_streams_share">No video or audio streams found on this page.</string>
     <string name="cast_section_selected">Selected</string>
     <string name="cast_section_options">Cast options</string>
     <string name="cast_section_locations">Cast to</string>
@@ -45,6 +51,7 @@
 
     <!-- Ingress -->
     <string name="url_hint">Paste video page or stream URL</string>
+    <string name="url_hint_page">Paste web page link</string>
     <string name="action_go">Load URL</string>
     <string name="page_mode_label">Page</string>
     <string name="ua_mobile">Mobile</string>

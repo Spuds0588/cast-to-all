@@ -121,20 +121,6 @@
         <item name="android:paddingRight">16dp</item>
     </style>
 
-    <!-- Full-width source button for the wizard home step -->
-    <style name="Widget.CastToAll.Button.Source" parent="Widget.CastToAll.Button.Outlined">
-        <item name="android:textSize">15sp</item>
-        <item name="android:minHeight">56dp</item>
-        <item name="android:paddingLeft">18dp</item>
-        <item name="android:paddingRight">18dp</item>
-        <item name="android:gravity">start|center_vertical</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="iconSize">20dp</item>
-        <item name="iconPadding">12dp</item>
-        <item name="iconGravity">textStart</item>
-        <item name="iconTint">@color/white</item>
-    </style>
-
     <!-- Section labels -->
     <style name="TextAppearance.CastToAll.SectionLabel" parent="TextAppearance.MaterialComponents.Overline">
         <item name="android:textColor">@color/text_secondary</item>

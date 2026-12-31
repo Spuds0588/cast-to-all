@@ -96,10 +96,13 @@ class MainActivity : AppCompatActivity() {
         object ScreenShare : CastTarget()
     }
 
+    private enum class WebMode { STREAMS, PAGE }
+
     private var wizardStep = WizardStep.SOURCE
     private var castTarget: CastTarget? = null
     private var castBackStep: WizardStep? = null
     private var sharedWeb = false
+    private var webMode = WebMode.STREAMS
     private var discoveryUi = DiscoveryUiState()
     private var desktopMode = false
     private var isUserSeeking = false
@@ -279,23 +282,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupSourcePanel() {
-        binding.sourceWebButton.setOnClickListener {
+        binding.sourceStreamRow.setOnClickListener {
             setStatus("")
             if (candidates.removeAll { it.isLocal }) renderCandidates()
-            showWebStep(share = false)
+            showWebStep(share = false, mode = WebMode.STREAMS)
         }
-        binding.sourceFileButton.setOnClickListener {
+        binding.sourcePageRow.setOnClickListener {
+            setStatus("")
+            showWebStep(share = false, mode = WebMode.PAGE)
+        }
+        binding.sourceFileRow.setOnClickListener {
             runCatching { filePicker.launch(arrayOf("video/*", "audio/*")) }
                 .onFailure { AppLog.w("Ingress", "file picker failed: ${it.message}") }
         }
-        binding.sourceScreenButton.setOnClickListener {
+        binding.sourceScreenRow.setOnClickListener {
             showCastStep(CastTarget.ScreenShare, WizardStep.SOURCE)
         }
     }
 
     private fun setupWebPanel() {
         binding.signInButton.setOnClickListener { startSignIn() }
-        binding.pageCastButton.setOnClickListener { startPageCastOverlay() }
     }
 
     private fun setupCastPanel() {
@@ -381,23 +387,37 @@ class MainActivity : AppCompatActivity() {
         AppLog.i("Ingress", "wizard step=source")
     }
 
-    private fun showWebStep(share: Boolean) {
+    private fun showWebStep(share: Boolean, mode: WebMode = WebMode.STREAMS) {
         wizardStep = WizardStep.WEB
         sharedWeb = share
-        binding.titleText.setText(if (share) R.string.title_choose_video else R.string.title_web)
+        webMode = mode
+        val pageMode = mode == WebMode.PAGE
+        binding.titleText.setText(
+            when {
+                share -> R.string.title_choose_video
+                pageMode -> R.string.title_page
+                else -> R.string.title_stream
+            },
+        )
         binding.sourcePanel.visibility = View.GONE
         binding.webPanel.visibility = View.VISIBLE
         binding.castPanel.visibility = View.GONE
+        binding.webPageHint.visibility = if (pageMode) View.VISIBLE else View.GONE
         binding.webUrlRow.visibility = if (share) View.GONE else View.VISIBLE
-        binding.webUaRow.visibility = if (share) View.GONE else View.VISIBLE
+        binding.webUaRow.visibility = if (share || pageMode) View.GONE else View.VISIBLE
         binding.webSharedText.visibility = if (share) View.VISIBLE else View.GONE
+        binding.urlInput.setHint(if (pageMode) R.string.url_hint_page else R.string.url_hint)
         val sharedUrl = lastPageUrl ?: binding.urlInput.text?.toString()?.trim().orEmpty()
         binding.webSharedText.text = getString(R.string.web_shared_host, hostOf(sharedUrl))
+        binding.streamsHeaderRow.visibility = if (pageMode) View.GONE else View.VISIBLE
+        binding.candidatesContainer.visibility = if (pageMode) View.GONE else View.VISIBLE
         updateWebEmptyText()
-        binding.emptyStreamsText.visibility = if (candidates.isEmpty()) View.VISIBLE else View.GONE
+        binding.emptyStreamsText.visibility =
+            if (!pageMode && candidates.isEmpty()) View.VISIBLE else View.GONE
         binding.scrollView.scrollTo(0, 0)
         updateWizardChrome()
-        AppLog.i("Ingress", "wizard step=web shared=$share")
+        val modeLabel = if (pageMode) "page" else "streams"
+        AppLog.i("Ingress", "wizard step=web shared=$share mode=$modeLabel")
     }
 
     private fun showCastStep(target: CastTarget, back: WizardStep?) {
@@ -595,18 +615,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleUrlInput() {
-        var raw = binding.urlInput.text?.toString()?.trim().orEmpty()
+        val raw = binding.urlInput.text?.toString()?.trim().orEmpty()
         if (raw.isEmpty()) return
-        if (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true)) {
-            if (raw.contains("://")) {
-                setStatus(getString(R.string.status_invalid_url))
-                return
-            }
-            raw = "https://$raw"
+        val url = normalizeHttpUrl(raw)
+        if (url == null) {
+            setStatus(getString(R.string.status_invalid_url))
+            return
         }
-        binding.urlInput.setText(raw)
+        binding.urlInput.setText(url)
         hideKeyboard()
-        openUrl(raw)
+        if (wizardStep == WizardStep.WEB && webMode == WebMode.PAGE) {
+            openPagePreview(url)
+        } else {
+            openUrl(url)
+        }
+    }
+
+    private fun normalizeHttpUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        if (trimmed.contains("://")) return null
+        return "https://$trimmed"
+    }
+
+    private fun openPagePreview(url: String) {
+        lastPageUrl = url
+        setStatus("")
+        AppLog.i("Ingress", "page source ${AppLog.safeUrl(url)}")
+        startPageCastOverlay(url)
     }
 
     private fun openUrl(url: String) {
@@ -1003,15 +1044,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun signInTargetUrl(): String? {
+        if (wizardStep == WizardStep.WEB && webMode == WebMode.PAGE) {
+            return normalizeHttpUrl(binding.urlInput.text?.toString().orEmpty())
+        }
         lastPageUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { return it }
         sniffer.currentPageUrl?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { return it }
-        var raw = binding.urlInput.text?.toString()?.trim().orEmpty()
-        if (raw.isEmpty()) return null
-        if (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true)) {
-            if (raw.contains("://")) return null
-            raw = "https://$raw"
-        }
-        return raw
+        return normalizeHttpUrl(binding.urlInput.text?.toString().orEmpty())
     }
 
     /**
@@ -1050,7 +1088,12 @@ class MainActivity : AppCompatActivity() {
         dialogBinding.signInDoneButton.setOnClickListener {
             dialog.dismiss()
             AppLog.i("Ingress", "sign-in done; reload page ${AppLog.safeUrl(targetUrl)}")
-            openUrl(targetUrl)
+            if (wizardStep == WizardStep.WEB && webMode == WebMode.PAGE) {
+                binding.urlInput.setText(targetUrl)
+                openPagePreview(targetUrl)
+            } else {
+                openUrl(targetUrl)
+            }
         }
         dialogBinding.signInCancelButton.setOnClickListener { dialog.dismiss() }
         dialog.setOnKeyListener { _, keyCode, event ->
@@ -1083,8 +1126,8 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- page as video
 
-    private fun startPageCastOverlay() {
-        val url = signInTargetUrl()
+    private fun startPageCastOverlay(urlOverride: String? = null) {
+        val url = urlOverride ?: signInTargetUrl()
         if (url == null) {
             setStatus(getString(R.string.status_need_page_cast))
             return

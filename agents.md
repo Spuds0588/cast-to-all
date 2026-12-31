@@ -140,8 +140,9 @@
   (`MainActivity.startSignIn` / `showSignIn`) opens a
   full-screen `Dialog` with its own WebView (`dialog_sign_in.xml`) at the last sniffed page URL.
   The user logs in; **Done** closes the overlay and calls `openUrl(targetUrl)`, which re-sniffs
-  the page with the session cookies. Cancel/Back closes without reloading (Back navigates the
-  overlay WebView first).
+  the page with the session cookies (in wizard PAGE mode it sets the URL field and reopens the
+  page preview via `openPagePreview(targetUrl)` instead). Cancel/Back closes without reloading
+  (Back navigates the overlay WebView first).
 - At cast / Open time `MainActivity.freshHeaders(candidate)` merges a fresh
   `CookieManager.getCookie(streamUrl)` over the captured headers.
 - `LocalHttpProxy.setProfile(headers, host)` keeps only Referer/Origin/User-Agent/Cookie and
@@ -262,10 +263,13 @@
 
 ## 3e. Page Cast (Slides PNG), Live Screen Share & Audio-Only HLS Wrapper (Phase 5, verified)
 
-- **Page cast flow (slides only, Session 14):** the `Cast page` button (`pageCastButton`) in the
-  wizard WEB step opens a fullscreen landscape
-  overlay (`pageCastOverlay` in `activity_main.xml`: preview WebView, `pageCastBar` with title +
-  Cancel/Stop + Cast). Cast -> `DevicePickerSheet` (title `Page · <host>`). The page-cast video
+- **Page cast flow (slides only, Session 14; source split Session 17):** SOURCE row
+  `sourcePageRow` (`Whole web page`) -> PAGE step (`webMode = PAGE`) -> enter a page link and
+  tap go/Enter -> `MainActivity.openPagePreview(url)` -> `startPageCastOverlay(url)` opens a
+  fullscreen landscape overlay (`pageCastOverlay` in `activity_main.xml`: preview WebView,
+  `pageCastBar` with title + Cancel/Stop + Cast). There is no Cast page button in the stream
+  step (Session 17 removed `pageCastButton`). Cast -> `DevicePickerSheet` (title `Page ·
+  <host>`). The page-cast video
   mode, `Slides`/`Video` toggle, `castHeartbeat` view and animator, `PageCastMode`,
   `PageCastEncoder` and `PageCastService` were removed in Session 14 (live screen share
   replaces video mode). Page cast is Chromecast only; picking AirPlay/DLNA shows
@@ -294,10 +298,10 @@
     page). Scrolling Wikipedia in the preview while casting sent gen=2..4 and the TV image
     followed. Only the top viewport is shown until scrolled; animations/videos still need
     Share screen. timeanddate's ad video was also listed by the sniffer (noise).
-- **Live screen share (whole screen + audio, >=27 fps, Session 14):** SOURCE step `Share
-  screen` button (`sourceScreenButton`, `ic_screen_share`) -> wizard CAST step (Screen share
-  target, inline Cast to list) -> `MainActivity.startScreenShareToDevice(device)` (Session 16;
-  replaced top-bar `screenShareButton` + `DevicePickerSheet`) ->
+- **Live screen share (whole screen + audio, >=27 fps, Session 14):** SOURCE row
+  `sourceScreenRow` (`Share screen`) -> wizard CAST step (Screen share target, inline Cast to
+  list) -> `MainActivity.startScreenShareToDevice(device)` (Session 16; replaced top-bar
+  `screenShareButton` + `DevicePickerSheet`; row renamed Session 17) ->
   `RECORD_AUDIO` runtime permission if not granted -> MediaProjection consent ->
   `ScreenShareController` (`screenshare/`) -> `ScreenShareService.launch` (foreground service on
   all API levels, notification id 4202/channel `casting`, title "Sharing screen", text
@@ -440,64 +444,95 @@
 - PDF note: the preview is an Android WebView, which does not render bare PDF files; slide
   decks / PDFs must be shown by a web page (web viewer). No PDF renderer in the app.
 
-## 3f. Wizard UI (Session 16, verified)
+## 3f. Wizard UI (Sessions 16–17, verified)
 
 - **Layout (`activity_main.xml`):** top bar = `navBackButton` (hidden when no back), dynamic
-  `titleText` (`Cast to All` / `Web page or link` / `Choose a video` / `Cast options`),
-  `logButton`. Global `statusText` below the top bar is `GONE` when blank (`setStatus("")`).
-  The old top-bar Sign in / Cast page / Share screen / Cast route button are removed.
+  `titleText` (`Cast to All` / `Video or audio` / `Whole web page` / `Choose a video` /
+  `Cast options`), `logButton`. Global `statusText` below the top bar is `GONE` when blank
+  (`setStatus("")`). Old top-bar Sign in / Cast page / Share screen / Cast route buttons are
+  removed. Layout has 79 views (lint TooManyViews limit 80) — keep new views out of this file
+  or extract a child layout if adding more.
 - **Steps (panels in one ScrollView):**
-  - `sourcePanel` (SOURCE): `What do you want to cast?` + `sourceWebButton` (Web page or link),
-    `sourceFileButton` (Local file -> system file picker), `sourceScreenButton` (Share screen ->
-    CAST with `ScreenShare` target).
-  - `webPanel` (WEB): `webUrlRow` (urlInput + loadUrlButton) and `webUaRow` are hidden when
-    `sharedWeb`; `webSharedText` (`Shared page · <host>`) shows only in share mode;
-    `signInButton` (Sign in to page) + `pageCastButton` (Cast page); streams list. Candidate
-    cards (`item_candidate.xml`) are whole-card clickable with `candidateChevron` (`›`) and
-    subtitle — no per-row buttons.
+  - `sourcePanel` (SOURCE): `What do you want to cast?` + four clickable title rows (18sp
+    title, 13sp subtitle, compound chevron `ic_chevron_right` via `app:drawableEndCompat` /
+    `app:drawableTint`, 1dp divider, no buttons):
+    - `sourceStreamRow` — `Video or audio` / `Find a video or audio stream on a page or link.`
+      -> `showWebStep(share = false, mode = WebMode.STREAMS)`.
+    - `sourcePageRow` — `Whole web page` / `Show a page on the TV as slides. Chromecast only.`
+      -> `showWebStep(share = false, mode = WebMode.PAGE)`.
+    - `sourceFileRow` — `Local file` / `Play a video or audio file from this phone.` -> file
+      picker -> CAST candidate back = SOURCE.
+    - `sourceScreenRow` — `Share screen` / `Mirror this phone's screen with audio.` -> CAST
+      with `ScreenShare` target back = SOURCE.
+  - `webPanel` (WEB, `webMode` = `STREAMS` or `PAGE`): `webPageHint` shows only in PAGE;
+    `webUrlRow` (urlInput + loadUrlButton) hidden in share mode; `webUaRow` hidden in share and
+    PAGE modes; `webSharedText` (`Shared page · <host>`) shows only in share mode;
+    `webActionsRow` holds only `signInButton` (Sign in to page; there is no Cast page button);
+    `streamsHeaderRow`, `candidatesContainer`, `emptyStreamsText` hidden in PAGE mode.
+    `urlInput` hint is `url_hint_page` in PAGE mode, `url_hint` otherwise. Candidate cards
+    (`item_candidate.xml`) are whole-card clickable with `candidateChevron` (`›`) and subtitle.
   - `castPanel` (CAST): `castSelectedTitle`/`castSelectedSubtitle` (e.g.
     `Video · Web page · via local proxy`), Cast options (`castProxyButton`/`castDirectButton`,
     hint, `castOpenButton` Open in another app; hidden for local files except Open; whole
     section hidden for `ScreenShare`), inline Cast to list `castDevicesContainer` +
     `castDevicesStatus` rendered from `castManager.discovery` with `ItemDeviceBinding`.
     `ScreenShare` selection shows `Screen share` / `Whole screen with audio`.
-- **State (`MainActivity`):** `WizardStep { SOURCE, WEB, CAST }`, `CastTarget {
-  Candidate(candidate), ScreenShare }`, `castTarget`, `castBackStep`, `sharedWeb`,
-  `discoveryUi`. Methods: `showSourceStep()`, `showWebStep(share)`, `showCastStep(target,
-  back)`, `selectCandidate()`, `updateWizardChrome()`, `handleWizardBack()`,
-  `renderCastTarget()`, `renderCastDevices(ui)`, `onCastLocationPicked()`,
-  `startScreenShareToDevice(device)`, `openSharedLocalFile()`. `updateProxied` updates both
-  the candidate list and the active `castTarget`. `sourceWebButton` drops leftover local
-  candidates; `openUrl` clears all candidates then either shows CAST (direct media, back =
-  WEB) or sniffs the page in WEB.
+- **State (`MainActivity`):** `WizardStep { SOURCE, WEB, CAST }`, `WebMode { STREAMS, PAGE }`,
+  `CastTarget { Candidate(candidate), ScreenShare }`, `castTarget`, `castBackStep`,
+  `sharedWeb`, `webMode`, `discoveryUi`. Methods: `showSourceStep()`, `showWebStep(share,
+  mode)`, `showCastStep(target, back)`, `selectCandidate()`, `updateWizardChrome()`,
+  `handleWizardBack()`, `renderCastTarget()`, `renderCastDevices(ui)`,
+  `onCastLocationPicked()`, `startScreenShareToDevice(device)`, `openSharedLocalFile()`,
+  `normalizeHttpUrl(raw)`, `openPagePreview(url)`, `startPageCastOverlay(urlOverride)`.
+  `updateProxied` updates both the candidate list and the active `castTarget`.
+  `sourceStreamRow` drops leftover local candidates; `openUrl` clears all candidates then
+  either shows CAST (direct media, back = WEB) or sniffs the page in STREAMS mode.
+- **URL / page modes:** `handleUrlInput()` normalizes via `normalizeHttpUrl()`; in PAGE mode it
+  calls `openPagePreview(url)` (sets `lastPageUrl`, logs `Ingress: page source ...`, opens the
+  landscape overlay via `startPageCastOverlay(url)`; no separate Cast page step); otherwise
+  `openUrl(url)` (direct media -> CAST back = WEB; page -> sniffer + streams status).
+  `signInTargetUrl()` in PAGE mode returns `normalizeHttpUrl(urlInput)`; Sign-in Done in PAGE
+  mode sets the URL field and reopens the preview with `openPagePreview(targetUrl)`.
 - **Back rules:** `wizardBackCallback` is added to `onBackPressedDispatcher` before
   `pageCastBackCallback` (LIFO: page-cast overlay Back still wins). `navBackButton` visible and
   callback enabled only when the step has a back target: CAST -> `castBackStep` (WEB for a
   stream chosen from WEB, SOURCE for Local file / Share screen, null for shared direct URL or
-  shared file), WEB normal -> SOURCE, WEB shared -> none (system Back exits), SOURCE -> none.
-  `showWebStep` preserves shared-mode chrome and empty-streams wording (`empty_streams_share` vs
-  `empty_streams_web`).
-- **Ingress routing:** page URL share/VIEW -> `openUrl(url)` then `showWebStep(share = true)`;
-  direct media URL share/VIEW -> clear candidates, `addDirectCandidate`, CAST back = null;
-  shared local file / VIEW content|file -> clear candidates, `addLocalFile`, CAST back = null;
-  invalid shared text -> `showSourceStep()` + invalid-link status. Normal launch calls
-  `showSourceStep()` then `handleIntent(intent)`. Logs: `Ingress: wizard step=source`,
-  `wizard step=web shared=<bool>`, `wizard step=cast target=<title|screen>`.
+  shared file), WEB normal (STREAMS or PAGE) -> SOURCE, WEB shared -> none (system Back exits),
+  SOURCE -> none. `showWebStep` preserves shared-mode chrome and empty-streams wording
+  (`empty_streams_share` vs `empty_streams_web`).
+- **Ingress routing:** page URL share/VIEW -> `openUrl(url)` then `showWebStep(share = true)`
+  (always STREAMS, title `Choose a video`); direct media URL share/VIEW -> clear candidates,
+  `addDirectCandidate`, CAST back = null; shared local file / VIEW content|file -> clear
+  candidates, `addLocalFile`, CAST back = null; invalid shared text -> `showSourceStep()` +
+  invalid-link status. Normal launch calls `showSourceStep()` then `handleIntent(intent)`.
+  Logs: `Ingress: wizard step=source`, `wizard step=web shared=<bool> mode=<streams|page>`,
+  `wizard step=cast target=<title|screen>`, `page source <url>`.
 - **Device picking:** `onCastLocationPicked(protocol, device)` casts the selected candidate
   (`castCandidate`) or starts screen share (`startScreenShareToDevice`). `DevicePickerSheet`
   is still used only by the page-cast preview overlay's Cast button.
-- **Constants/strings:** back arrow `ic_arrow_back.xml`; source buttons style
-  `Widget.CastToAll.Button.Source` (full width, 56dp, outlined); `candidate_chevron` `›`.
-  Status wording is wizard-based: `status_streams_found` = `%1$d stream(s) detected. Tap a
-  stream to choose where to cast.`, `status_stream_added` = `Stream ready. Choose where to
-  cast.`, `status_local_added` = `Local file ready.`. Removed old unused action/empty/idle
-  strings (lint back to 21 warnings).
-- **Verified (S7 edge + Basement TV, Session 16):** normal source screen; WEB -> multi page ->
-  card -> CAST (Proxy/Direct toggle, inline devices); stream + local file + screen share cast
-  and stop; back chain CAST -> WEB -> SOURCE; page-cast overlay + picker sheet; shared page URL
-  (no source UI, choose card -> CAST -> back -> share exit); shared direct URL straight to CAST
-  (no back); system Back exits shared flows. First Basement TV tap after a previous cast again
-  showed the known transient `session ended error=2156`; retry worked.
+- **Constants/strings:** back arrow `ic_arrow_back.xml`; source chevron
+  `ic_chevron_right.xml`; removed `Widget.CastToAll.Button.Source` and the old icon drawables
+  (`ic_folder`, `ic_page_cast`, `ic_screen_share`); `candidate_chevron` `›`. Status wording is
+  wizard-based: `status_streams_found` = `%1$d stream(s) detected. Tap a stream to choose where
+  to cast.`, `status_stream_added` = `Stream ready. Choose where to cast.`,
+  `status_local_added` = `Local file ready.`. `title_stream` `Video or audio`, `title_page`
+  `Whole web page`, `title_choose_video` `Choose a video`, `title_cast` `Cast options`.
+  Removed `title_web`, `source_web/file/screen`, `action_page_cast`.
+- **Verified (S7 edge + Basement TV):**
+  - Session 16: normal source screen; WEB -> multi page -> card -> CAST (Proxy/Direct toggle,
+    inline devices); stream + local file + screen share cast and stop; back chain CAST -> WEB
+    -> SOURCE; page-cast overlay + picker sheet; shared page URL (no source UI, choose card ->
+    CAST -> back -> share exit); shared direct URL straight to CAST (no back); system Back
+    exits shared flows.
+  - Session 17: four title-row source screen; Video or audio -> `multi.html` -> `sample.mp4` ->
+    CAST -> PLAYING on Basement TV -> stop; Whole web page -> URL -> go opens preview
+    automatically (`Ingress: page source`, `PageCast: page preview open`) -> Cancel/Back to PAGE
+    step; page cast slides to Basement TV (`slide sent gen=1`, image served twice, state 5->3)
+    -> Back stop clean; shared page URL shows `Choose a video` with Sign in only; shared direct
+    URL straight to CAST; Share screen row -> CAST panel, Local file row -> DocumentsUI picker,
+    both back to source. First page-cast attempt hit the known transient `session ended
+    error=2156` and the 25 s watchdog closed the preview with `Could not cast the page.`; the
+    retry succeeded. Keep retry in mind for any Cast test right after another session ends.
 
 ## 4. Logging & Diagnostics Rules
 
