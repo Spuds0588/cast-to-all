@@ -94,11 +94,12 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   network; **Warning to all (keep connection)** keeps the connections open and shows **Stop
   broadcast to all displays** in the card while the kept broadcast is active. **Stop broadcast
   to all displays** stops the image cast on every display and closes the connections. **Stop
-  all casts** connects once to every listed display and stops running casts (Chromecast
-  receiver apps and DLNA renderers; AirPlay is not supported); **Block all displays** does the
-  same and then shows a 1280x720 **CAST BLOCKED** message saying the previous content is
-  blocked while the administrator regains control, with advice to turn off or unplug the
-  display until it can be secured; and **Disconnect after sending** closes the app's
+  all casts** starts a stop service for every listed display: it stops running casts and keeps
+  blocking new casts (Chromecast receiver apps and DLNA renderers; AirPlay is not supported);
+  **Block all displays** starts a block service that does the same and shows a 1280x720 **CAST
+  BLOCKED** message saying the previous content is blocked while the administrator regains
+  control, with advice to turn off or unplug the display until it can be secured, replacing
+  any new cast attempt until turned off; and **Disconnect after sending** closes the app's
   Chromecast/DLNA connections once **Test image to all** or a single-display Test image/
   Warning has loaded, without sending Stop, so the image stays up while the phone leaves the
   network. Tapping a warning-to-all button also updates that toggle to match the choice. The
@@ -178,14 +179,23 @@ stop the broadcast on every display and close the connections. **Disconnect afte
 sets the same bail/keep choice for **Test image to all** and single-display sends; tapping a
 warning-to-all button also moves the toggle to show that choice. Below the card, tap **Test
 image** or **Warning** on one display. Tap **Scan again** to look for displays again, and
-**Stop casting** in the bottom panel when done.
+**Stop casting** in the bottom panel when done. If a stop or block service is on, the card shows
+**Turn off stop service** or **Turn off block service** and the other network buttons are
+disabled until you turn it off.
 
 For an emergency on the network, the **All displays** card also has **Stop all casts** and
-**Block all displays**. Both ask for confirmation first. **Stop all casts** stops casts on
-every display listed. **Block all displays** stops every listed display and shows the blocked
-message on each one. Both send commands once and close their connections, so no connection
-to the displays stays open. AirPlay displays are not supported by these actions and are
-reported as failed.
+**Block all displays**. Both ask for confirmation first and start a foreground service for the
+displays listed at that moment. **Stop all casts** starts a **stop service**: it clears running
+casts and keeps stopping any app that appears on those displays. **Block all displays** starts a
+**block service**: it clears running casts, shows the 1280x720 **CAST BLOCKED** message, and
+replaces any new app or media another sender starts until the service is turned off or fails.
+While the service is on, a white **Turn off stop service** / **Turn off block service** button
+appears in the card and the other network controls are disabled. A low-priority notification
+shows the service status and has a **Turn off** action. If every display fails, the service
+stops and posts a **Cast service failed** notification. Turning the service off tries to clear
+the displays once with stop commands and shows any displays it could not clear. AirPlay
+displays are not supported by these actions and are reported as failed. The service guards only
+the displays captured at start; displays that appear later are not added.
 
 ## Known limitations
 
@@ -276,12 +286,26 @@ reported as failed.
   once the phone leaves the network. A display that restarts, unloads the receiver, or goes
   idle may clear it, so persistence for hours or days is not guaranteed. AirPlay connections
   stay open because disconnecting AirPlay stops playback (the status line says so).
-  **Stop all casts** and **Block all displays** control Chromecast receiver apps through
-  CASTV2 and DLNA renderers through AVTransport SOAP; AirPlay is not supported. Only the
-  Default Media Receiver was tested on Chromecast; other receiver apps (for example YouTube or
-  Netflix) use the same receiver STOP request but are untested, and DLNA stop/block is
-  untested on a real renderer (none on the test LAN). Displays that are not discoverable on
-  the network or that block CASTV2/UPnP control cannot be reached.
+  **Stop all casts** and **Block all displays** start the foreground guard service; turning it
+  off sends one-shot stop commands. The guard controls Chromecast receiver apps through CASTV2
+  and DLNA renderers through AVTransport SOAP; AirPlay is not supported. Only the Default Media
+  Receiver was tested on Chromecast; other receiver apps (for example YouTube or Netflix) use
+  the same receiver STOP request but are untested, and DLNA stop/block is untested on a real
+  renderer (none on the test LAN). Displays that are not discoverable on the network or that
+  block CASTV2/UPnP control cannot be reached.
+- **Stop/block guard service:** runs as a foreground service (`specialUse` type) with a
+  low-importance notification and holds a partial wake lock while on so it can react with the
+  screen off (battery use is higher while the service is on). It keeps persistent CASTV2
+  connections to Chromecast displays and polls DLNA renderers every 1.5 s. A display is marked
+  failed after three consecutive failures, and the service fails when all selected displays
+  fail (or setup fails), posts a failure notification, and stops. The service does not restart
+  itself after the app process is killed (`START_NOT_STICKY`). It protects only the display list
+  captured when it starts; new displays that appear later are not added. Turning the service
+  off clears displays with one-shot stop commands; if a display cannot be reached, the service
+  stops anyway and lists the clear failure. The notification **Turn off** action was not tapped
+  in device testing; the in-app turn-off button was. DLNA and AirPlay guard paths are untested
+  on real receivers, and the wrong-app STOP branch in block mode was not observed on the test
+  TV (its app launches were cancelled or stopped and the blocked image was restored).
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3) showing the headphones artwork, and on Basement TV
   for source favicon artwork (page icon, `favicon.ico`, and audio-only HLS wrapper frames;

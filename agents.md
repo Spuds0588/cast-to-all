@@ -1200,6 +1200,137 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   permission; the LAN mDNS resolve failure also blocked a Basement-only cast); kept success /
   stopped status on screen; AirPlay/DLNA paths; other densities/font scales.
 
+## 3o. Persistent Stop/Block Cast Guard Service (Session 27, verified)
+
+- **`cast/CastGuardService.kt`:** foreground service started by **Stop all casts** /
+  **Block all displays** (`CastGuardService.start(context, mode, destinations)`), with
+  `CastGuardMode.STOP|BLOCK`, `CastGuardPhase.IDLE|STARTING|RUNNING|STOPPING|STOPPED|FAILED`,
+  and shared `CastGuardService.state` (`CastGuardState`: phase, mode, total, ready, failed list,
+  message; `active` covers STARTING/RUNNING/STOPPING). `START_NOT_STICKY`. Captures the
+  destination list in the start intent extras (`mode`, `protocols`, `ids`, `names`, `details`)
+  and guards only those displays; displays discovered later are not added. AirPlay targets fail
+  with the existing `error_kill_airplay_unsupported` message and the service continues on the
+  other displays. Each display job fails after 3 consecutive failures
+  (`MAX_GUARD_ATTEMPTS = 3`; retry delays 1 s then 2 s); when every device has failed (or block
+  image/proxy setup fails) the service fails, sets state FAILED, removes its image channel,
+  releases foreground/wake lock, posts failure notification ID 4204, and stops. An unexpected
+  `onDestroy` while active also marks FAILED with `error_cast_service_stopped` and posts the
+  failure notification. Holding a partial wake lock (`PowerManager.PARTIAL_WAKE_LOCK` tag
+  `CastToAll:guard`, no timeout, lint-suppressed `WakelockTimeout`) keeps polling/connections
+  alive with the screen off; released on stop/fail/destroy. Logs `guard holding wake lock while
+  active`.
+- **Foreground notification / manifest:** `FOREGROUND_SERVICE_SPECIAL_USE` permission and
+  `CastGuardService` declared `exported=false`, `foregroundServiceType="specialUse"` with
+  `<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE">`. ServiceCompat
+  `startForeground` type is `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` on API 34+,
+  `FOREGROUND_SERVICE_TYPE_MANIFEST` on API 29–33, 0 below. Channel `cast_guard` ("Cast
+  blocking service", low importance, no badge); active notification ID 4203 with title
+  `Blocking casts` / `Stopping new casts`, starting/partial/on/stopping text, content intent to
+  `MainActivity`, `Turn off` action (PendingIntent.getService `ACTION_TURN_OFF`), ongoing, silent, and
+  onlyAlertOnce (no autoCancel). Starting a new service cancels failure notification 4204. Failure notification title `Cast service failed`, text = reason,
+  autoCancel, opens `MainActivity`. Channel ID `cast_guard` is shared by both notifications.
+- **Turn-off flow (`ACTION_TURN_OFF` from in-app button or notification):** sets STOPPING and
+  updates UI/notification, cancels pending start/guard jobs (joins up to 1.5 s), then runs one
+  one-shot `CastManager.stopOrBlockAll(clearTargets, null)` with an 8 s timeout (AirPlay
+  excluded), removes the proxy image channel, sets state STOPPED with any clear failures
+  (`Cast service is off. Could not clear ...`), logs `guard service stopped mode=... cleared=N
+  failed=N`, removes foreground notification, releases wake lock, stops service. Logs
+  `guard service turn off requested mode=...`, `guard service clearing displays mode=...
+  displays=N`, per-target `CastV2: kill switch stop <host> apps=N cleared=true|apps=0`,
+  `Proxy: image channel removed`.
+- **`cast/CastV2Guard.kt`:** persistent TLS CASTV2 guard for one Chromecast. Device auth
+  (`0A 00`), `CONNECT` to receiver-0, `GET_STATUS`, then mode setup. STOP mode sends receiver
+  `STOP` for every initial app session and waits for RECEIVER_STATUS with no apps (4 s), logs
+  `CastV2: guard stop <host> ready cleared=N`; then keeps the socket open, polls receiver
+  status every 1200 ms, pings every 4000 ms, logs `guard stop <host> override app=<appId>
+  apps=N` when an app appears, and sends STOP with a 1200 ms per-session retry until apps are
+  empty. BLOCK mode clears apps, sends receiver `LAUNCH` for Default Media Receiver
+  `CC1AD845`, waits for its `transportId`, CONNECTs, sends media `LOAD` of the blocked PNG URL
+  (`contentType=image/png`, `streamType=NONE`), waits for MEDIA_STATUS `PLAYING`/`PAUSED` (6 s),
+  logs `CastV2: guard block <host> ready cleared=N blocked=true`. It then monitors receiver and
+  media status: wrong apps get receiver STOP and tracked session/transport reset; empty apps
+  trigger `reassert app=missing` and a new LAUNCH (1200 ms retry); a new Default Media Receiver
+  session logs `new session; loading blocked image` and sends CONNECT+LOAD; wrong media
+  contentId logs `override media`; IDLE / LOAD_FAILED / wrong content reloads the blocked image
+  every 1200 ms; successful blocked media sets `blockLoaded=true` and logs
+  `guard block <host> restored`. Heartbeat PING gets PONG; receiver CLOSE or socket error
+  throws and the outer loop reconnects, counting failures (3 attempts -> `CastGuardException`).
+  Runs on the service IO scope; no logs include image data or URLs (only host).
+- **`cast/CastV2KillSwitch.kt`:** `CastV2ReceiverStatus` now has `MediaEvent` and
+  `mediaEvent(payload)` for MEDIA_STATUS/LOAD_FAILED/INVALID_REQUEST (contentId, playerState,
+  idleReason); a MEDIA_STATUS with no status entry maps to `playerState=IDLE`,
+  `idleReason=NO_STATUS` so the guard reloads the blocked image. The one-shot kill switch
+  remains for turn-off clearing.
+- **DLNA guard (`DlnaBackend.guardOnce`, `DlnaGuardResult`; `DlnaSoap.getMediaInfo`,
+  `DlnaSoapParser.mediaUri`):** `CastManager.guardDlnaDevice` delegates to
+  `DlnaBackend.guardOnce(device, blockMedia)`; `CastGuardService.runDlnaGuard` polls every
+  1500 ms (`DLNA_GUARD_POLL_MS`). It reads GetTransportInfo and GetMediaInfo (with XML entity
+  unescape on CurrentURI). STOP mode stops active playback (`Stop`); BLOCK mode returns success
+  unchanged if active and CurrentURI equals the blocked image URL, otherwise stops if active
+  and sends SetAVTransportURI + Play (changed=true, logs `DLNA: guard stop|block <name>
+  ready` on first success and `override` when changed). Missing GetMediaInfo response or an
+  active transport with no CurrentURI returns failure; 3 consecutive failures mark the display
+  failed. `DlnaSoapTest.parsesCurrentUriFromMediaInfo` added.
+- **`cast/CastManager.kt`:** `findCastV2(device)` exposes cached discovery for the guard;
+  `guardDlnaDevice(device, blockMedia)` calls `DlnaBackend.guardOnce`; `stopOrBlockAll` kept
+  for turn-off clearing.
+- **UI (`MainActivity`, `activity_main.xml`, `strings.xml`):** `guardState` collected from
+  `CastGuardService.state`; on changes refreshes devices/buttons/status and logs
+  `guard turn off requested from screen` from the off button.
+  `networkGuardOffButton` (white `Primary.Small` with black `ic_stop`), added after the
+  stop/block tile row, is visible only while `guardState.active`; text `Turn off stop service`
+  / `Turn off block service` / `Turning off cast service…`, disabled during STOPPING. While
+  active, Test image to all, both warning-to-all buttons, Disconnect after sending, Stop all
+  casts, Block all displays, Stop broadcast, and per-device Test image/Warning are disabled.
+  Status strings: `Starting cast service on N display(s)…`, `Stop service is on for N
+  display(s). It stops new casts until you turn it off.`, `Block service is on for N
+  display(s). It replaces new casts with CAST BLOCKED until you turn it off.`, partial
+  `Cast service is on for R of N displays. Failed: ...`, `Turning off cast service…`, `Cast
+  service is off.`, clear-failure text, `Cast service failed: ...`. Confirmations:
+  `Start stop service?` / `Start block service?` with body describing the running service;
+  actions `Start stop service` / `Start block service`. `runKillSwitch` stops local page
+  cast/active casts, clears network send UI, builds targets (including protocols; DLNA and
+  Chromecast, AirPlay too) and calls `CastGuardService.start`; no longer runs one-shot stop
+  directly. Removed old kill result strings and `BLOCK_IMAGE_KEEP_MS`; guard image channel now
+  stays for service lifetime.
+- **Verified (S7 edge, API 26, debug APK, Session 27; Basement TV only, no Guest Room TV
+  commands):** 83 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23 warnings
+  (fixed new `WakelockTimeout` by suppression and kept baseline). Card/dialog screenshots and
+  UI dumps: initial card unchanged; Stop confirmation says `Start a stop service...`; Block
+  confirmation says `Start a block service...`; both Cancel back to card. Failure path (direct
+  service start with an unresolvable name): after 3 attempts UI showed `Cast service failed:
+  ... Could not find ...`, notification 4204 posted with the reason, 4203/service/wake lock
+  gone, controls re-enabled. BLOCK mode (direct start for Basement TV only): logs
+  `guard service start mode=block displays=1`, `guard block <host> ready cleared=0
+  blocked=true`, proxy served 53106-byte image; UI showed `Block service is on for 1
+  display(s)...`, white `Turn off block service`, controls disabled, wake lock held,
+  foreground notification `Blocking casts` / `On 1 display(s) until you turn it off`. A separate
+  CASTV2 client on the PC simulated a second sender: (1) LOAD with a changed contentId made the
+  receiver report IDLE and the guard reloaded the blocked image; probe confirmed final
+  `PAUSED` with the original contentId; (2) LAUNCH of Backdrop/YouTube caused the receiver app
+  list to become empty, the guard logged `reassert app=missing`, launched Default Media
+  Receiver, served/reloaded the blocked image (`restored`), and the probe ended with
+  `CC1AD845` + original contentId. Turning off via the white button: `guard turn off requested
+  from screen`, `guard service turn off requested mode=block`, clearing, `kill switch stop
+  <host> apps=1 cleared=true`, image channel removed, `guard service stopped mode=block
+  cleared=1 failed=0`, UI `Cast service is off.`, controls enabled, notification/wake lock/
+  service gone. STOP mode (direct start for Basement TV only): `guard stop <host> ready
+  cleared=0`; UI showed `Stop service is on for 1 display(s). It stops new casts until you turn
+  it off.`, `Turn off stop service`, foreground notification `Stopping new casts`. A second
+  sender LAUNCH of `CC1AD845` briefly produced receiver apps `[CC1AD845]`; guard logged
+  `guard stop <host> override app=CC1AD845 apps=1`; receiver apps became empty about 0.3 s
+  later and final probe apps were empty. Turning off STOP service cleared with `kill switch
+  stop <host> apps=0`, `guard service stopped mode=stop cleared=1 failed=0`, UI off. Cleanup:
+  app force-stopped, settings restored (`stay_on_while_plugged_in=0`, `user_rotation=0`), no
+  adb reverse, temp files removed, Emby pid 6477 alive, phone port 8099 closed.
+- **Not verified:** notification `Turn off` action tap (same `ACTION_TURN_OFF` service path as
+  the in-app button, which was tested); DLNA guard on a real renderer; AirPlay guard failure on
+  a real AirPlay receiver; BLOCK mode's wrong-app STOP branch (test TV cancelled/closed app
+  launches before the guard saw the app; it reasserted Default Media Receiver and restored the
+  blocked image); long screen-off/Doze runs; Android 14+ `specialUse` FGS behavior; multiple
+  displays guarded at once; partial-failure UI with real mixed displays; displaying new
+  displays after start (not added by design).
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,

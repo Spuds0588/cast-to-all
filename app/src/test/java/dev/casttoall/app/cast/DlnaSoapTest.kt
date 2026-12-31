@@ -70,6 +70,15 @@ class DlnaSoapTest {
         assertTrue(DlnaSoap.seek(65_000).contains("<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>00:01:05</Target>"))
         assertTrue(DlnaSoap.getTransportInfo().contains("<u:GetTransportInfo"))
         assertTrue(DlnaSoap.getPositionInfo().contains("<u:GetPositionInfo"))
+        assertTrue(DlnaSoap.getMediaInfo().contains("<u:GetMediaInfo"))
+    }
+
+    @Test
+    fun parsesCurrentUriFromMediaInfo() {
+        val xml = "<CurrentURI>http://192.168.1.2:8080/img?a=1&amp;b=2</CurrentURI>"
+        assertEquals("http://192.168.1.2:8080/img?a=1&b=2", DlnaSoapParser.mediaUri(xml))
+        assertNull(DlnaSoapParser.mediaUri("<xml/>"))
+        assertNull(DlnaSoapParser.mediaUri(null))
     }
 
     @Test

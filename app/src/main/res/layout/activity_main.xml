@@ -577,6 +577,20 @@
                             app:iconTint="@color/white" />
                     </LinearLayout>
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkGuardOffButton"
+                        style="@style/Widget.CastToAll.Button.Primary.Small"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/network_guard_off"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_stop"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/black" />
+
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"

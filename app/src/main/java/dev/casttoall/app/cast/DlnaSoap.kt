@@ -186,6 +186,8 @@ object DlnaSoap {
 
     fun getPositionInfo(): String = envelope("GetPositionInfo", "<InstanceID>0</InstanceID>")
 
+    fun getMediaInfo(): String = envelope("GetMediaInfo", "<InstanceID>0</InstanceID>")
+
     fun formatHms(ms: Long): String {
         val totalSeconds = ms.coerceAtLeast(0) / 1000
         val hours = totalSeconds / 3600
@@ -199,9 +201,22 @@ object DlnaSoapParser {
     private val STATE = Regex("<CurrentTransportState>([^<]*)</CurrentTransportState>", RegexOption.IGNORE_CASE)
     private val DURATION = Regex("<TrackDuration>([^<]*)</TrackDuration>", RegexOption.IGNORE_CASE)
     private val REL_TIME = Regex("<RelTime>([^<]*)</RelTime>", RegexOption.IGNORE_CASE)
+    private val CURRENT_URI = Regex("<CurrentURI>([^<]*)</CurrentURI>", RegexOption.IGNORE_CASE)
 
     fun transportState(xml: String?): String? =
         xml?.let { STATE.find(it)?.groupValues?.get(1)?.trim() }?.takeIf { it.isNotEmpty() }
+
+    fun mediaUri(xml: String?): String? =
+        xml?.let { CURRENT_URI.find(it)?.groupValues?.get(1)?.trim() }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { unescapeXml(it) }
+
+    private fun unescapeXml(value: String): String = value
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 
     fun position(xml: String?): DlnaPosition {
         val rel = xml?.let { REL_TIME.find(it)?.groupValues?.get(1) }?.trim().orEmpty()

@@ -207,8 +207,10 @@ start screen shows `No castable displays found on this network.` when no display
    all**, **Warning to all (and bail)**, **Warning to all (keep connection)**, **Stop all
    casts**, **Block all displays**, and **Disconnect after sending**. A **Stop broadcast to
    all displays** button appears in the card only while a kept warning broadcast is active.
-   Below it are the scan status, device rows (each with icon **Test image** and **Warning**),
-   and **Scan again**. Logs: `Ingress: wizard step=network devices=N`.
+   While a stop or block service is on, **Turn off stop service** / **Turn off block service**
+   appears under the stop/block tiles and every other network action is disabled. Below the
+   card are the scan status, device rows (each with icon **Test image** and **Warning**), and
+   **Scan again**. Logs: `Ingress: wizard step=network devices=N`.
 2. Tap **Scan again**. Logs: `Cast: rescan discovery`; the device list updates when discovery
    finishes.
 3. Tap **Test image** on the test display row (**Basement TV**). Expected logs: `PageCast: test
@@ -258,22 +260,43 @@ start screen shows `No castable displays found on this network.` when no display
    removed 5 s later. UI shows `Sent to <name> and disconnected. The image stays on screen until
    replaced or restarted.` The receiver stays on the image (`PAUSED` in a CASTV2 status probe)
    after the phone disconnects or the app is killed.
-7. **Stop all casts / Block all displays:** these buttons affect every display in the list.
-   Only use them when every listed display is meant to be stopped/replaced; for Guest Room TV
-   or other displays, ask the user first. Both show a confirmation dialog. Stop all casts logs
-   `Cast: kill switch request mode=stop displays=N`, `CastV2: kill switch stop <ip> apps=N
-   cleared=true` (or `apps=0`), and `Cast: kill switch done mode=stop ok=N failed=N`. Block all
-   displays renders a 1280x720 `CAST BLOCKED` PNG (about 53 KB), serves it to each display
-   (`Proxy: image served ... len=53106` twice per Chromecast), and logs `CastV2: kill switch
-   block <ip> apps=N blocked=true`; both TVs should show the blocked message and report
-   `PAUSED` with that image as contentId. AirPlay targets report `AirPlay displays are not
-   supported by Stop all casts.`
+7. **Stop all casts / Block all displays:** these buttons start a running foreground service
+   for every display in the list at that moment. Only use them when every listed display is
+   meant to be protected; for Guest Room TV or other displays, ask the user first. Both show a
+   confirmation dialog (`Start stop service?` / `Start block service?`). On confirm, logs show
+   `Cast: guard service start mode=stop|block displays=N`, `Cast: guard holding wake lock while
+   active`, `Cast: guard service active mode=stop|block displays=N`, and for each Chromecast
+   `CastV2: guard stop <ip> ready cleared=N` or `CastV2: guard block <ip> ready cleared=N
+   blocked=true`. Block mode renders a 1280x720 `CAST BLOCKED` PNG (about 53 KB) and serves it
+   to each Chromecast (`Proxy: image served ... len=53106`); the channel stays open while the
+   service runs. The notification shows `Stopping new casts` / `Blocking casts` with a **Turn
+   off** action; the card shows a white **Turn off stop service** / **Turn off block service**
+   button and the status `Stop service is on for N display(s)...` or `Block service is on for N
+   display(s). It replaces new casts with CAST BLOCKED until you turn it off.`
+   - While the service runs, a new cast attempt should be overridden. Chromecast logs include
+     `CastV2: guard stop <ip> override app=<appId> apps=1`, `CastV2: guard block <ip>
+     override app=<appId> apps=1`, `CastV2: guard block <ip> reassert app=missing`,
+     `CastV2: guard block <ip> new session; loading blocked image`, `CastV2: guard block <ip>
+     override media`, and `CastV2: guard block <ip> restored`. DLNA logs include `DLNA: guard
+     stop|block <name> ready` and `override`. A display that fails 3 times logs `Cast: guard
+     display failed <name>: ...`; if all displays fail the status shows `Cast service failed:
+     ...`, a **Cast service failed** notification appears, and the service stops. AirPlay
+     targets report `AirPlay displays are not supported by Stop all casts.`
+   - Tap **Turn off stop service** / **Turn off block service** (or **Turn off** in the
+     notification) when done. Logs show `Cast: guard service turn off requested mode=stop|block`,
+     `Cast: guard service clearing displays mode=... displays=N`, one-shot `CastV2: kill switch
+     stop <ip> apps=N cleared=true` (or `apps=0`) per Chromecast, `Proxy: image channel removed`,
+     and `Cast: guard service stopped mode=... cleared=N failed=N`. The status shows `Cast
+     service is off.` (or `Cast service is off. Could not clear ...` if a display could not be
+     reached) and the card buttons are enabled again. Displays that appear after the service
+     starts are not guarded.
 8. Tap **Stop casting** in the bottom panel for a normal (non-kept-all) send. Expected logs:
    `PageCast: warning image stopped (stopped)` or `test image stopped (stopped)`, `Proxy:
    image channel removed`, `Cast: castv2 stop all (N)`, `CastV2: stop requested <ip>`; the UI
    shows `Warning image stopped.` (or `Test image stopped.`). With Disconnect after sending,
    the status says it was sent and disconnected instead; Stop all casts can clear the displays
-   later. For a kept warning broadcast, see step 5's stop message.
+   later. For a stop or block service, turn it off from the card (see step 7). For a kept
+   warning broadcast, see step 5's stop message.
 9. Optional failure check: if no displays appear, the panel explains that the phone and display
    must share Wi-Fi and that guest/hotel/conference Wi-Fi or a VPN can block discovery.
 

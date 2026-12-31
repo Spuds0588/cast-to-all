@@ -371,6 +371,53 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 15 — Persistent stop/block cast guard service (done, Session 27)
+
+- [x] **Running service:** **Stop all casts** / **Block all displays** now start a foreground
+      `CastGuardService` (`specialUse` type, `FOREGROUND_SERVICE_SPECIAL_USE` permission,
+      `START_NOT_STICKY`, wake lock `CastToAll:guard`) instead of one-shot commands. It guards
+      the display list captured at start and keeps running until the user turns it off or
+      every selected display fails (or setup fails). Foreground notification ID 4203 (channel
+      `cast_guard`, **Turn off** action); failure notification ID 4204; low-importance silent
+      notification with starting/partial/on/stopping text, block/stop titles and icons.
+- [x] **STOP mode:** clears running apps; keeps a persistent CASTV2 connection per Chromecast
+      (heartbeat + GET_STATUS polling every 1.2 s), sends receiver STOP when an app appears or
+      persists, logs `CastV2: guard stop <host> override app=...`; retries 3 times before a
+      display fails.
+- [x] **BLOCK mode:** clears apps, launches Default Media Receiver, loads the 1280x720 CAST
+      BLOCKED PNG through a persistent proxy image channel, and holds it. Other apps get STOP
+      and Default Media Receiver is relaunched; changed content or IDLE media reloads the
+      blocked image (`override media`/`reassert app=missing`/`new session`/`restored` logs).
+      While the service runs, displays are reasserted after another sender tries to launch an
+      app or replace media.
+- [x] **DLNA guard:** polls AVTransport every 1.5 s (`DlnaBackend.guardOnce`, `DlnaSoap.
+      getMediaInfo` + `mediaUri`); STOP mode stops active playback; BLOCK mode stops other
+      content and reasserts the blocked image. Missing GetMediaInfo or CurrentURI while active
+      counts as a failure; 3 consecutive failures mark the display failed. AirPlay reports
+      `AirPlay displays are not supported by Stop all casts.` and the service continues on
+      other displays.
+- [x] **UI:** contextual white `networkGuardOffButton` (`Turn off stop service` / `Turn off
+      block service` / `Turning off cast service…`, black `ic_stop`) under the stop/block
+      tiles, visible only while active. All other network test/warning/stop/block/disconnect
+      controls and per-device Test/Warning buttons are disabled while active. Status shows
+      starting/on/partial failed/turning off/stopped/clear failure/service failed; confirmation
+      dialogs now say `Start stop service?` / `Start block service?`.
+- [x] **Verified on S7 edge (debug APK, Session 27; Basement TV only, no Guest Room TV
+      commands):** 83 unit tests / 0 failures, `assembleDebug` OK, lint 0 errors / 23 warnings.
+      UI card and both confirmation dialogs viewed/Cancelled; failure path (bad target) showed
+      failure status + notification 4204; real BLOCK mode loaded the blocked image on Basement
+      TV, reasserted it after a second sender's media load and app launch attempt, then turned
+      off and cleared the display; real STOP mode stopped a second sender's Default Media
+      Receiver launch (`guard stop <ip> override app=CC1AD845 apps=1`) and turned off cleanly.
+      Wake lock, foreground notification, channel cleanup and service stop checked with dumpsys
+      and logcat.
+- [ ] **Not verified:** notification **Turn off** action tap (same service action as the
+      in-app button, which was tested); DLNA guard on a real renderer; AirPlay guard failure on
+      a real AirPlay receiver; BLOCK mode wrong-app STOP branch (test TV cancelled/closed app
+      launches before the guard saw them; it reasserted Default Media Receiver and restored the
+      blocked image); long screen-off/Doze runs; Android 14+ `specialUse` FGS behavior; multiple
+      displays at once; new displays appearing after start (not added by design).
+
 ## Phase 14 — Warning to all: bail vs keep connection + stop broadcast (code done, Session 26)
 
 - [x] **Two warning-to-all options:** replaced single Warning to all with **Warning to all

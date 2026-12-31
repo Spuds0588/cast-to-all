@@ -250,10 +250,16 @@ class CastManager(private val app: CastToAllApp) {
         return !airplay
     }
 
+    /** Resolves the current mDNS host and port for a Chromecast guard connection. */
+    suspend fun findCastV2(device: CastDevice): CastV2Discovery.Found? = castV2Discovery.find(device)
+
+    /** One DLNA guard check: stops playback, or keeps the blocked image active when set. */
+    suspend fun guardDlnaDevice(device: CastDevice, blockMedia: CastMedia?): DlnaGuardResult =
+        dlnaBackend.guardOnce(device, blockMedia)
+
     /**
-     * Kill switch: connects to every discovered display once, stops all running casts, and (when
-     * [blockMedia] is set) shows the blocked image on Chromecast and DLNA displays. Connections
-     * are closed without STOP afterwards so no session is maintained. AirPlay is not supported.
+     * One-shot stop or block pass over [destinations]. Used to clear displays when the user turns
+     * off the cast guard service; it is not the persistent guard itself.
      */
     suspend fun stopOrBlockAll(
         destinations: List<CastDestination>,

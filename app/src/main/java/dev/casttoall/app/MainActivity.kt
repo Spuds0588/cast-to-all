@@ -59,6 +59,7 @@ import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -66,10 +67,13 @@ import com.google.android.material.button.MaterialButton
 import dev.casttoall.app.cast.ActiveCast
 import dev.casttoall.app.cast.CastDestination
 import dev.casttoall.app.cast.CastDevice
+import dev.casttoall.app.cast.CastGuardMode
+import dev.casttoall.app.cast.CastGuardPhase
+import dev.casttoall.app.cast.CastGuardService
+import dev.casttoall.app.cast.CastGuardState
 import dev.casttoall.app.cast.CastMedia
 import dev.casttoall.app.cast.CastProtocol
 import dev.casttoall.app.cast.DiscoveryUiState
-import dev.casttoall.app.cast.DisplayStopResult
 import dev.casttoall.app.cast.PlaybackStatus
 import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
@@ -78,7 +82,6 @@ import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.databinding.ItemDeviceBinding
 import dev.casttoall.app.databinding.ItemNetworkDeviceBinding
 import dev.casttoall.app.databinding.ItemSourceRowBinding
-import dev.casttoall.app.pagecast.BlockedImage
 import dev.casttoall.app.pagecast.PageImageMode
 import dev.casttoall.app.pagecast.PageSnapshotGate
 import dev.casttoall.app.pagecast.TestImage
@@ -144,7 +147,7 @@ class MainActivity : AppCompatActivity() {
     private var networkSendDetached = false
     private var networkSendAirplayKept = false
     private var suppressCastStoppedStatus = false
-    private var networkKillRunning = false
+    private var guardState = CastGuardState()
     private val selectedLocations = LinkedHashSet<String>()
     private var desktopMode = false
     private var isUserSeeking = false
@@ -231,6 +234,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app = application as CastToAllApp
+        guardState = CastGuardService.state.value
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         AppLog.i("Ingress", "activity created action=${intent?.action ?: "none"}")
@@ -289,6 +293,23 @@ class MainActivity : AppCompatActivity() {
                             ) {
                                 setStatus("")
                             }
+                        }
+                    }
+                }
+                launch {
+                    CastGuardService.state.collect { state ->
+                        val changed = state != guardState
+                        guardState = state
+                        if (!changed || !::binding.isInitialized) return@collect
+                        updateNetworkActionButtons()
+                        if (wizardStep == WizardStep.NETWORK && binding.networkPanel.isVisible) {
+                            renderNetworkDevices(discoveryUi)
+                            val text = if (state.phase == CastGuardPhase.IDLE) {
+                                ""
+                            } else {
+                                guardStatusText(state, includeStopped = true)
+                            }
+                            if (text.isNotEmpty()) setNetworkTestStatus(text)
                         }
                     }
                 }
@@ -499,6 +520,10 @@ class MainActivity : AppCompatActivity() {
         styleToggle(binding.networkDisconnectButton, false)
         binding.networkStopAllButton.setOnClickListener { confirmKillSwitch(blockAll = false) }
         binding.networkBlockAllButton.setOnClickListener { confirmKillSwitch(blockAll = true) }
+        binding.networkGuardOffButton.setOnClickListener {
+            AppLog.i("Cast", "guard turn off requested from screen")
+            CastGuardService.turnOff(this)
+        }
     }
 
     /** Warning to all: bail after sending, or keep the connections and offer a stop button. */
@@ -742,7 +767,16 @@ class MainActivity : AppCompatActivity() {
             ip != null -> getString(R.string.network_summary_wifi, ip)
             else -> getString(R.string.network_summary_no_wifi)
         }
-        if (networkSendKind == null) setNetworkTestStatus("")
+        if (networkSendKind == null) {
+            val text = if (guardState.phase == CastGuardPhase.STOPPED ||
+                guardState.phase == CastGuardPhase.IDLE
+            ) {
+                ""
+            } else {
+                guardStatusText(guardState, includeStopped = false)
+            }
+            setNetworkTestStatus(text)
+        }
         renderNetworkDevices(discoveryUi)
         binding.scrollView.scrollTo(0, 0)
         updateWizardChrome()
@@ -921,6 +955,9 @@ class MainActivity : AppCompatActivity() {
             row.networkDeviceWarningAction.setOnClickListener {
                 sendNetworkImage(listOf(device), NetworkImageKind.WARNING)
             }
+            val guardActive = guardState.active
+            row.networkDeviceTestAction.isEnabled = !guardActive
+            row.networkDeviceWarningAction.isEnabled = !guardActive
             binding.networkDevicesContainer.addView(row.root)
         }
         val notes = ui.notes.joinToString("\n")
@@ -945,12 +982,73 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateNetworkActionButtons() {
+        val guardActive = guardState.active
         val showStopBroadcast = networkSendKeepAll && networkSendKind != null
         binding.networkStopBroadcastButton.visibility = if (showStopBroadcast) View.VISIBLE else View.GONE
-        binding.networkStopBroadcastButton.isEnabled = showStopBroadcast && !networkKillRunning
-        binding.networkStopAllButton.isEnabled = !networkKillRunning
-        binding.networkBlockAllButton.isEnabled = !networkKillRunning
+        binding.networkStopBroadcastButton.isEnabled = showStopBroadcast && !guardActive
+        binding.networkTestAllButton.isEnabled = !guardActive
+        binding.networkWarningAllBailButton.isEnabled = !guardActive
+        binding.networkWarningAllKeepButton.isEnabled = !guardActive
+        binding.networkDisconnectButton.isEnabled = !guardActive
+        binding.networkStopAllButton.isEnabled = !guardActive
+        binding.networkBlockAllButton.isEnabled = !guardActive
+        binding.networkGuardOffButton.visibility = if (guardActive) View.VISIBLE else View.GONE
+        val turningOff = guardState.phase == CastGuardPhase.STOPPING
+        binding.networkGuardOffButton.isEnabled = guardActive && !turningOff
+        binding.networkGuardOffButton.text = when {
+            turningOff -> getString(R.string.network_guard_stopping)
+            guardState.mode == CastGuardMode.BLOCK -> getString(R.string.network_guard_off_block)
+            guardState.mode == CastGuardMode.STOP -> getString(R.string.network_guard_off_stop)
+            else -> getString(R.string.network_guard_off)
+        }
     }
+
+    private fun guardStatusText(state: CastGuardState, includeStopped: Boolean): String =
+        when (state.phase) {
+            CastGuardPhase.IDLE -> ""
+            CastGuardPhase.STARTING -> getString(
+                R.string.network_guard_starting,
+                state.total.toString(),
+            )
+            CastGuardPhase.RUNNING -> {
+                val ready = state.ready.toString()
+                when {
+                    state.total > 0 && state.ready == state.total -> getString(
+                        if (state.mode == CastGuardMode.BLOCK) R.string.network_guard_block_on
+                        else R.string.network_guard_stop_on,
+                        ready,
+                    )
+                    state.failed.isNotEmpty() -> getString(
+                        R.string.network_guard_partial,
+                        ready,
+                        state.total.toString(),
+                        state.failed.joinToString("; "),
+                    )
+                    else -> getString(
+                        R.string.network_guard_on_count,
+                        ready,
+                        state.total.toString(),
+                    )
+                }
+            }
+            CastGuardPhase.STOPPING -> getString(R.string.network_guard_stopping)
+            CastGuardPhase.STOPPED -> when {
+                !includeStopped -> ""
+                state.failed.isEmpty() -> getString(R.string.network_guard_stopped)
+                else -> getString(
+                    R.string.network_guard_stopped_clear_failed,
+                    state.failed.size.toString(),
+                    state.failed.joinToString("; "),
+                )
+            }
+            CastGuardPhase.FAILED -> getString(
+                R.string.network_guard_failed,
+                state.message?.takeIf { it.isNotBlank() }
+                    ?: state.failed.joinToString("; ").ifBlank {
+                        getString(R.string.error_cast_generic)
+                    },
+            )
+        }
 
     private fun setNetworkTestStatus(message: String) {
         binding.networkTestStatus.text = message
@@ -967,6 +1065,10 @@ class MainActivity : AppCompatActivity() {
         keepConnectionAll: Boolean = false,
     ) {
         if (devices.isEmpty()) return
+        if (guardState.active) {
+            setNetworkTestStatus(guardStatusText(guardState, includeStopped = true))
+            return
+        }
         if (app.pageCast.running.value) {
             val wasNetworkSend = networkSendKind != null
             app.pageCast.stop()
@@ -1193,7 +1295,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmKillSwitch(blockAll: Boolean) {
-        if (networkKillRunning) return
+        if (guardState.active) return
         val count = discoveryUi.devices.size
         if (count == 0) {
             setNetworkTestStatus(getString(R.string.network_no_devices))
@@ -1220,119 +1322,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runKillSwitch(blockAll: Boolean) {
-        if (networkKillRunning) return
+        if (guardState.active) return
         val devices = discoveryUi.devices
         if (devices.isEmpty()) {
             setNetworkTestStatus(getString(R.string.network_no_devices))
             return
         }
         val targets = devices.map { CastDestination(it.protocol, it) }
-        networkKillRunning = true
-        updateNetworkActionButtons()
         clearNetworkSend()
         if (app.pageCast.running.value) app.pageCast.stop()
         suppressCastStoppedStatus = true
         if (app.castManager.actives.value.isNotEmpty()) app.castManager.stop()
-        setNetworkTestStatus(
-            getString(
-                if (blockAll) R.string.network_kill_block_running
-                else R.string.network_kill_stop_running,
-                targets.size.toString(),
-            ),
-        )
-        AppLog.i(
-            "Cast",
-            "kill switch request mode=${if (blockAll) "block" else "stop"} displays=${targets.size}",
-        )
-        lifecycleScope.launch {
-            var imageChannelId: String? = null
-            try {
-                val blockMedia = if (blockAll) {
-                    val png = withContext(Dispatchers.Default) {
-                        runCatching { BlockedImage.png(this@MainActivity) }.getOrNull()
-                    }
-                    if (png == null || png.isEmpty()) {
-                        setNetworkTestStatus(getString(R.string.network_block_make_failed))
-                        AppLog.w("Cast", "kill switch block image render failed")
-                        return@launch
-                    }
-                    val session = app.localHttpProxy.ensureStarted()
-                    if (session == null) {
-                        setNetworkTestStatus(getString(R.string.status_no_wifi_proxy))
-                        return@launch
-                    }
-                    val channel = app.localHttpProxy.createImageChannel()
-                    if (channel == null) {
-                        setNetworkTestStatus(getString(R.string.status_page_cast_failed))
-                        return@launch
-                    }
-                    imageChannelId = channel.id
-                    val gen = channel.publish(png)
-                    AppLog.i("Cast", "kill switch block image bytes=${png.size} gen=$gen")
-                    CastMedia(
-                        url = session.imageUrl(channel.id, gen),
-                        mimeType = "image/png",
-                        title = getString(R.string.network_block_title),
-                        isHls = false,
-                        isDash = false,
-                        isImage = true,
-                    )
-                } else {
-                    null
-                }
-                val results = app.castManager.stopOrBlockAll(targets, blockMedia)
-                val succeeded = results.filter { it.ok }
-                val failed = results.filter { !it.ok }
-                val text = if (blockAll) {
-                    when {
-                        failed.isEmpty() ->
-                            getString(R.string.network_block_done, succeeded.size.toString())
-                        succeeded.isNotEmpty() -> getString(
-                            R.string.network_block_partial,
-                            succeeded.size.toString(),
-                            results.size.toString(),
-                            killFailureSummary(failed),
-                        )
-                        else -> getString(R.string.network_block_failed, killFailureSummary(failed))
-                    }
-                } else {
-                    val stopped = results.count { it.ok && it.hadActiveCast }
-                    when {
-                        failed.isEmpty() && stopped == 0 ->
-                            getString(R.string.network_stop_no_casts, succeeded.size.toString())
-                        failed.isEmpty() -> getString(R.string.network_stop_done, stopped.toString())
-                        succeeded.isNotEmpty() -> getString(
-                            R.string.network_stop_partial,
-                            succeeded.size.toString(),
-                            results.size.toString(),
-                            killFailureSummary(failed),
-                        )
-                        else -> getString(R.string.network_stop_failed, killFailureSummary(failed))
-                    }
-                }
-                setNetworkTestStatus(text)
-                AppLog.i(
-                    "Cast",
-                    "kill switch done mode=${if (blockAll) "block" else "stop"} " +
-                        "ok=${succeeded.size} failed=${failed.size}",
-                )
-            } finally {
-                imageChannelId?.let { id ->
-                    snapshotHandler.postDelayed(
-                        { app.localHttpProxy.removeImageChannel(id) },
-                        BLOCK_IMAGE_KEEP_MS,
-                    )
-                }
-                networkKillRunning = false
-                if (::binding.isInitialized) updateNetworkActionButtons()
-            }
-        }
+        requestNotificationPermissionIfNeeded()
+        val mode = if (blockAll) CastGuardMode.BLOCK else CastGuardMode.STOP
+        AppLog.i("Cast", "guard service start requested mode=${mode.logLabel} displays=${targets.size}")
+        CastGuardService.start(this, mode, targets)
+        setNetworkTestStatus(getString(R.string.network_guard_starting, targets.size.toString()))
     }
-
-    private fun killFailureSummary(failed: List<DisplayStopResult>): String =
-        failed.joinToString("; ") { result ->
-            "${result.destination.device.name}: ${result.error ?: getString(R.string.error_cast_generic)}"
-        }
 
     private fun clearNetworkSend() {
         networkSendKind = null
@@ -2727,7 +2733,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val STARTUP_NETWORK_CHECK_MS = 4000L
-        private const val BLOCK_IMAGE_KEEP_MS = 5000L
         private const val DETACH_IMAGE_KEEP_MS = 5000L
         private const val STARTUP_NETWORK_POLL_MS = 200L
         private const val IMMERSIVE_REHIDE_MS = 750L

@@ -22,6 +22,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -322,6 +323,85 @@ class DlnaBackend(context: Context) : CastBackend {
         }
     }
 
+    /**
+     * One guard check for a DLNA renderer: stops active playback (STOP mode) or keeps the
+     * blocked image playing and replaces other content (BLOCK mode when [blockMedia] is set).
+     */
+    suspend fun guardOnce(device: CastDevice, blockMedia: CastMedia?): DlnaGuardResult =
+        withContext(Dispatchers.IO) {
+            val renderer = synchronized(renderers) { renderers[device.id] }
+                ?: return@withContext DlnaGuardResult(
+                    ok = false,
+                    changed = false,
+                    error = appContext.getString(R.string.error_cast_not_on_network, device.name),
+                )
+            val info = soap(renderer.controlUrl, "GetTransportInfo", DlnaSoap.getTransportInfo())
+            val transport = DlnaSoapParser.transportState(info)
+                ?: return@withContext DlnaGuardResult(
+                    ok = false,
+                    changed = false,
+                    error = appContext.getString(R.string.error_display_no_response),
+                )
+            val active = transport != "STOPPED" && transport != "NO_MEDIA_PRESENT"
+            if (blockMedia == null) {
+                if (!active) return@withContext DlnaGuardResult(true, false)
+                return@withContext if (soap(renderer.controlUrl, "Stop", DlnaSoap.stop()) != null) {
+                    DlnaGuardResult(true, true)
+                } else {
+                    DlnaGuardResult(
+                        false,
+                        false,
+                        error = appContext.getString(R.string.error_display_no_response),
+                    )
+                }
+            }
+            val mediaInfo = soap(renderer.controlUrl, "GetMediaInfo", DlnaSoap.getMediaInfo())
+                ?: return@withContext DlnaGuardResult(
+                    false,
+                    false,
+                    error = appContext.getString(R.string.error_display_no_response),
+                )
+            val currentUri = DlnaSoapParser.mediaUri(mediaInfo)
+            if (active && currentUri == null) {
+                return@withContext DlnaGuardResult(
+                    false,
+                    false,
+                    error = appContext.getString(R.string.error_display_block_failed),
+                )
+            }
+            if (active && currentUri == blockMedia.url) return@withContext DlnaGuardResult(true, false)
+            val changed = active || !currentUri.isNullOrBlank()
+            if (active && soap(renderer.controlUrl, "Stop", DlnaSoap.stop()) == null) {
+                return@withContext DlnaGuardResult(
+                    false,
+                    changed,
+                    error = appContext.getString(R.string.error_display_no_response),
+                )
+            }
+            val set = soap(
+                renderer.controlUrl,
+                "SetAVTransportURI",
+                DlnaSoap.setAvTransportUri(blockMedia.url, blockMedia.title, blockMedia.mimeType),
+            )
+            if (set == null) {
+                return@withContext DlnaGuardResult(
+                    false,
+                    changed,
+                    error = appContext.getString(R.string.error_display_block_failed),
+                )
+            }
+            val play = soap(renderer.controlUrl, "Play", DlnaSoap.play())
+            return@withContext if (play != null) {
+                DlnaGuardResult(true, changed)
+            } else {
+                DlnaGuardResult(
+                    false,
+                    changed,
+                    error = appContext.getString(R.string.error_display_block_failed),
+                )
+            }
+        }
+
     /** One-shot stop or blocked-image override for a discovered DLNA renderer (kill switch). */
     suspend fun stopOrBlockDevice(device: CastDevice, blockMedia: CastMedia?): DlnaStopResult {
         val renderer = synchronized(renderers) { renderers[device.id] }
@@ -514,4 +594,10 @@ data class DlnaStopResult(
     val hadActiveCast: Boolean,
     val blocked: Boolean,
     val error: String?,
+)
+
+data class DlnaGuardResult(
+    val ok: Boolean,
+    val changed: Boolean,
+    val error: String? = null,
 )

@@ -15,9 +15,16 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
-/** Pure parser for Chromecast RECEIVER_STATUS payloads (used by the one-shot kill switch). */
+/** Pure parsers for Chromecast RECEIVER_STATUS and MEDIA_STATUS payloads. */
 object CastV2ReceiverStatus {
     data class AppSession(val appId: String, val sessionId: String, val transportId: String?)
+
+    data class MediaEvent(
+        val type: String,
+        val contentId: String? = null,
+        val playerState: String? = null,
+        val idleReason: String? = null,
+    )
 
     fun apps(receiverStatusPayload: String): List<AppSession> {
         val json = runCatching { JSONObject(receiverStatusPayload) }.getOrNull() ?: return emptyList()
@@ -34,6 +41,22 @@ object CastV2ReceiverStatus {
             out.add(AppSession(appId, sessionId, transportId))
         }
         return out
+    }
+
+    fun mediaEvent(payload: String): MediaEvent? {
+        val json = runCatching { JSONObject(payload) }.getOrNull() ?: return null
+        val type = json.optString("type").takeIf { it.isNotBlank() } ?: return null
+        if (type != "MEDIA_STATUS") return MediaEvent(type)
+        val statuses = json.optJSONArray("status")
+        val first = statuses?.optJSONObject(0)
+            ?: return MediaEvent(type, playerState = "IDLE", idleReason = "NO_STATUS")
+        val media = first.optJSONObject("media")
+        return MediaEvent(
+            type = type,
+            contentId = media?.optString("contentId")?.takeIf { it.isNotBlank() },
+            playerState = first.optString("playerState").takeIf { it.isNotBlank() },
+            idleReason = first.optString("idleReason").takeIf { it.isNotBlank() },
+        )
     }
 }
 
