@@ -89,6 +89,7 @@ import dev.casttoall.app.sniffer.SnifferEngine
 import dev.casttoall.app.ui.DevicePickerSheet
 import dev.casttoall.app.util.AppLog
 import dev.casttoall.app.util.DetectedMedia
+import dev.casttoall.app.util.MediaIntent
 import dev.casttoall.app.util.MediaKind
 import dev.casttoall.app.util.MediaUrlMatcher
 import dev.casttoall.app.util.NetworkUtils
@@ -131,6 +132,7 @@ class MainActivity : AppCompatActivity() {
     private var castBackStep: WizardStep? = null
     private var sharedWeb = false
     private var webMode = WebMode.STREAMS
+    private var mediaIntent = MediaIntent.ANY
     private var discoveryUi = DiscoveryUiState()
     private var networkSendKind: NetworkImageKind? = null
     private var networkSendTargets: List<CastDestination> = emptyList()
@@ -368,22 +370,54 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupSourcePanel() {
-        addSourceRow(R.id.sourceStreamRow, R.string.source_stream_title, R.string.source_stream_desc) {
+        addSourceRow(
+            R.id.sourceVideoRow,
+            R.string.source_video_title,
+            R.string.source_video_desc,
+            R.drawable.ic_video,
+        ) {
             setStatus("")
-            if (candidates.removeAll { it.isLocal }) renderCandidates()
-            showWebStep(share = false, mode = WebMode.STREAMS)
+            candidates.clear()
+            renderCandidates()
+            showWebStep(share = false, mode = WebMode.STREAMS, intent = MediaIntent.VIDEO)
         }
-        addSourceRow(R.id.sourcePageRow, R.string.source_page_title, R.string.source_page_desc) {
+        addSourceRow(
+            R.id.sourceAudioRow,
+            R.string.source_audio_title,
+            R.string.source_audio_desc,
+            R.drawable.ic_audio,
+        ) {
+            setStatus("")
+            candidates.clear()
+            renderCandidates()
+            showWebStep(share = false, mode = WebMode.STREAMS, intent = MediaIntent.AUDIO)
+        }
+        addSourceRow(
+            R.id.sourcePageRow,
+            R.string.source_page_title,
+            R.string.source_page_desc,
+            R.drawable.ic_page,
+        ) {
             setStatus("")
             showWebStep(share = false, mode = WebMode.PAGE)
         }
-        addSourceRow(R.id.sourceSlidesRow, R.string.source_slides_title, R.string.source_slides_desc) {
+        addSourceRow(
+            R.id.sourceSlidesRow,
+            R.string.source_slides_title,
+            R.string.source_slides_desc,
+            R.drawable.ic_slides,
+        ) {
             setStatus("")
             runCatching {
                 docPicker.launch(arrayOf(PDF_MIME, ODP_MIME))
             }.onFailure { AppLog.w("Ingress", "slides picker failed: ${it.message}") }
         }
-        addSourceRow(R.id.sourceFileRow, R.string.source_file_title, R.string.source_file_desc) {
+        addSourceRow(
+            R.id.sourceFileRow,
+            R.string.source_file_title,
+            R.string.source_file_desc,
+            R.drawable.ic_file,
+        ) {
             runCatching { filePicker.launch(arrayOf("video/*", "audio/*")) }
                 .onFailure { AppLog.w("Ingress", "file picker failed: ${it.message}") }
         }
@@ -391,6 +425,7 @@ class MainActivity : AppCompatActivity() {
             R.id.sourceScreenRow,
             R.string.source_screen_title,
             R.string.source_screen_desc,
+            R.drawable.ic_screen_share,
         ) {
             showCastStep(CastTarget.ScreenShare, WizardStep.SOURCE)
         }
@@ -398,6 +433,7 @@ class MainActivity : AppCompatActivity() {
             R.id.sourceNetworkRow,
             R.string.source_network_title,
             R.string.source_network_desc,
+            R.drawable.ic_network,
             last = true,
         ) {
             setStatus("")
@@ -410,11 +446,13 @@ class MainActivity : AppCompatActivity() {
         rowId: Int,
         titleRes: Int,
         descRes: Int,
+        iconRes: Int,
         last: Boolean = false,
         onClick: () -> Unit,
     ) {
         val row = ItemSourceRowBinding.inflate(layoutInflater, binding.sourceRowsContainer, false)
         row.root.id = rowId
+        row.sourceIcon.setImageResource(iconRes)
         row.sourceTitle.setText(titleRes)
         row.sourceSubtitle.setText(descRes)
         if (last) {
@@ -588,16 +626,30 @@ class MainActivity : AppCompatActivity() {
         AppLog.i("Ingress", "wizard step=source")
     }
 
-    private fun showWebStep(share: Boolean, mode: WebMode = WebMode.STREAMS) {
+    private fun showWebStep(
+        share: Boolean,
+        mode: WebMode = WebMode.STREAMS,
+        intent: MediaIntent = MediaIntent.ANY,
+    ) {
         wizardStep = WizardStep.WEB
         sharedWeb = share
         webMode = mode
         val pageMode = mode == WebMode.PAGE
+        mediaIntent = if (pageMode) MediaIntent.ANY else intent
+        sniffer.setIntent(mediaIntent)
         binding.titleText.setText(
             when {
-                share -> R.string.title_choose_video
+                share -> when (mediaIntent) {
+                    MediaIntent.VIDEO -> R.string.title_choose_video
+                    MediaIntent.AUDIO -> R.string.title_choose_audio
+                    MediaIntent.ANY -> R.string.title_choose_media
+                }
                 pageMode -> R.string.title_page
-                else -> R.string.title_stream
+                else -> when (mediaIntent) {
+                    MediaIntent.VIDEO -> R.string.title_stream_video
+                    MediaIntent.AUDIO -> R.string.title_stream_audio
+                    MediaIntent.ANY -> R.string.title_stream
+                }
             },
         )
         binding.sourcePanel.visibility = View.GONE
@@ -608,7 +660,21 @@ class MainActivity : AppCompatActivity() {
         binding.webUrlRow.visibility = if (share) View.GONE else View.VISIBLE
         binding.webUaRow.visibility = if (share || pageMode) View.GONE else View.VISIBLE
         binding.webSharedText.visibility = if (share) View.VISIBLE else View.GONE
-        binding.urlInput.setHint(if (pageMode) R.string.url_hint_page else R.string.url_hint)
+        binding.urlInput.setHint(
+            when {
+                pageMode -> R.string.url_hint_page
+                mediaIntent == MediaIntent.VIDEO -> R.string.url_hint_video
+                mediaIntent == MediaIntent.AUDIO -> R.string.url_hint_audio
+                else -> R.string.url_hint
+            },
+        )
+        binding.streamsLabelText.setText(
+            when (mediaIntent) {
+                MediaIntent.VIDEO -> R.string.streams_label_video
+                MediaIntent.AUDIO -> R.string.streams_label_audio
+                MediaIntent.ANY -> R.string.streams_label
+            },
+        )
         val sharedUrl = lastPageUrl ?: binding.urlInput.text?.toString()?.trim().orEmpty()
         binding.webSharedText.text = getString(R.string.web_shared_host, hostOf(sharedUrl))
         binding.streamsHeaderRow.visibility = if (pageMode) View.GONE else View.VISIBLE
@@ -619,7 +685,10 @@ class MainActivity : AppCompatActivity() {
         binding.scrollView.scrollTo(0, 0)
         updateWizardChrome()
         val modeLabel = if (pageMode) "page" else "streams"
-        AppLog.i("Ingress", "wizard step=web shared=$share mode=$modeLabel")
+        AppLog.i(
+            "Ingress",
+            "wizard step=web shared=$share mode=$modeLabel intent=${mediaIntent.logLabel}",
+        )
     }
 
     private fun showCastStep(target: CastTarget, back: WizardStep?) {
@@ -689,7 +758,7 @@ class MainActivity : AppCompatActivity() {
             WizardStep.WEB -> showSourceStep()
             WizardStep.CAST -> when (castBackStep) {
                 WizardStep.SOURCE -> showSourceStep()
-                WizardStep.WEB -> showWebStep(sharedWeb)
+                WizardStep.WEB -> showWebStep(sharedWeb, intent = mediaIntent)
                 else -> finish()
             }
             WizardStep.NETWORK -> showSourceStep()
@@ -697,9 +766,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateWebEmptyText() {
-        binding.emptyStreamsText.setText(
-            if (sharedWeb) R.string.empty_streams_share else R.string.empty_streams_web,
-        )
+        val res = when {
+            mediaIntent == MediaIntent.VIDEO && sharedWeb -> R.string.empty_streams_video_share
+            mediaIntent == MediaIntent.VIDEO -> R.string.empty_streams_video_web
+            mediaIntent == MediaIntent.AUDIO && sharedWeb -> R.string.empty_streams_audio_share
+            mediaIntent == MediaIntent.AUDIO -> R.string.empty_streams_audio_web
+            sharedWeb -> R.string.empty_streams_share
+            else -> R.string.empty_streams_web
+        }
+        binding.emptyStreamsText.setText(res)
     }
 
     private fun renderCastTarget() {
@@ -851,9 +926,7 @@ class MainActivity : AppCompatActivity() {
         binding.networkScanStatus.visibility = if (status.isBlank()) View.GONE else View.VISIBLE
         val showDevices = ui.devices.isNotEmpty()
         binding.networkDevicesContainer.visibility = if (showDevices) View.VISIBLE else View.GONE
-        binding.networkAllRow.visibility = if (showDevices) View.VISIBLE else View.GONE
-        binding.networkDisconnectButton.visibility = if (showDevices) View.VISIBLE else View.GONE
-        binding.networkEmergencyRow.visibility = if (showDevices) View.VISIBLE else View.GONE
+        binding.networkActionsCard.visibility = if (showDevices) View.VISIBLE else View.GONE
         updateNetworkActionButtons()
     }
 
@@ -1246,15 +1319,7 @@ class MainActivity : AppCompatActivity() {
                 val url = extractHttpUrl(text)
                 if (url != null) {
                     binding.urlInput.setText(url)
-                    val direct = MediaUrlMatcher.detect(url)
-                    if (direct != null) {
-                        candidates.clear()
-                        val candidate = addDirectCandidate(url, direct)
-                        showCastStep(CastTarget.Candidate(candidate), back = null)
-                    } else {
-                        openUrl(url)
-                        showWebStep(share = true)
-                    }
+                    openSharedUrl(url, mediaIntentForMime(type), type)
                 } else if (!text.isNullOrBlank()) {
                     showSourceStep()
                     setStatus(getString(R.string.status_invalid_url))
@@ -1274,29 +1339,53 @@ class MainActivity : AppCompatActivity() {
                 } else if (scheme == "http" || scheme == "https") {
                     val url = uri.toString()
                     binding.urlInput.setText(url)
-                    val mime = intent.type
-                    val detected = MediaUrlMatcher.detect(url) ?: if (
-                        !mime.isNullOrBlank() && (
-                            mime.startsWith("video/") || mime.startsWith("audio/") ||
-                                MediaUrlMatcher.isHlsMime(mime) || MediaUrlMatcher.isDashMime(mime)
-                            )
-                    ) {
-                        DetectedMedia(MediaUrlMatcher.kindForMime(mime), mime)
-                    } else {
-                        null
-                    }
-                    if (detected != null) {
-                        candidates.clear()
-                        val candidate = addDirectCandidate(url, detected)
-                        showCastStep(CastTarget.Candidate(candidate), back = null)
-                    } else {
-                        openUrl(url)
-                        showWebStep(share = true)
-                    }
+                    val mime = intent.type.orEmpty().lowercase(Locale.US)
+                    openSharedUrl(url, mediaIntentForMime(mime), mime)
                 }
             }
         }
     }
+
+    /** Shared MIME type narrows the intent when it is explicit; plain text shares keep ANY. */
+    private fun mediaIntentForMime(mime: String): MediaIntent = when {
+        MediaUrlMatcher.isHlsMime(mime) || MediaUrlMatcher.isDashMime(mime) ||
+            mime.startsWith("video/") -> MediaIntent.VIDEO
+        mime.startsWith("audio/") -> MediaIntent.AUDIO
+        else -> MediaIntent.ANY
+    }
+
+    private fun openSharedUrl(url: String, intent: MediaIntent, mime: String) {
+        mediaIntent = intent
+        sniffer.setIntent(intent)
+        val mimeHit = if (
+            mime.startsWith("video/") || mime.startsWith("audio/") ||
+            MediaUrlMatcher.isHlsMime(mime) || MediaUrlMatcher.isDashMime(mime)
+        ) {
+            DetectedMedia(MediaUrlMatcher.kindForMime(mime), mime)
+        } else {
+            null
+        }
+        val detected = MediaUrlMatcher.detect(url) ?: mimeHit
+        if (detected != null) {
+            if (!MediaUrlMatcher.matchesIntent(detected.kind, intent)) {
+                candidates.clear()
+                showSourceStep()
+                setStatus(getString(intentMismatchRes(intent)))
+                return
+            }
+            candidates.clear()
+            val candidate = addDirectCandidate(url, detected)
+            showCastStep(CastTarget.Candidate(candidate), back = null)
+            return
+        }
+        lastPageUrl = url
+        showWebStep(share = true, intent = intent)
+        openUrl(url)
+    }
+
+    private fun intentMismatchRes(intent: MediaIntent): Int =
+        if (intent == MediaIntent.AUDIO) R.string.status_intent_mismatch_audio
+        else R.string.status_intent_mismatch_video
 
     private fun openSharedLocalFile(uri: Uri, mimeFromIntent: String?) {
         candidates.clear()
@@ -1363,6 +1452,17 @@ class MainActivity : AppCompatActivity() {
         hideKeyboard()
         val direct = MediaUrlMatcher.detect(url)
         if (direct != null) {
+            if (!MediaUrlMatcher.matchesIntent(direct.kind, mediaIntent)) {
+                candidates.clear()
+                renderCandidates()
+                updateWebEmptyText()
+                setStatus(getString(intentMismatchRes(mediaIntent)))
+                AppLog.i(
+                    "Ingress",
+                    "stream rejected kind=${direct.kind} intent=${mediaIntent.logLabel}",
+                )
+                return
+            }
             candidates.clear()
             val candidate = addDirectCandidate(url, direct)
             showCastStep(CastTarget.Candidate(candidate), WizardStep.WEB)
@@ -1373,7 +1473,10 @@ class MainActivity : AppCompatActivity() {
         renderCandidates()
         updateWebEmptyText()
         setStatus(getString(R.string.status_sniffing, hostOf(url)))
-        AppLog.i("Ingress", "sniff page ${AppLog.safeUrl(url)} desktop=$desktopMode")
+        AppLog.i(
+            "Ingress",
+            "sniff page ${AppLog.safeUrl(url)} desktop=$desktopMode intent=${mediaIntent.logLabel}",
+        )
         sniffer.loadPage(url, desktopMode)
     }
 
@@ -1398,13 +1501,20 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- candidates
 
     private fun addCandidate(candidate: MediaCandidate) {
+        if (!MediaUrlMatcher.matchesIntent(candidate.kind, mediaIntent)) return
         if (candidates.any { it.id == candidate.id }) return
         candidates.add(candidate)
         renderCandidates()
         if (!candidate.isLocal) {
             val pageStreams = candidates.count { !it.isLocal && it.pageUrl != null }
-            setStatus(getString(R.string.status_streams_found, pageStreams))
+            setStatus(streamsFoundMessage(pageStreams))
         }
+    }
+
+    private fun streamsFoundMessage(count: Int): String = when (mediaIntent) {
+        MediaIntent.VIDEO -> getString(R.string.status_video_found, count.toString())
+        MediaIntent.AUDIO -> getString(R.string.status_audio_found, count.toString())
+        MediaIntent.ANY -> getString(R.string.status_streams_found, count)
     }
 
     private fun addDirectCandidate(url: String, hit: DetectedMedia): MediaCandidate {
@@ -1473,7 +1583,8 @@ class MainActivity : AppCompatActivity() {
             val row = ItemCandidateBinding.inflate(inflater, binding.candidatesContainer, false)
             row.candidateTitle.text = candidate.title
             row.candidateBadge.text = kindLabel(candidate.kind)
-            row.candidateIcon.visibility = if (candidate.kind == MediaKind.AUDIO) View.VISIBLE else View.GONE
+            row.candidateIcon.visibility = View.VISIBLE
+            row.candidateIcon.setImageResource(this.candidateIcon(candidate.kind))
             row.candidateSubtitle.text = candidateSubtitle(candidate)
             row.root.setOnClickListener { selectCandidate(candidate) }
             binding.candidatesContainer.addView(row.root)
@@ -1508,6 +1619,12 @@ class MainActivity : AppCompatActivity() {
         MediaKind.AUDIO -> getString(R.string.kind_audio)
     }
 
+    private fun candidateIcon(kind: MediaKind): Int = when (kind) {
+        MediaKind.HLS, MediaKind.DASH -> R.drawable.ic_stream
+        MediaKind.VIDEO -> R.drawable.ic_video
+        MediaKind.AUDIO -> R.drawable.ic_audio
+    }
+
     private fun sourceLabel(candidate: MediaCandidate): String =
         if (candidate.pageUrl != null) getString(R.string.source_page) else getString(R.string.source_direct)
 
@@ -1517,10 +1634,11 @@ class MainActivity : AppCompatActivity() {
             is SniffEvent.Finished -> {
                 val pageStreams = candidates.count { !it.isLocal && it.pageUrl != null }
                 setStatus(
-                    if (pageStreams > 0) {
-                        getString(R.string.status_streams_found, pageStreams)
-                    } else {
-                        getString(R.string.status_page_loaded)
+                    when {
+                        pageStreams > 0 -> streamsFoundMessage(pageStreams)
+                        mediaIntent == MediaIntent.VIDEO -> getString(R.string.status_no_video_found)
+                        mediaIntent == MediaIntent.AUDIO -> getString(R.string.status_no_audio_found)
+                        else -> getString(R.string.status_page_loaded)
                     },
                 )
             }
@@ -2514,6 +2632,7 @@ class MainActivity : AppCompatActivity() {
         val stroke = ContextCompat.getColor(this, R.color.stroke)
         button.backgroundTintList = ColorStateList.valueOf(if (selected) white else Color.TRANSPARENT)
         button.setTextColor(if (selected) black else white)
+        button.iconTint = ColorStateList.valueOf(if (selected) black else white)
         button.strokeColor = ColorStateList.valueOf(if (selected) white else stroke)
     }
 

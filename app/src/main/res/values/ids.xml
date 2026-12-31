@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <item name="sourceStreamRow" type="id" />
+    <item name="sourceVideoRow" type="id" />
+    <item name="sourceAudioRow" type="id" />
     <item name="sourcePageRow" type="id" />
     <item name="sourceSlidesRow" type="id" />
     <item name="sourceFileRow" type="id" />

@@ -371,6 +371,33 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 13 — All-displays action card, icons, Video/Audio intent split (done, Session 25)
+
+- [x] **Action card:** moved all-display buttons to the top of Check this network under the
+      summary in `networkActionsCard` (`bg_card`): 2x2 icon-top tiles Test image to all,
+      Warning to all, Stop all casts, Block all displays; divider; full-width Disconnect after
+      sending toggle. Removed `networkAllRow`/`networkEmergencyRow`; status sits under the
+      card; device rows and Scan again follow. Screenshot verified on S7 edge; first half-width
+      text buttons clipped labels and were replaced with icon-top 64dp tiles.
+- [x] **Icons:** 14 new vector icons; circular icons on source rows (Video, Audio, Whole web
+      page, Slides/PDF, Local file, Share screen, Check network); network card/per-device
+      buttons and Scan again; candidate rows for all kinds; Proxy/Direct/Open buttons;
+      `styleToggle` updates iconTint. Viewed in S7 screenshots.
+- [x] **Video/Audio split + intent filter:** start screen Video and Audio rows replace
+      Video or audio; `MediaIntent` (ANY/VIDEO/AUDIO) + `matchesIntent`: VIDEO = video files +
+      HLS/DASH, AUDIO = audio files only, ANY = all (shared links). Sniffer filters requests,
+      autoplay targets matching elements, direct links are rejected with a mismatch message,
+      and titles/hints/section labels/empty text/status follow the intent. Share MIME narrows
+      intent; text/plain keeps ANY (`Choose video or audio`). Unit test added.
+- [x] **Verified (S7 edge):** `multi.html` under Audio -> only `audio.m4a` (1 found); under
+      Video -> video/HLS only (`master.m3u8`, `sample.mp4`, `index.m3u8`; no audio); shared
+      text/plain -> all 4; ACTION_VIEW mismatches show the correct statuses; start screen and
+      network screenshots viewed; Stop all casts confirmation shows and Cancel works. No TV
+      commands sent.
+- [x] **Checks:** 82 unit tests pass, `assembleDebug` OK, lint 0 errors / 23 warnings.
+- [ ] **Not verified:** audio-only HLS in Audio (excluded by design), click-to-play audio
+      pages, other screen densities/font scales, cast flows (no cast code changed).
+
 ## Phase 12 — Send-and-disconnect + all-display stop/block kill switch (done, Session 24)
 
 - [x] **Cast and bail (`Disconnect after sending`):** toggle button in Check this network for

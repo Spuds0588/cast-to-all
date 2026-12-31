@@ -12,6 +12,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.casttoall.app.util.AppLog
+import dev.casttoall.app.util.MediaIntent
 import dev.casttoall.app.util.MediaUrlMatcher
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -37,6 +38,9 @@ class SnifferEngine(
 
     @Volatile
     private var desktopUserAgent = false
+
+    @Volatile
+    private var mediaIntent = MediaIntent.ANY
 
     @Volatile
     private var pageUrl: String? = null
@@ -99,12 +103,20 @@ class SnifferEngine(
         }
     }
 
+    fun setIntent(intent: MediaIntent) {
+        mediaIntent = intent
+    }
+
     fun loadPage(url: String, desktop: Boolean = desktopUserAgent) {
         desktopUserAgent = desktop
         webView.settings.userAgentString = if (desktop) DESKTOP_USER_AGENT else mobileUserAgent
         seen.clear()
         pageUrl = url
-        AppLog.i("Sniffer", "load page ${AppLog.safeUrl(url)} ua=${if (desktop) "desktop" else "mobile"}")
+        AppLog.i(
+            "Sniffer",
+            "load page ${AppLog.safeUrl(url)} ua=${if (desktop) "desktop" else "mobile"} " +
+                "intent=${mediaIntent.logLabel}",
+        )
         webView.loadUrl(url)
     }
 
@@ -126,6 +138,7 @@ class SnifferEngine(
 
     private fun handleRequest(url: String, requestHeaders: Map<String, String>) {
         val hit = MediaUrlMatcher.detect(url) ?: return
+        if (!MediaUrlMatcher.matchesIntent(hit.kind, mediaIntent)) return
         if (!seen.add(url)) return
         val page = pageUrl
         val headers = collectHeaders(url, requestHeaders, page)
@@ -170,23 +183,34 @@ class SnifferEngine(
     }
 
     private fun autoClickPlay(view: WebView?) {
-        view?.evaluateJavascript(AUTO_PLAY_JS, null)
+        view?.evaluateJavascript(autoPlayJs(mediaIntent), null)
     }
 
-    companion object {
-        private const val DESKTOP_USER_AGENT =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
-        private val AUTO_PLAY_JS = """
+    /** Plays media matching the user's intent so the page requests the right streams. */
+    private fun autoPlayJs(intent: MediaIntent): String {
+        val targetSelector = when (intent) {
+            MediaIntent.ANY -> "video, audio"
+            MediaIntent.VIDEO -> "video"
+            MediaIntent.AUDIO -> "audio"
+        }
+        val selectors = if (intent == MediaIntent.AUDIO) {
+            "['.plyr__control--overlaid', '.mejs__play', '.mejs__overlay-play', " +
+                "'[class*=\"play-button\"]', '[class*=\"playButton\"]', " +
+                "'button[aria-label*=\"play\" i]', '[data-testid*=\"play\"]']"
+        } else {
+            "['.vjs-big-play-button', '.plyr__control--overlaid', '.ytp-large-play-button', " +
+                "'.jw-display-icon-display', '.fp-play', '[class*=\"play-button\"]', " +
+                "'[class*=\"playButton\"]', 'button[aria-label*=\"play\" i]', " +
+                "'[data-testid*=\"play\"]']"
+        }
+        return """
             (function() {
               try {
-                var vids = document.querySelectorAll('video');
-                for (var i = 0; i < vids.length; i++) {
-                  try { vids[i].muted = true; vids[i].play(); } catch (e) {}
+                var els = document.querySelectorAll('$targetSelector');
+                for (var i = 0; i < els.length; i++) {
+                  try { els[i].muted = true; els[i].play(); } catch (e) {}
                 }
-                var sels = ['.vjs-big-play-button', '.plyr__control--overlaid', '.ytp-large-play-button',
-                  '.jw-display-icon-display', '.fp-play', '[class*="play-button"]', '[class*="playButton"]',
-                  'button[aria-label*="lay" i]', '[data-testid*="play"]'];
+                var sels = $selectors;
                 for (var j = 0; j < sels.length; j++) {
                   var el = document.querySelector(sels[j]);
                   if (el) { try { el.click(); } catch (e) {} break; }
@@ -194,5 +218,10 @@ class SnifferEngine(
               } catch (e) {}
             })();
         """.trimIndent()
+    }
+
+    companion object {
+        private const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 }

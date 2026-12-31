@@ -39,7 +39,7 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/hls.html` | Multi-variant HLS with relative rendition URLs (master → high/low) |
 | `/pages/encrypted.html` | AES-128 HLS with `EXT-X-KEY` pointing at an HTTP key file |
 | `/pages/fmp4.html` | fMP4 HLS with `EXT-X-MAP` init segment |
-| `/pages/multi.html` | Two videos + one audio file on one page (dedupe, labels) |
+| `/pages/multi.html` | Two videos + one audio file on one page (dedupe, labels; Video filter hides `audio.m4a`, Audio filter lists only `audio.m4a`) |
 | `/pages/relative.html` | Relative media/playlist paths |
 | `/pages/iframe.html` | Media inside an iframe |
 | `/pages/dash.html` | MPEG-DASH `.mpd` manifest (Chromecast Default Media Receiver rejects it: IDLE error 4; DLNA untested) |
@@ -78,7 +78,7 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 1. Start the server and run `adb reverse tcp:8099 tcp:8099`.
 2. Share `http://127.0.0.1:8099/pages/vip.html` to Cast to All. The hidden WebView is
    redirected to `/login`; no streams are found yet.
-3. Tap **Sign in to page** in the Choose a video step. The sign-in overlay loads the page.
+3. Tap **Sign in to page** in the Choose video or audio step. The sign-in overlay loads the page.
 4. Enter `demo` / `demo123` and tap **Sign in** on the page.
 5. Tap **Done** in the overlay. The app reloads the original page with the WebView's
    session cookie, finds the protected HLS + MP4, and the proxy sends the cookie upstream.
@@ -121,7 +121,8 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    streams; it shows slide 1 of 5 with **no Previous/Next buttons** — swipe left for the next
    slide and right for the previous one (wraps around).
 2. In Cast to All choose **Whole web page** on the start screen, enter the page link and tap
-   the go arrow (sharing the page link to the app opens `Choose a video` for streams only). A
+   the go arrow (sharing the page link to the app opens `Choose video or audio` for streams
+   only). A
    landscape preview overlay opens with the page, **Cancel** and **Cast**.
 3. Swipe left/right in the preview to confirm the slides flip without any on-screen buttons.
    Tap **Cast**, pick a Chromecast. No screen-capture consent dialog appears.
@@ -163,6 +164,37 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    (use `-t application/vnd.oasis.opendocument.presentation` for an `.odp`). The slides
    preview opens directly.
 
+## Video and Audio source filters (phone)
+
+**Video** and **Audio** on the start screen set the sniffer intent. **Video** accepts video
+files and HLS/DASH manifests; **Audio** accepts audio files only. Shared text links use all
+kinds.
+
+1. Start `server.py` and run `adb reverse tcp:8099 tcp:8099`.
+2. Launch Cast to All, tap **Video**, enter `http://127.0.0.1:8099/pages/multi.html`, and
+   tap the load button. Expected: title `Video`, hint `Paste video page or stream URL`,
+   section `VIDEO STREAMS`. The list has `master.m3u8` (HLS), `sample.mp4` (Video), and the
+   HLS variant `index.m3u8` (HLS); `audio.m4a` is absent. Status:
+   `3 video stream(s) detected...`; logs: `Ingress: sniff page ... intent=video`,
+   `Sniffer: load page ... intent=video`, and no `detected AUDIO` line.
+3. Tap Back, tap **Audio**, and load the same link (the URL stays in the field). Expected:
+   title `Audio`, hint `Paste audio page or stream URL`, section `AUDIO FILES`, one
+   `audio.m4a` (Audio), no MP4 or HLS. Status: `1 audio file(s) detected...`; logs show
+   `intent=audio` and `Sniffer: detected AUDIO .../media/audio.m4a` only. Auto-play runs
+   only `<audio>` elements.
+4. Direct-link mismatch: from the Audio source, enter a video file URL such as
+   `http://127.0.0.1:8099/media/sample.mp4` and tap load. Expected status: `This link is not
+   an audio file. Go back and choose Video, or paste a page link.` Logs:
+   `Ingress: stream rejected kind=VIDEO intent=audio`. An audio file URL under **Video** gives
+   `This link is not a video stream. Go back and choose Audio, or paste a page link.` The
+   same check from adb: `adb shell am start -a android.intent.action.VIEW -d
+   http://127.0.0.1:8099/media/sample.mp4 -t audio/mp4 -n dev.casttoall.app/.MainActivity`.
+5. Share `http://127.0.0.1:8099/pages/multi.html` as `text/plain`. Expected title
+   `Choose video or audio`, section `STREAMS`, 4 streams (`sample.mp4`, `master.m3u8`,
+   `audio.m4a`, `index.m3u8`): shared links keep all kinds.
+6. HLS/DASH manifests count as video. Audio-only HLS (`audio-hls.html`) is not listed in
+   **Audio**; use **Video** or a shared page link for it.
+
 ## Network check, test image & warning image (phone)
 
 No test server is needed. Use a phone and Chromecast on the same Wi-Fi (use only the
@@ -170,10 +202,11 @@ designated test Chromecast). On a normal app launch, a quick four-second network
 start screen shows `No castable displays found on this network.` when no display is found.
 
 1. Open Cast to All and tap **Check this network**. The summary shows the phone's Wi-Fi name
-   and IPv4 address (or a not-on-Wi-Fi hint), then the castable displays found across Chromecast,
-   AirPlay, and DLNA. Each row has **Test image** and **Warning** buttons, and below the list
-   are **Test image to all** and **Warning to all**. Logs: `Ingress: wizard step=network
-   devices=N`.
+   and IPv4 address (or a not-on-Wi-Fi hint). When displays are found across Chromecast,
+   AirPlay, and DLNA, an `ALL DISPLAYS` card at the top holds icon buttons **Test image to
+   all**, **Warning to all**, **Stop all casts**, **Block all displays**, and **Disconnect
+   after sending**. Below it are the scan status, device rows (each with icon **Test image**
+   and **Warning**), and **Scan again**. Logs: `Ingress: wizard step=network devices=N`.
 2. Tap **Scan again**. Logs: `Cast: rescan discovery`; the device list updates when discovery
    finishes.
 3. Tap **Test image** on the test display row (**Basement TV**). Expected logs: `PageCast: test

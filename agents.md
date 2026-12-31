@@ -1060,6 +1060,93 @@
   receiver reload after the 5 s image keep window would fail); actual TV picture (webcam
   frames were black; verified via receiver status/contentId and the fetched blocked PNG).
 
+## 3m. Action Card, Icons, Video/Audio Intent Split (Session 25, verified)
+
+This supersedes the Session 16–17 UI notes in 3f where they name `sourceStreamRow`, the old
+network all/emergency rows, or `Choose a video` for plain text shares.
+
+- **Icons (`res/drawable/`):** added white 24dp vector icons `ic_video` (smart display),
+  `ic_page` (globe), `ic_slides` (slideshow), `ic_file` (folder), `ic_screen_share`,
+  `ic_network` (Wi-Fi), `ic_image`, `ic_link_off`, `ic_block`, `ic_refresh`, `ic_stream`
+  (live TV), `ic_proxy` (swap), `ic_direct` (link), `ic_open_external`. Existing `ic_audio`,
+  `ic_warning`, `ic_stop` are reused.
+  - `item_source_row.xml`: horizontal row with 36dp `sourceIcon` in `bg_circle_outline`
+    (8dp padding, tint white), then the title/subtitle column with chevron. `addSourceRow`
+    takes `iconRes`; source rows: `sourceVideoRow` (ic_video), `sourceAudioRow` (ic_audio),
+    `sourcePageRow` (ic_page), `sourceSlidesRow` (ic_slides), `sourceFileRow` (ic_file),
+    `sourceScreenRow` (ic_screen_share), `sourceNetworkRow` (ic_network).
+  - `item_network_device.xml`: Test image (`ic_image`) and Warning (`ic_warning`) buttons with
+    `iconGravity=textStart`, 15dp icon, 5dp iconPadding.
+  - Candidate cards: `candidateIcon` is visible for every kind; `candidateIcon(kind)` maps
+    HLS/DASH -> ic_stream, VIDEO -> ic_video, AUDIO -> ic_audio.
+  - Cast options: Proxy (ic_proxy), Direct (ic_direct), Open in another app (ic_open_external).
+  - `styleToggle` also sets `button.iconTint` (black when selected, white otherwise) so the
+    Disconnect toggle icon stays visible when selected.
+- **All-displays action card (`networkActionsCard`):** all-display controls moved from below the
+  device list to a `bg_card` at the top of Check this network, directly under `networkSummary`
+  (visible only when devices are found). Inside: `ALL DISPLAYS` section label
+  (`network_actions_label`); a 2x2 grid of equal-width outlined buttons with icon above label
+  (`iconGravity=top`, 18dp icon, 4dp iconPadding, `minHeight=64dp`): `networkTestAllButton`
+  (ic_image), `networkWarningAllButton` (ic_warning), `networkStopAllButton` (ic_stop;
+  disabled while the kill switch runs), `networkBlockAllButton` (ic_block; disabled while
+  running); 1dp divider; full-width `networkDisconnectButton` (ic_link_off).
+  `networkTestStatus` sits directly below the card; `networkScanStatus`,
+  `networkDevicesContainer`, and `networkRescanButton` (ic_refresh) follow. Old `networkAllRow`
+  and `networkEmergencyRow` were removed. First attempt used half-width textStart buttons and
+  clipped "Test image to" / "Block all"; icon-top tiles fixed it (checked in the S7 screenshot).
+  `renderNetworkDevices` toggles `networkActionsCard` instead of the old rows.
+- **Video/Audio split (`MediaIntent` in util/MediaTypes.kt):**
+  `enum MediaIntent(val logLabel: String) { ANY, VIDEO, AUDIO }` plus
+  `MediaUrlMatcher.matchesIntent(kind, intent)`:
+  - VIDEO accepts `VIDEO`, `HLS`, `DASH` (not `AUDIO`).
+  - AUDIO accepts `AUDIO` only.
+  - ANY accepts all kinds (shared links where the user did not pick Video or Audio).
+  HLS/DASH count as video; audio-only HLS is not listed under Audio. `MediaUrlMatcherTest`
+  adds `intentFiltersAudioAndVideoStreams`.
+- **Sniffer (`SnifferEngine`):** `setIntent(intent)` stores `@Volatile mediaIntent` (default
+  ANY); `loadPage` logs `intent=video|audio|any`; `handleRequest` skips `detect` hits that fail
+  `matchesIntent` before dedupe/headers/candidate creation. `onPageFinished` uses
+  `autoPlayJs(mediaIntent)`: target selector `video` (VIDEO), `audio` (AUDIO), `video, audio`
+  (ANY); AUDIO uses audio/generic play selectors (no video.js/YouTube/jwplayer/fp-play
+  selectors) and never plays `<video>` tags.
+- **MainActivity:** `mediaIntent` field. Start screen Video and Audio rows clear candidates,
+  render, and call `showWebStep(share=false, mode=STREAMS, intent=VIDEO|AUDIO)`; Whole web page
+  forces ANY. `showWebStep(share, mode, intent)` sets `mediaIntent` and `sniffer.setIntent`,
+  and picks the title (`title_stream_video` Video / `title_stream_audio` Audio / `title_stream`
+  Video or audio; shared `title_choose_video` / `title_choose_audio` / `title_choose_media`),
+  URL hint (`url_hint_video`, `url_hint_audio`, `url_hint`), streams label
+  (`streamsLabelText`: `VIDEO STREAMS` / `AUDIO FILES` / `STREAMS`), and empty text
+  (`empty_streams_video_*`, `empty_streams_audio_*`). Back from Cast to WEB preserves
+  `mediaIntent`. `openUrl` rejects a direct link whose kind fails `matchesIntent`, clears
+  candidates, shows `status_intent_mismatch_video` / `_audio`, and logs
+  `Ingress: stream rejected kind=<KIND> intent=<intent>`. `addCandidate` re-checks intent.
+  Status counts use `status_video_found` / `status_audio_found` (`%1$s` count, no new plurals
+  lint warnings) and `status_no_video_found` / `status_no_audio_found`; logs `sniff page ...
+  intent=`.
+  - `handleIntent`: `mediaIntentForMime` maps HLS/DASH/video MIME to VIDEO, audio MIME to
+    AUDIO, text/plain to ANY. `openSharedUrl` handles direct links and sniffed pages in one
+    place: direct mismatch -> source step + status; direct match -> cast step; otherwise sets
+    `lastPageUrl`, calls `showWebStep(share=true, intent=...)` **before** `openUrl` so the
+    sniffer already filters the first requests. Shared text/plain pages show
+    `Choose video or audio` and all kinds.
+- **Strings:** removed `source_stream_title/desc`; added `source_video_*`, `source_audio_*`,
+  `title_stream_video/audio`, `title_choose_audio/media`, `network_actions_label`, and the
+  empty/hint/label/status/mismatch strings listed above.
+- **Verified (S7 edge, Session 25):** this work was UI and filtering only; no casts and no TV
+  commands were sent (Stop all casts confirmation was opened and Cancelled). Screenshots
+  viewed: start screen (icons + Video/Audio rows), Audio empty step, Audio result on
+  `pages/multi.html` (`AUDIO FILES`, `1 found`, `audio.m4a` only), Video result
+  (`VIDEO STREAMS`, `3 found`: `master.m3u8`, `sample.mp4`, `index.m3u8`; no `audio.m4a`),
+  shared text/plain page (`Choose video or audio`, `STREAMS`, 4 found incl. `audio.m4a`), and
+  the network action card (all labels visible). Mismatch checks via ACTION_VIEW: audio/mp4 on
+  `sample.mp4` -> `This link is not an audio file...`; video/mp4 on `audio.m4a` -> `This link
+  is not a video stream...`. Test server on localhost through `adb reverse`, then stopped.
+- **Checks:** 82 unit tests pass (`MediaUrlMatcherTest` +1); `assembleDebug` OK; lint 0 errors
+  / 23 warnings (no new warning; `TooManyViews` remains).
+- **Not verified:** audio-only HLS under Audio (excluded by design; listed under Video or
+  shared ANY); click-to-play audio pages; other screen densities / font scales for the new
+  icon rows and card; casting paths were not re-run because no cast code changed.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,

@@ -3,6 +3,85 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 25: All-displays action card, icons, Video/Audio intent split
+
+**User request:** (1) Move the action-to-all buttons to the top of Check this network and give
+them their own card. (2) Add more icons to the app so each function is easier to see. (3)
+Separate video and audio into separate options, and make the user's intent filter what the
+app looks for and grabs from pages and files.
+
+**Findings before coding:** the start screen had one **Video or audio** row opening the stream
+sniffer with no filter; `SnifferEngine` passed every `MediaUrlMatcher.detect` hit to the list
+and auto-play only ran `<video>` elements; text/plain shares opened `Choose a video`; the
+all-display and emergency buttons sat below the device list in Check this network; source rows
+had text only and candidate cards showed an icon only for audio.
+
+**Built:**
+- **Icons:** 14 new white vector drawables (`ic_video`, `ic_page`, `ic_slides`, `ic_file`,
+  `ic_screen_share`, `ic_network`, `ic_image`, `ic_link_off`, `ic_block`, `ic_refresh`,
+  `ic_stream`, `ic_proxy`, `ic_direct`, `ic_open_external`) plus existing `ic_audio`,
+  `ic_warning`, `ic_stop`. `item_source_row.xml` now has a 36dp `sourceIcon` in an outlined
+  circle; `addSourceRow` takes an icon and the seven source rows use them. Network device
+  Test image/Warning buttons, Scan again, cast options Proxy/Direct/Open, the action card
+  buttons, and candidate cards (all kinds: HLS/DASH stream icon, Video, Audio) show icons.
+  `styleToggle` also updates `iconTint` so the toggle icon flips white/black.
+- **Action card:** new `networkActionsCard` (`bg_card`) directly under the network summary,
+  visible when displays are found. Label `ALL DISPLAYS`; 2x2 equal-width icon-top tiles
+  (`iconGravity=top`, 18dp icon, 4dp padding, `minHeight=64dp`) for `networkTestAllButton`,
+  `networkWarningAllButton`, `networkStopAllButton`, `networkBlockAllButton`; 1dp divider;
+  full-width `networkDisconnectButton` (ic_link_off). `networkTestStatus` moved under the card,
+  then scan status, device list, and `networkRescanButton` (ic_refresh). Removed
+  `networkAllRow` and `networkEmergencyRow`; `renderNetworkDevices` toggles the card.
+- **Video/Audio intent:** `MediaIntent` (ANY, VIDEO, AUDIO) and
+  `MediaUrlMatcher.matchesIntent` in `util/MediaTypes.kt`: VIDEO accepts video files and
+  HLS/DASH, AUDIO accepts audio files only, ANY accepts all (shared links). `SnifferEngine`
+  adds `setIntent`, filters requests before dedupe/headers/logs, logs `intent=`, and auto-plays
+  matching elements (`video` / `audio` / both; Audio selectors skip video-specific players).
+  Start screen now has **Video** and **Audio** rows (replace `sourceStreamRow` with
+  `sourceVideoRow`/`sourceAudioRow`); both clear candidates and open the stream step with
+  their intent. `showWebStep(share, mode, intent)` sets the title, URL hint, streams label
+  (`VIDEO STREAMS` / `AUDIO FILES` / `STREAMS`) and empty message; Back from Cast keeps the
+  intent. Direct links of the wrong kind are rejected with a hint (`This link is not an audio
+  file...` / `This link is not a video stream...`; log `Ingress: stream rejected kind=...
+  intent=...`). `addCandidate` re-checks the intent. Share intents use `mediaIntentForMime`
+  and `openSharedUrl`: explicit video/audio/HLS/DASH MIME narrows; text/plain stays ANY and
+  shows `Choose video or audio` with all kinds. Shared page step is shown before `openUrl` so
+  the first requests already use the right filter. New/removed strings and empty/hint/status
+  strings updated.
+- **Unit test:** `MediaUrlMatcherTest.intentFiltersAudioAndVideoStreams` covers VIDEO, AUDIO
+  and ANY matching.
+
+**Verified (S7 edge):**
+- Start screen screenshot: circular icons on Video, Audio, Whole web page, Slides or PDF,
+  Local file, Share screen, and Check this network; Video and Audio are separate rows with
+  their own descriptions; URLs/labels update per intent (viewed `Audio` and `Video` screens).
+- First network card build clipped the half-width textStart labels ("Test image to" and
+  "Block all"); switched the four tile buttons to icon-top 64dp tiles. New screenshot shows
+  `ALL DISPLAYS`, all four full labels with icons, `Disconnect after sending`, and the device
+  rows below. Tapped Stop all casts: confirmation dialog (`Stop all casts?`, 2 displays)
+  opened and was Cancelled; no TV commands were sent.
+- Against `testpages` (localhost through `adb reverse`) on `/pages/multi.html`:
+  - **Audio** intent: `AUDIO FILES`, `1 found`, only `audio.m4a` (Audio icon); no MP4/HLS.
+    Status `1 audio file(s) detected...`.
+  - **Video** intent: `VIDEO STREAMS`, `3 found`: `master.m3u8` (HLS), `sample.mp4` (Video),
+    `index.m3u8` (HLS variant). No `audio.m4a`. Status `3 video stream(s) detected...`.
+  - **Shared text/plain** page link: title `Choose video or audio`, `STREAMS`, 4 found
+    (`sample.mp4`, `master.m3u8`, `audio.m4a`, `index.m3u8`).
+  - **Mismatch** via ACTION_VIEW: `sample.mp4` with `audio/mp4` -> source screen + `This link
+    is not an audio file. Go back and choose Video, or paste a page link.`; `audio.m4a` with
+    `video/mp4` -> `This link is not a video stream. Go back and choose Audio, or paste a
+    page link.`
+- **Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug` -> BUILD SUCCESSFUL; 82
+  unit tests pass; lint 0 errors / 23 warnings (new status strings use `%1$s` counts to avoid
+  extra PluralsCandidate warnings; `TooManyViews` remains).
+- **Cleanup:** test server stopped, `adb reverse tcp:8099` removed, app force-stopped, settings
+  `stay_on_while_plugged_in=0`, `user_rotation=0`, temp screenshots/dumps removed, Emby
+  untouched. No TVs were cast to and Guest Room TV received no commands.
+
+**Not verified:** audio-only HLS under Audio (excluded because `.m3u8` counts as video; use
+Video or a shared link); click-to-play audio pages; other screen densities/font scales for
+the new icon rows and card; casting paths (no cast code changed).
+
 ## 2026-12-31 — Session 24: Send-and-disconnect + all-display stop/block kill switch
 
 **User request:** (1) For warning messages cast to all available devices, add a cast-and-bail

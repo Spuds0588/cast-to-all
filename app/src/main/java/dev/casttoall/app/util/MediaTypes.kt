@@ -10,6 +10,13 @@ enum class MediaKind {
     AUDIO,
 }
 
+/** What the user asked to find; controls sniffer filtering, autoplay and direct-link checks. */
+enum class MediaIntent(val logLabel: String) {
+    ANY("any"),
+    VIDEO("video"),
+    AUDIO("audio"),
+}
+
 data class DetectedMedia(val kind: MediaKind, val mimeType: String)
 
 object MediaUrlMatcher {
@@ -35,6 +42,16 @@ object MediaUrlMatcher {
             "wav" -> DetectedMedia(MediaKind.AUDIO, "audio/wav")
             else -> null
         }
+    }
+
+    /**
+     * Video finds video files and HLS/DASH manifests; Audio finds audio files only. ANY keeps
+     * every castable stream (shared links where the user did not pick Video or Audio).
+     */
+    fun matchesIntent(kind: MediaKind, intent: MediaIntent): Boolean = when (intent) {
+        MediaIntent.ANY -> true
+        MediaIntent.VIDEO -> kind != MediaKind.AUDIO
+        MediaIntent.AUDIO -> kind == MediaKind.AUDIO
     }
 
     /** A readable title from the URL's last path segment, else the host. */

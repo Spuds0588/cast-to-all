@@ -8,25 +8,30 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## What it does
 
-- **Three-step wizard** — Normal launch starts with your casting sources as a short title list:
-  **Video or audio** (find a video or audio stream on a page or link), **Whole web page** (show
-  a page on the TV as slides, Chromecast only), **Slides or PDF** (show a local PDF or
-  OpenOffice Impress file as slides, swipe to flip, Chromecast only), **Local file**,
-  **Share screen**, and **Check this network** (see below). The top bar shows the broadcast-tower
-  logo. After you choose a source and what to cast, the app moves on to cast options and the
-  list of cast locations. When you share a link or file to the app, the source step is skipped: a page link
-  opens the stream picker (`Choose a video`), and a direct media link or shared file goes
-  straight to cast options and locations.
+- **Three-step wizard** — Normal launch starts with your casting sources as a short title list,
+  each with an icon: **Video** (find video files and HLS/DASH streams on a page or link),
+  **Audio** (find audio files on a page or link), **Whole web page** (show a page on the TV as
+  slides, Chromecast only), **Slides or PDF** (show a local PDF or OpenOffice Impress file as
+  slides, swipe to flip, Chromecast only), **Local file**, **Share screen**, and **Check this
+  network** (see below). The top bar shows the broadcast-tower logo. After you choose a source
+  and what to cast, the app moves on to cast options and the list of cast locations. When you
+  share a link or file to the app, the source step is skipped: a page link opens the stream
+  picker (`Choose video or audio`, or narrower when the share names video or audio), and a
+  direct media link or shared file goes straight to cast options and locations.
 - **Share sheet ingress** — Share a page link from Chrome, Firefox, Brave, or any app with a
   browser; Cast to All sniffs the page for streams. Share a local video or audio file directly.
   Share or open a PDF or OpenDocument Impress (`.odp`) file to open the slides preview
   directly.
-- **URL bar and file picker** — Paste a video/audio page or stream URL in **Video or audio**,
-  paste a page link in **Whole web page**, pick a PDF or `.odp` file in **Slides or PDF**, or
-  pick a local video/audio file in **Local file**.
-- **Stream sniffer** — A hidden WebView loads the page, watches network requests, and lists
-  detected streams (`.m3u8`, `.mp4`, `.webm`, `.mkv`, `.mpd`, audio formats) without duplicates.
-  Switch between Mobile and Desktop user agent per page.
+- **URL bar and file picker** — Paste a video page or stream URL in **Video**, an audio page or
+  stream URL in **Audio**, a page link in **Whole web page**, pick a PDF or `.odp` file in
+  **Slides or PDF**, or pick a local video/audio file in **Local file**.
+- **Stream sniffer with Video/Audio intent** — A hidden WebView loads the page, watches network
+  requests, and lists detected streams without duplicates. **Video** lists video files and
+  HLS/DASH manifests (`.mp4`, `.webm`, `.mkv`, `.mov`, `.m3u8`, `.mpd`) and skips audio files;
+  **Audio** lists audio files only (`.mp3`, `.m4a`, `.aac`, `.ogg`, `.oga`, `.flac`, `.wav`) and
+  skips video streams. Auto-play targets `<video>` elements in Video, `<audio>` elements in
+  Audio, and both for shared links. A direct link of the other kind is rejected with a hint
+  to go back and pick the right source. Switch between Mobile and Desktop user agent per page.
 - **Local proxy** — Optionally routes each stream through an on-device HTTP proxy that injects
   the captured `Referer`, `Origin`, `User-Agent`, and `Cookie` headers, adds CORS headers, and
   rewrites HLS playlists so variants, keys, and segments keep working. Each stream has a
@@ -79,22 +84,23 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   the app.
 - **Check this network** — Before you present, choose **Check this network** to see the phone's
   Wi-Fi name and IPv4 address and the castable displays found on the current network across
-  Chromecast, AirPlay, and DLNA. **Scan again** restarts discovery. On a normal app launch, a
-  quick four-second check on the start screen shows "No castable displays found on this
-  network." when nothing is found. Each display row has
-  **Test image** and **Warning** buttons: the test image is a 1280x720 black image with the
-  white broadcast-tower logo, "Cast to All", "Test image", and "If you can see this, casting
-  works."; the warning image is a 1280x720 black image with an outlined box, exclamation icon,
-  **WARNING**, and the warning text naming the Wi-Fi network.   **Test image to all** and
-  **Warning to all** send that image to every display currently listed. **Disconnect after
-  sending** closes the app's Chromecast/DLNA connections once a test or warning image has
-  loaded, without sending Stop, so the image stays up while the phone leaves the network.
-  **Stop all casts** connects once to every listed display and stops running casts (Chromecast
-  receiver apps and DLNA renderers; AirPlay is not supported). **Block all displays** does the
-  same and then shows a 1280x720 **CAST BLOCKED** message saying the previous content is
-  blocked while the administrator regains control, with advice to turn off or unplug the
-  display until it can be secured. Chromecast paths are verified; the same image path is
-  attempted for AirPlay and DLNA (untested).
+  Chromecast, AirPlay, and DLNA. On a normal app launch, a quick four-second check on the start
+  screen shows "No castable displays found on this network." when nothing is found. When
+  displays are found, an **All displays** card sits at the top of the panel with icon buttons:
+  **Test image to all** and **Warning to all** send that image to every display currently
+  listed; **Stop all casts** connects once to every listed display and stops running casts
+  (Chromecast receiver apps and DLNA renderers; AirPlay is not supported); **Block all
+  displays** does the same and then shows a 1280x720 **CAST BLOCKED** message saying the
+  previous content is blocked while the administrator regains control, with advice to turn
+  off or unplug the display until it can be secured; and **Disconnect after sending** closes
+  the app's Chromecast/DLNA connections once a test or warning image has loaded, without
+  sending Stop, so the image stays up while the phone leaves the network. The test image is a
+  1280x720 black image with the white broadcast-tower logo, "Cast to All", "Test image", and
+  "If you can see this, casting works."; the warning image is a 1280x720 black image with an
+  outlined box, exclamation icon, **WARNING**, and the warning text naming the Wi-Fi network.
+  Below the card are the scan status, the display rows (each with icon **Test image** and
+  **Warning** buttons), and **Scan again**. Chromecast paths are verified; the same image path
+  is attempted for AirPlay and DLNA (untested).
 - **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
   `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
   icon, top bar, and test image. The main screen footer shows "Logo: Denali Design · MIT · via
@@ -107,8 +113,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
     including PIN/password pairing prompts.
   - **DLNA/UPnP** — Universal fallback for older TVs, receivers, and projectors.
 - **Sign-in / session carryover** — For streams behind a login, tap **Sign in to page** in the
-  **Video or audio** step (or in **Whole web page** / shared-page view) to open the page in a
-  sign-in overlay, log in there, then tap Done. The page reloads with
+  **Video** or **Audio** step (or in **Whole web page** / shared-page view) to open the page in
+  a sign-in overlay, log in there, then tap Done. The page reloads with
   the WebView's session cookies, and the proxy sends them to the stream's host (never to other
   hosts such as CDNs).
 - **Open in another app** — One-tap handoff from the Cast options step to VLC, MX Player, or
@@ -126,14 +132,15 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## Usage
 
-1. Open the app normally and pick a source: **Video or audio**, **Whole web page**, **Slides or
-   PDF**, **Local file**, **Share screen**, or **Check this network**. (Or share a video page,
-   local media file, PDF, or `.odp` file to Cast to All from another app: sharing a page link
-   skips straight to **Choose a video**, a direct media link or media file goes straight to
-   **Cast options**, and a PDF or `.odp` opens the slides preview.)
-2. For **Video or audio**, paste the page or stream link and tap the load button, then wait
-   for the stream list to fill and tap the stream card you want. For **Whole web page**, paste
-   the page link and tap the go arrow; the page opens in a landscape preview. For **Slides or
+1. Open the app normally and pick a source: **Video**, **Audio**, **Whole web page**, **Slides
+   or PDF**, **Local file**, **Share screen**, or **Check this network**. (Or share a video
+   page, local media file, PDF, or `.odp` file to Cast to All from another app: sharing a page
+   link skips straight to **Choose video or audio**, a direct media link or media file goes
+   straight to **Cast options**, and a PDF or `.odp` opens the slides preview.)
+2. For **Video** or **Audio**, paste the page or stream link and tap the load button, then wait
+   for the stream list to fill and tap the stream card you want. **Video** lists video files
+   and HLS/DASH streams; **Audio** lists audio files only. For **Whole web page**, paste the
+   page link and tap the go arrow; the page opens in a landscape preview. For **Slides or
    PDF**, pick a `.pdf` or `.odp` file; the slides open in the landscape preview and you swipe
    left or right to flip them. For **Local file**, pick the file in the file picker.
 3. On **Cast options** (or **Cast** in the page preview), check the selected item, switch
@@ -143,28 +150,30 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
    **Cast to**.
 4. Control playback from the panel at the bottom. For AirPlay receivers that ask for a code,
    enter the PIN or password shown on the TV.
-5. If the page needs a login: tap **Sign in to page** in the **Video or audio** or **Whole web
-   page** step (or in the shared-page view), log in on the page, and tap **Done**. The page
+5. If the page needs a login: tap **Sign in to page** in the **Video**, **Audio**, or **Whole
+   web page** step (or in the shared-page view), log in on the page, and tap **Done**. The page
    reloads with your session and lists the protected streams.
 
 If a stream fails when proxied, go back to the stream and select it again to switch it to
 **Direct** (or the reverse).
 
-For audio, choose **Local file** (or share an audio file to the app) to cast a local MP3, M4A,
-or other supported audio file.
+For audio on the web, choose **Audio** on the start screen and paste the page link; for a local
+file, choose **Local file** (or share an audio file to the app) to cast a local MP3, M4A, or
+other supported audio file.
 
 To check whether a room supports casting, choose **Check this network** on the start screen.
-Wait for the display list, tap **Scan again** if needed, then tap **Test image** or **Warning**
-on one display, or **Test image to all** / **Warning to all** for every display listed. Tap
-**Disconnect after sending** first if you want to send a test or warning image and then stop
-maintaining connections to those displays. Tap **Stop casting** in the bottom panel when done.
+When displays are found, the **All displays** card is at the top of the panel: tap **Test
+image to all** / **Warning to all** for every display listed, or **Disconnect after sending**
+first if you want to send a test or warning image and then stop maintaining connections to
+those displays. Below the card, tap **Test image** or **Warning** on one display. Tap **Scan
+again** to look for displays again, and **Stop casting** in the bottom panel when done.
 
-For an emergency on the network, **Check this network** also has two all-display actions.
-**Stop all casts** asks for confirmation, then stops casts on every display listed. **Block
-all displays** asks for confirmation, stops casts on every listed display, and shows the
-blocked message on each one. Both send commands once and close their connections, so no
-connection to the displays stays open. AirPlay displays are not supported by these actions
-and are reported as failed.
+For an emergency on the network, the **All displays** card also has **Stop all casts** and
+**Block all displays**. Both ask for confirmation first. **Stop all casts** stops casts on
+every display listed. **Block all displays** stops every listed display and shows the blocked
+message on each one. Both send commands once and close their connections, so no connection
+to the displays stays open. AirPlay displays are not supported by these actions and are
+reported as failed.
 
 ## Known limitations
 
@@ -181,6 +190,10 @@ and are reported as failed.
   HLS and MP4 streams play. AirPlay has no DASH support; DLNA DASH playback is untested.
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
   local discovery. The Cast to list shows a hint when nothing is found.
+- **Video / Audio filters:** the filter uses the URL extension and stream kind. HLS and DASH
+  manifests count as video, so an audio-only HLS stream is not listed in **Audio** (it appears
+  in **Video**, and all stream kinds appear for a shared page link). Pages that need a click on
+  a custom audio player may need Desktop mode or a direct audio link.
 - **Network check / test image / warning image:** uses the same discovery as **Cast to**
   (Chromecast requires Google Play Services; guest/hotel/conference Wi-Fi and VPNs can block
   discovery). The summary shows the Wi-Fi name (when readable) and IPv4 address, or a message

@@ -42,6 +42,21 @@ class MediaUrlMatcherTest {
     }
 
     @Test
+    fun intentFiltersAudioAndVideoStreams() {
+        assertTrue(MediaUrlMatcher.matchesIntent(MediaKind.VIDEO, MediaIntent.VIDEO))
+        assertTrue(MediaUrlMatcher.matchesIntent(MediaKind.HLS, MediaIntent.VIDEO))
+        assertTrue(MediaUrlMatcher.matchesIntent(MediaKind.DASH, MediaIntent.VIDEO))
+        assertTrue(!MediaUrlMatcher.matchesIntent(MediaKind.AUDIO, MediaIntent.VIDEO))
+        assertTrue(MediaUrlMatcher.matchesIntent(MediaKind.AUDIO, MediaIntent.AUDIO))
+        assertTrue(!MediaUrlMatcher.matchesIntent(MediaKind.VIDEO, MediaIntent.AUDIO))
+        assertTrue(!MediaUrlMatcher.matchesIntent(MediaKind.HLS, MediaIntent.AUDIO))
+        assertTrue(!MediaUrlMatcher.matchesIntent(MediaKind.DASH, MediaIntent.AUDIO))
+        MediaKind.entries.forEach { kind ->
+            assertTrue(MediaUrlMatcher.matchesIntent(kind, MediaIntent.ANY))
+        }
+    }
+
+    @Test
     fun mimeForNameAndKindForMime() {
         assertEquals("video/mp4", MediaUrlMatcher.mimeForName("clip.mp4"))
         assertEquals("application/x-mpegurl", MediaUrlMatcher.mimeForName("stream.m3u8"))
