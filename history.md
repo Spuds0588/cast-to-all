@@ -3,6 +3,50 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 21: Two-display test round (test image, test video, test audio)
+
+**User permission:** for this one test round only, casting to both Basement TV and Guest Room
+TV was allowed for the test image, a test video and a test audio stream. Routine tests remain
+Basement TV only.
+
+**Tested on S7 edge API 26 + both Chromecasts (camera off; logs, UI dump/screenshot):**
+- **Test image to both:** Check this network -> `Test image to all` -> logs `test image png
+  bytes=30080 targets=2 displays: Basement TV, Guest Room TV`, `cast requested displays=2
+  google=2 ... mime=image/png`, two `castv2 connect` lines, both auth accepted, both launched
+  Default Media Receiver (Guest Room TV had one automatic LAUNCH retry), both loaded the same
+  `/img/.../1.png`, image served 4 times (twice per TV), `castv2 Basement TV status=PAUSED` and
+  `castv2 Guest Room TV status=PAUSED`; UI `Test image sent to 2 displays. Check the
+  displays.`, panel `Test image` / `Paused on 2 displays`. Stop -> `castv2 stop all (2)`,
+  stop requested both, `test image stopped (stopped)`, image channel removed.
+- **Test video to both (`sample.mp4` direct link via CAST list):** selected both rows -> check
+  marks, `Cast to 2 displays` -> `cast requested displays=2 google=2 ... mime=video/mp4`, both
+  connected/launched/loaded, proxy `stream 206 ... sample.mp4 len=1553874` twice, both
+  `status=PLAYING`. Screenshot after the clip ended showed `Connected to 2 displays`,
+  0:00/0:30. A second run: both PLAYING -> pause button -> both `status=PAUSED` (same second)
+  -> play button -> both `status=PLAYING` -> Stop -> `castv2 stop all (2)` and stop requested
+  both.
+- **Test audio to both (`audio.m4a` direct link via CAST list):** selected both -> `Cast to 2
+  displays` -> both connected/launched/loaded (`mime=audio/mp4`), both `PLAYING`, proxy
+  `served audio artwork len=10403` 4 times (twice per TV) and `stream 206 ... audio.m4a`
+  twice; screenshot showed both rows `Casting: audio.m4a` and panel `audio.m4a` / `Playing on
+  2 displays`, 0:23/1:30. Pause -> both `PAUSED`, play -> both `PLAYING`, Stop -> `castv2 stop
+  all (2)` + stop requested both.
+- **Fix found during the round:** right after stopping the video on both displays, a late
+  `RECEIVER_STATUS` with no app arrived during the 200 ms stop flush and `CastV2Client` sent
+  `LAUNCH Default Media Receiver` on Guest Room TV after stop. `handleMessage` now ignores all
+  frames once `closed` is true and `launchDefaultReceiver` also checks `closed`; after the
+  rebuild/reinstall the audio stop showed only `castv2 stop all (2)` and stop requested lines
+  (no stray LAUNCH).
+- **Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug` -> BUILD SUCCESSFUL; 78
+  tests pass; lint 0 errors / 20 warnings; APK reinstalled.
+- **Cleanup:** app force-stopped, test server stopped (port 8099 closed), `adb reverse` removed,
+  `stay_on_while_plugged_in` -> 0, `user_rotation` -> 0, `/sdcard/ui.xml` and `/tmp` test files
+  removed; Emby pid 6477 alive; 0 app services, 0 active app notifications. Target permission
+  for Guest Room TV applied to this round only; back to Basement TV only.
+
+**Not verified in this round:** DLNA multi-renderer and AirPlay (no receivers); warning image
+to both displays (not in the allowed test list); TV picture by eye (camera off).
+
 ## 2026-12-31 — Session 20: Warning image + multi-display casting
 
 **User request:** (1) add a warning message image that can be sent to castable displays: an

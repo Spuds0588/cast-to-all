@@ -780,7 +780,9 @@
     MEDIA_STATUS handling (PLAYING/PAUSED/BUFFERING/LOADING/IDLE/ERROR), 1 s GET_STATUS poll,
     5 s heartbeat PING, PLAY/PAUSE/SEEK/STOP, receiver STOP then socket close on stop.
     `LAUNCH_ERROR` (except `NOT_FOUND`/`INVALID_PARAMS`) is retried up to 2 times, 1.2 s apart,
-    because the first launch right after a previous stop can return `SYSTEM_ERROR`.
+    because the first launch right after a previous stop can return `SYSTEM_ERROR`. After
+    stop/close (`closed = true`), `handleMessage` ignores incoming frames so a late
+    `RECEIVER_STATUS` cannot relaunch the receiver (Session 21 fix).
   - `CastV2Discovery(context)`: Android `NsdManager` mDNS on `_googlecast._tcp` in scan cycles —
     discover for 1.6 s, call `stopServiceDiscovery` and wait for `onDiscoveryStopped` (up to
     700 ms), settle 150 ms, then resolve services one at a time (3 attempts, 300 ms apart).
@@ -853,13 +855,24 @@
   removed, `Cast: castv2 stop all (1)`. After the fixes, fresh start logs `mDNS found Basement
   TV ...` and `mDNS found Guest Room TV ...` with no resolve failures, Home stop has no
   cancellation noise. 78 unit tests pass; lint 0 errors / 20 warnings.
-- **Not verified:** simultaneous casting to 2+ displays (only Basement TV may be cast to;
-  Guest Room TV is off-limits for tests); DLNA multi-renderer and AirPlay paths (no such
-  receivers on the LAN); test/warning images over DLNA/AirPlay; raw CASTV2 pause/play/seek via
-  panel controls (pause/play taps missed after the 30 s clip ended; stop worked; the methods
-  are wired); TV picture by eye (camera off; fetched PNGs/UI logs used); SSID fallback on
-  Android 8.1+ without location permission; multi-display keep-alive label `N displays`
-  (code path only).
+- **Session 21 two-display test round (user allowed Guest Room TV + Basement TV for this round
+  only):** `Test image to all` sent the test image to both at once (`cast requested displays=2
+  google=2`, image served twice by each TV, both PAUSED, UI `Test image sent to 2 displays.
+  Check the displays.` + panel `Paused on 2 displays`), Stop clean (`castv2 stop all (2)`).
+  `sample.mp4` selected on both displays via the CAST list -> both PLAYING (proxy stream 206
+  twice), pause -> both PAUSED, play -> both PLAYING, stop all (2). `audio.m4a` on both ->
+  both PLAYING, audio artwork fetched by both (`served audio artwork len=10403` four times),
+  screenshot `Playing on 2 displays` and both rows `Casting: audio.m4a`, pause/play both, stop
+  all (2). Fixed `CastV2Client` ignoring messages after stop so a late receiver status no
+  longer relaunches the receiver (stray `launching Default Media Receiver` log after stop was
+  seen before the fix and absent after). 78 tests pass, lint 0 errors / 20 warnings.
+- **Not verified:** DLNA multi-renderer and AirPlay paths (no such receivers on the LAN);
+  test/warning images over DLNA/AirPlay; warning image sent to 2+ displays (Session 21 round
+  covered test image, test video and test audio only); raw CASTV2 seek via panel (pause, play
+  and stop verified on 2 displays in Session 21); TV picture by eye (camera off; fetched PNGs
+  and receiver status/UI used); SSID fallback on Android 8.1+ without location permission;
+  multi-display keep-alive label `N displays` (code path only; panel showed `Playing` /
+  `Paused on 2 displays`).
 
 ## 4. Logging & Diagnostics Rules
 
@@ -911,7 +924,10 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
   - **CAST TARGET RULE: use only "Basement TV" (the primary test Chromecast) for all
     casting tests. Never cast to any other receiver (including other Chromecasts on the LAN)
     without asking the user first.** The network check list also shows other LAN displays
-    (e.g. Guest Room TV): never tap those rows; tap only Basement TV.
+    (e.g. Guest Room TV): never tap those rows; tap only Basement TV. Exception on record:
+    Session 21 had one-time user permission to include Guest Room TV for a single test round
+    (test image, test video, test audio); after that round the rule is Basement TV only unless
+    the user allows otherwise again.
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
   (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Do not push, force-push, or
   rewrite history without the user's request; never commit `local.properties`, keystores,

@@ -217,9 +217,10 @@ designated test Chromecast).
    `image channel removed`, `Cast: castv2 stop all (1)`).
 4. Multi-display note: with two or more displays selected the app opens one CASTV2 session per
    Chromecast (and one DLNA session per renderer) and loads the same URL/image on each; screens
-   are not synchronized. Casting to two displays at the same time has not been device-tested
-   (only one test Chromecast is allowed for tests). AirPlay casts to the first AirPlay receiver
-   only; **Share screen** is single-display.
+   are not synchronized. Verified on two Chromecasts (Basement TV and Guest Room TV, in a test
+   round the user approved) for **Test image to all**, `sample.mp4` and `audio.m4a` on both
+   displays at once, including pause, play and Stop; DLNA multi-renderer and AirPlay remain
+   untested. For routine tests, cast only to the designated test display.
 
 ## Live screen share test (phone)
 

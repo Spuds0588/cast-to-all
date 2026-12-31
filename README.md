@@ -169,13 +169,13 @@ on one display, or **Test image to all** / **Warning to all** for every display 
 - **Multiple displays:** casts go out to each display separately over the same Wi-Fi network,
   so screens are not kept in sync (each receiver buffers and starts on its own). Chromecast
   multi-display uses a direct CASTV2 client (TLS, Default Media Receiver) with mDNS discovery
-  via Android NSD; only single-display Chromecast casting (media, page slides, test image,
-  warning image) and the multi-select UI are verified on device — casting to two displays at
-  the same time is untested, and DLNA multi-renderer playback is untested (no DLNA receiver on
-  the test LAN). AirPlay casts to one receiver at a time (if several AirPlay receivers are
-  selected, the app casts to the first and logs it), and Share screen is single-display. On
-  Android 8.1+ the Wi-Fi name needs location permission; without it the warning image says
-  "this Wi-Fi network" (Android 8.0 reads the name without that permission).
+  via Android NSD. Two-Chromecast casting is verified for the test image, a test video and
+  test audio (with pause, play and stop); DLNA multi-renderer playback and AirPlay multiple
+  receivers are untested (no DLNA or AirPlay receiver on the test LAN), and the warning image
+  was only tested on one display. AirPlay casts to one receiver at a time (if several AirPlay
+  receivers are selected, the app casts to the first and logs it), and Share screen is
+  single-display. On Android 8.1+ the Wi-Fi name needs location permission; without it the
+  warning image says "this Wi-Fi network" (Android 8.0 reads the name without that permission).
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
 - **Audio-only HLS** is wrapped on the proxy: each audio segment is muxed with a still H.264
   video track (black screen, white headphones icon) and served as MPEG-TS, so Chromecast shows

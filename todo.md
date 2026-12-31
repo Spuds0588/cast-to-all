@@ -371,7 +371,7 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
-## Phase 9 — Multi-display casting & warning image (done, Session 20)
+## Phase 9 — Multi-display casting & warning image (done, Session 20; two-display test round Session 21)
 
 - [x] **Warning image:** `pagecast/WarningImage.kt` builds a 1280x720 PNG (black background,
       thin outer frame, rounded outlined warning box with exclamation triangle + `WARNING`,
@@ -418,13 +418,21 @@
       each served twice + PAUSED, Back stop clean (`castv2 stop all`). Fresh discovery found
       Basement TV and Guest Room TV with no resolve failures; Home stop has no cancellation
       noise. 78 unit tests pass; assembleDebug OK; lint 0 errors / 20 warnings.
-- [ ] **Not verified:** simultaneous casting to 2+ displays (only Basement TV may be cast to in
-      tests; Guest Room TV is off-limits); DLNA multi-renderer sessions (no DLNA receiver on
-      this LAN); AirPlay and multi-AirPlay selection; warning/test image over DLNA/AirPlay;
-      raw CASTV2 pause/play/seek via panel controls (pause/play taps landed off-target after
-      the 30 s clip ended; stop verified); TV picture by eye (camera off; fetched PNGs viewed);
-      SSID fallback on Android 8.1+ without location permission; multi-display keep-alive
-      label `N displays` (code path only). Displays are intentionally not kept in sync.
+- [x] **Two-display test round (Session 21, user allowed Basement TV + Guest Room TV for this
+      round only):** **Test image to all** -> `cast requested displays=2 google=2`, image served
+      twice per TV, both `PAUSED`, UI `Test image sent to 2 displays. Check the displays.`,
+      panel `Paused on 2 displays`, Stop -> `castv2 stop all (2)`; `sample.mp4` on both ->
+      both `PLAYING` (proxy 206 twice), pause -> both `PAUSED`, play -> both `PLAYING`, stop
+      all clean; `audio.m4a` on both -> both `PLAYING`, artwork served on both (4 fetches),
+      screenshot `Playing on 2 displays` + both rows `Casting: audio.m4a`, pause/play both,
+      stop all clean. Fixed `CastV2Client` to ignore frames after stop (no stray receiver
+      relaunch after stop). 78 tests pass, lint 0 errors / 20 warnings.
+- [ ] **Not verified:** DLNA multi-renderer sessions (no DLNA receiver on this LAN); AirPlay
+      and multi-AirPlay selection; warning/test image over DLNA/AirPlay; warning image to 2+
+      displays (Session 21 covered the test image only); raw CASTV2 seek via panel; TV picture
+      by eye (camera off; fetched PNGs + receiver status/UI used); SSID fallback on Android
+      8.1+ without location permission; multi-display keep-alive label `N displays` (code path
+      only). Displays are intentionally not kept in sync.
 
 ## Phase 8 — Broadcast tower logo & Check this network test image (done, Session 19)
 
@@ -595,12 +603,13 @@ third-party dependencies where possible.
   on Android 8.1+ without location permission is code-path only; the logo is a third-party
   MIT asset — keep the in-app footer credit and `THIRD_PARTY_NOTICES.md` /
   `branding/README.md` in sync.
-- **Phase 9 follow-ups:** simultaneous multi-display casting, DLNA multi-renderer, AirPlay,
-  and warning/test images over DLNA/AirPlay remain untested on hardware (only one test
-  Chromecast allowed; no DLNA/AirPlay receivers on the LAN). Displays are not synchronized
-  (each receiver buffers and starts independently). Raw CASTV2 pause/play/seek panel taps were
-  not confirmed on device (stop was); the 30 s test clip ended during the control check.
-  Keep the UI to one AirPlay receiver and single-display Share screen.
+- **Phase 9 follow-ups:** two-Chromecast simultaneous casting is verified (Session 21) for
+  the test image, test video and test audio, including pause/play/stop. DLNA multi-renderer,
+  AirPlay, warning/test images over DLNA/AirPlay, and the warning image on 2+ displays remain
+  untested (no DLNA/AirPlay receivers on the LAN; Session 21 allowed only the test image, test
+  video and test audio on Guest Room TV for that round). Displays are not synchronized (each
+  receiver buffers and starts independently). Raw CASTV2 seek was not exercised. Keep the UI
+  to one AirPlay receiver and single-display Share screen.
 - 20 lint warnings accepted for v1 (dependency/tool updates, UseKtx style suggestions,
   targetSdk notice, overdraw, plurals, locked orientation); revisit only if moving to release
   hardening.

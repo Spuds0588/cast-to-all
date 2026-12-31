@@ -262,6 +262,7 @@ class CastV2Client(
     }
 
     private fun handleMessage(message: CastV2Message) {
+        if (closed) return
         when (message.namespace) {
             NS_DEVICE_AUTH -> {
                 if (!authDone) {
@@ -348,6 +349,7 @@ class CastV2Client(
     }
 
     private fun launchDefaultReceiver() {
+        if (closed) return
         val now = System.currentTimeMillis()
         if (now - launchRequestedAt < 1500L) return
         sendLaunch()
