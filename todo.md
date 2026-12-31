@@ -371,6 +371,33 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 20 — Remove Disconnect after sending toggle (done, Session 32)
+
+- [x] **UI/resources:** removed `networkDisconnectButton` and the divider above it from the
+      `networkActionsCard` in `activity_main.xml`; removed string
+      `network_disconnect_after_send`; deleted unused `drawable/ic_link_off.xml`.
+- [x] **State/behavior (`MainActivity`):** removed `networkDisconnectSelected` and the toggle
+      click/style code; `sendWarningToAll(bail)` calls `sendNetworkImage(...,
+      disconnectAfterSend = bail, keepConnectionAll = !bail)`; `sendNetworkImage` parameter is
+      now `disconnectAfterSend: Boolean = false` (was `disconnectOverride`). Single-display
+      Test image/Warning and **Test image to all** always keep their connections open; only
+      **Warning to all (and bail)** detaches after sending (existing detach and 5 s channel keep
+      unchanged).
+- [x] **Checks:** 98 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23 warnings.
+- [x] **Verified on S7 edge (debug APK, Session 32; Basement TV only; Guest Room TV never
+      selected or cast to):** the network card showed Test image to all, both warning-all
+      buttons, Stop all casts, Block all displays, Audit displays and no Disconnect after
+      sending button; single **Test image** on Basement TV reached `PAUSED` with no
+      detach/disconnect log, and bottom Stop casting ended it cleanly (`castv2 stop all (1)`, `test
+      image stopped (stopped)`); cleanup restored settings, removed adb forward/reverse and
+      temp files; Emby alive; port 8099 closed.
+- [ ] **Not verified after removal:** **Warning to all (and bail)** was not run again because it
+      sends the warning to every listed display and Guest Room TV is not allowed without
+      one-time permission; its detach code path is unchanged from earlier verified sessions.
+      Per-display stop of a detached external image was verified in Session 31 with the
+      now-removed toggle; after Session 32 only Warning to all (and bail) leaves a detached
+      image.
+
 ## Phase 19 — Per-display Stop cast + Block display (done, Session 31)
 
 - [x] **Row UI (`item_network_device.xml`, `MainActivity`):** each network display row gets a

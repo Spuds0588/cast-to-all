@@ -205,7 +205,7 @@ start screen shows `No castable displays found on this network.` when no display
    and IPv4 address (or a not-on-Wi-Fi hint). When displays are found across Chromecast,
    AirPlay, and DLNA, an `ALL DISPLAYS` card at the top holds icon buttons **Test image to
    all**, **Warning to all (and bail)**, **Warning to all (keep connection)**, **Stop all
-   casts**, **Block all displays**, and **Disconnect after sending**. A **Stop broadcast to
+   casts**, and **Block all displays**. A **Stop broadcast to
    all displays** button appears in the card only while a kept warning broadcast is active.
    While a stop or block service is on, **Turn off stop service** / **Turn off block service**
    appears under the stop/block tiles and every other network action is disabled. Below the
@@ -248,11 +248,11 @@ start screen shows `No castable displays found on this network.` when no display
    <name> (<protocol>)` and one `test image sent gen=1 bytes=... -> <name> (<protocol>)` per
    display, `Cast: cast requested displays=N ... mime=image/png perDisplay=true`, and one
    `castv2 connect` per Chromecast. The warning buttons work as follows:
-   - **Warning to all (and bail):** sets **Disconnect after sending** on and forces the bail
-     path. Logs: `PageCast: warning image disconnect after send requested displays=N`, then
-     the send-and-disconnect logs. The image stays on screen; connections close.
-   - **Warning to all (keep connection):** sets **Disconnect after sending** off and keeps
-     the connections. Logs: `PageCast: warning image keep connection requested displays=N`.
+   - **Warning to all (and bail):** sends the warning and disconnects automatically; there is
+     no toggle. Logs: `PageCast: warning image disconnect after send requested displays=N`,
+     then the send-and-disconnect logs. The image stays on screen; connections close.
+   - **Warning to all (keep connection):** keeps the connections. Logs: `PageCast: warning
+     image keep connection requested displays=N`.
      When all targets load, the status says `Warning image sent to N displays. Connections
      are kept open. Tap Stop broadcast to all displays when done.` and **Stop broadcast to
      all displays** appears in the card. Tap it to end the broadcast: logs `PageCast: warning
@@ -260,13 +260,15 @@ start screen shows `No castable displays found on this network.` when no display
      castv2 stop all (N)`, `CastV2: stop requested <ip>`, `Proxy: image channel removed`; UI
      shows `Stopped the warning broadcast on all displays.` and the button hides. Bottom **Stop
      casting** also ends the kept broadcast and shows the same stopped status.
-6. **Disconnect after sending:** the toggle controls **Test image to all** and single-display
-   Test image / Warning sends (tapping a warning-to-all button also moves it to match that
-   choice). After every target confirms, logs show `PageCast: ... send-and-disconnect
-   confirmed=N failed=N` and `Cast: castv2 detach (N) without stop`; the image channel (or all
-   per-display test image channels) is removed 5 s later. UI shows `Sent to <name> and disconnected. The image stays on screen until
-   replaced or restarted.` The receiver stays on the image (`PAUSED` in a CASTV2 status probe)
-   after the phone disconnects or the app is killed.
+6. **Send-and-disconnect (Warning to all and bail):** there is no Disconnect toggle. When
+   **Warning to all (and bail)** is used and every target confirms or fails, logs show
+   `PageCast: warning image disconnect after send requested displays=N`, `PageCast: ... send-and-disconnect
+   confirmed=N failed=N`, and `Cast: castv2 detach (N) without stop`; the warning image channel
+   is removed 5 s later. UI shows `Sent to N displays and disconnected. Loaded images stay on
+   screen until replaced or restarted.` (or the single-target/partial text). The receiver stays
+   on the image (`PAUSED` in a CASTV2 status probe) after the phone disconnects or the app is
+   killed. Single-display sends and **Test image to all** keep their connections and do not
+   detach.
 7. **Stop all casts / Block all displays:** these buttons start a running foreground service
    for every display in the list at that moment. Only use them when every listed display is
    meant to be protected; for Guest Room TV or other displays, ask the user first. Both show a
@@ -306,13 +308,14 @@ start screen shows `No castable displays found on this network.` when no display
      Basement TV ok=true hadCast=true`, `PageCast: cast session ended; stopping test image`,
      `PageCast: test image stopped (stopped)`. UI shows `Stopped the cast on Basement TV.` and
      **Stop cast** hides.
-   - Disconnected image (one-shot path): turn on **Disconnect after sending**, tap **Test
-     image** on Basement TV, and wait for `Cast: castv2 detach (1) without stop`. Within about
-     4 seconds the read-only check sees the receiver still showing the image and **Stop cast**
-     appears on the Basement TV row. Tap it. Logs: `Cast: device stop requested Basement TV
-     (GOOGLE_CAST) own=false`, `CastV2: kill switch stop <ip> apps=1 cleared=true`, `Cast:
-     device stop result Basement TV ok=true hadCast=true`; UI shows `Stopped the cast on
-     Basement TV.` and **Stop cast** hides. Turn off **Disconnect after sending** when done.
+   - External cast check (only when every listed display is approved for a warning): tap
+     **Warning to all (and bail)** and wait for `Cast: castv2 detach (N) without stop`. Within
+     about 4 seconds the read-only check sees the warning on each receiver and **Stop cast**
+     appears; tapping **Stop cast** on Basement TV stops it with `Cast: device stop requested
+     Basement TV (GOOGLE_CAST) own=false`, `CastV2: kill switch stop <ip> apps=1 cleared=true`,
+     `Cast: device stop result Basement TV ok=true hadCast=true`; UI shows `Stopped the cast
+     on Basement TV.` and **Stop cast** hides. Do not use this step unless Guest Room TV or
+     other listed displays may receive the warning.
    - Block one display: tap **Block display** on the Basement TV row. The dialog title is
      `Block this display?` and the body names `Basement TV`. Confirm **Start block service**.
      Logs: `Cast: guard service start requested mode=block displays=1 device=Basement TV`,
@@ -327,7 +330,7 @@ start screen shows `No castable displays found on this network.` when no display
 9. Tap **Stop casting** in the bottom panel for a normal (non-kept-all) send. Expected logs:
    `PageCast: warning image stopped (stopped)` or `test image stopped (stopped)`, `Proxy:
    image channel removed`, `Cast: castv2 stop all (N)`, `CastV2: stop requested <ip>`; the UI
-   shows `Warning image stopped.` (or `Test image stopped.`). With Disconnect after sending,
+   shows `Warning image stopped.` (or `Test image stopped.`). For **Warning to all (and bail)**,
    the status says it was sent and disconnected instead; Stop all casts can clear the displays
    later. For a stop or block service, turn it off from the card (see step 7). For a kept
    warning broadcast, see step 5's stop message.

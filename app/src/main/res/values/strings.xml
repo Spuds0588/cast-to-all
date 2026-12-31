@@ -61,7 +61,6 @@
     <string name="network_warning_kept">Warning image sent to %1$s display. Connections are kept open. Tap Stop broadcast to all displays when done.</string>
     <string name="network_warning_kept_many">Warning image sent to %1$s displays. Connections are kept open. Tap Stop broadcast to all displays when done.</string>
     <string name="network_warning_kept_stopped">Stopped the warning broadcast on all displays.</string>
-    <string name="network_disconnect_after_send">Disconnect after sending</string>
     <string name="network_stop_all">Stop all casts</string>
     <string name="network_block_all">Block all displays</string>
     <string name="network_stop_confirm_title">Start stop service?</string>

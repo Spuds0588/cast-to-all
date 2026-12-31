@@ -149,7 +149,6 @@ class MainActivity : AppCompatActivity() {
     private var networkSendTargets: List<CastDestination> = emptyList()
     private val networkSendConfirmed = HashSet<String>()
     private val networkSendFailed = LinkedHashMap<String, String>()
-    private var networkDisconnectSelected = false
     private var networkSendDisconnect = false
     private var networkSendKeepAll = false
     private var networkSendDetached = false
@@ -582,11 +581,6 @@ class MainActivity : AppCompatActivity() {
         binding.networkWarningAllBailButton.setOnClickListener { sendWarningToAll(bail = true) }
         binding.networkWarningAllKeepButton.setOnClickListener { sendWarningToAll(bail = false) }
         binding.networkStopBroadcastButton.setOnClickListener { stopKeptWarningBroadcast() }
-        binding.networkDisconnectButton.setOnClickListener {
-            networkDisconnectSelected = !networkDisconnectSelected
-            styleToggle(binding.networkDisconnectButton, networkDisconnectSelected)
-        }
-        styleToggle(binding.networkDisconnectButton, false)
         binding.networkStopAllButton.setOnClickListener { confirmKillSwitch(blockAll = false) }
         binding.networkBlockAllButton.setOnClickListener { confirmKillSwitch(blockAll = true) }
         binding.networkGuardOffButton.setOnClickListener {
@@ -599,12 +593,10 @@ class MainActivity : AppCompatActivity() {
     /** Warning to all: bail after sending, or keep the connections and offer a stop button. */
     private fun sendWarningToAll(bail: Boolean) {
         if (discoveryUi.devices.isEmpty()) return
-        networkDisconnectSelected = bail
-        styleToggle(binding.networkDisconnectButton, bail)
         sendNetworkImage(
             devices = discoveryUi.devices,
             kind = NetworkImageKind.WARNING,
-            disconnectOverride = bail,
+            disconnectAfterSend = bail,
             keepConnectionAll = !bail,
         )
     }
@@ -1139,7 +1131,6 @@ class MainActivity : AppCompatActivity() {
         binding.networkTestAllButton.isEnabled = !guardActive
         binding.networkWarningAllBailButton.isEnabled = !guardActive
         binding.networkWarningAllKeepButton.isEnabled = !guardActive
-        binding.networkDisconnectButton.isEnabled = !guardActive
         binding.networkStopAllButton.isEnabled = !guardActive
         binding.networkBlockAllButton.isEnabled = !guardActive
         binding.networkGuardOffButton.visibility = if (guardActive) View.VISIBLE else View.GONE
@@ -1211,7 +1202,7 @@ class MainActivity : AppCompatActivity() {
     private fun sendNetworkImage(
         devices: List<CastDevice>,
         kind: NetworkImageKind,
-        disconnectOverride: Boolean? = null,
+        disconnectAfterSend: Boolean = false,
         keepConnectionAll: Boolean = false,
     ) {
         if (devices.isEmpty()) return
@@ -1233,7 +1224,7 @@ class MainActivity : AppCompatActivity() {
         networkSendTargets = devices.map { CastDestination(it.protocol, it) }
         networkSendConfirmed.clear()
         networkSendFailed.clear()
-        networkSendDisconnect = disconnectOverride ?: networkDisconnectSelected
+        networkSendDisconnect = disconnectAfterSend
         networkSendKeepAll = keepConnectionAll
         networkSendDetached = false
         networkSendAirplayKept = false

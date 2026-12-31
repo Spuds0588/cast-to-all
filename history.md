@@ -3,6 +3,46 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 32: Remove Disconnect after sending toggle
+
+**User request:** remove the Disconnect after sending button; disconnect behavior should come
+from the send-warning choices, not a user toggle.
+
+**Built:**
+- **UI/resources:** removed `networkDisconnectButton` and the divider above it from
+  `networkActionsCard` in `activity_main.xml`; removed string
+  `network_disconnect_after_send`; deleted unused `drawable/ic_link_off.xml`.
+- **Behavior (`MainActivity`):** removed `networkDisconnectSelected` and the toggle
+  click/style code along with `networkDisconnectButton.isEnabled`.
+  `sendWarningToAll(bail)` now calls `sendNetworkImage(devices, WARNING, disconnectAfterSend =
+  bail, keepConnectionAll = !bail)`. `sendNetworkImage` parameter renamed from
+  `disconnectOverride` to `disconnectAfterSend: Boolean = false`; `networkSendDisconnect =
+  disconnectAfterSend`. Single-display Test image/Warning and **Test image to all** now always
+  keep their connections open (can be stopped with **Stop casting** or per-row **Stop cast**);
+  only **Warning to all (and bail)** detaches after sending. Existing detach logic, 5 s channel
+  keep, status strings, and warning-to-all keep behavior are unchanged.
+- **Checks:** 98 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23 warnings.
+
+**Verified (S7 edge, API 26, debug APK, Session 32; Basement TV only; Guest Room TV never
+selected or cast to):**
+- Network panel card listed Test image to all, Warning to all (and bail), Warning to all (keep
+  connection), Stop all casts, Block all displays, Audit displays, with no Disconnect after
+  sending button or leftover divider.
+- Single **Test image** on Basement TV logged `test image png bytes=37320 targets=Basement TV`,
+  reached `Cast: castv2 Basement TV status=PAUSED`, kept its connection (no `detach` or
+  `disconnect after send` log), and bottom **Stop casting** ended it cleanly (`Cast: castv2
+  stop all (1)`, `PageCast: test image stopped (stopped)`).
+- Final APK installed and launched; app force-stopped; settings restored
+  (`stay_on_while_plugged_in=0`, `user_rotation=0`, `accelerometer_rotation` unchanged 0);
+  adb forward/reverse removed; `/sdcard/window.xml` and `/tmp/cta_*` removed; Emby pid 6477
+  alive and phone port 8099 closed.
+
+**Not verified:** **Warning to all (and bail)** was not run again after removal because it
+sends the warning to every listed display and Guest Room TV is not allowed without one-time
+permission; its detach path is unchanged and was verified on Chromecast in Sessions 24/30.
+Per-display stop of a detached image was verified in Session 31 with the now-removed toggle;
+after Session 32 only Warning to all (and bail) leaves a detached image.
+
 ## 2026-12-31 — Session 31: Per-display Stop cast and Block display
 
 **User request:** add a Stop cast or Block display button to each device on the network panel;

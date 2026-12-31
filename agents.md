@@ -980,6 +980,10 @@
 
 ## 3l. Send-and-Disconnect + All-Display Kill Switch (Session 24, verified)
 
+> Session 32 removed the **Disconnect after sending** toggle; send-and-disconnect now applies
+> only to **Warning to all (and bail)**. See section 3t. The detach mechanics below are
+> unchanged.
+
 - **Send-and-disconnect (`MainActivity`, `PageCastController`, `CastManager.detach`,
   `CastV2Pool.detach`, `DlnaBackend.detachAll`):** Check this network has a toggle button
   `Disconnect after sending` (outlined small style toggled with `styleToggle`; applies to Test
@@ -1162,19 +1166,22 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   `networkStopBroadcastButton` (`Stop broadcast to all displays`, `Widget.CastToAll.Button.
   Primary.Small`, white fill, `ic_stop` tinted black, initially `gone`) sits under the keep
   button. `networkStopAllButton`/`networkBlockAllButton` stay as the 2-tile icon-top row;
-  divider + `networkDisconnectButton` unchanged. Card grows by about one row plus the stop
-  button when it appears; all labels fit on one line at 720x1280 (screenshot checked).
-- **MainActivity state:** `networkSendKeepAll` (false for all other sends).
-  `sendWarningToAll(bail)` sets `networkDisconnectSelected = bail` and restyles the toggle,
-  then calls `sendNetworkImage(devices, WARNING, disconnectOverride = bail,
-  keepConnectionAll = !bail)`. Thus the toggle shows the last warning-to-all choice and still
-  controls Test image to all and single-display Test image/Warning sends. `sendNetworkImage`
-  gained `disconnectOverride: Boolean?` and `keepConnectionAll: Boolean`; the coroutine guard
-  also checks keep/disconnect mode; logs `PageCast: <kind> keep connection requested
-  displays=N` or `<kind> disconnect after send requested displays=N`. `updateNetworkActionButtons`
-  shows `networkStopBroadcastButton` only when `networkSendKeepAll && networkSendKind != null`
-  and disables it during the kill switch; `clearNetworkSend` resets `networkSendKeepAll` and
-  refreshes the buttons.
+  divider + `networkDisconnectButton` (both removed in Session 32; see section 3t). Card grows
+  by about one row plus the stop button when it appears; all labels fit on one line at
+  720x1280 (screenshot checked in Session 26).
+- **MainActivity state (updated Session 32):** `networkSendKeepAll` is false for all other
+  sends. `sendWarningToAll(bail)` calls `sendNetworkImage(devices, WARNING,
+  disconnectAfterSend = bail, keepConnectionAll = !bail)`. Thus only **Warning to all (and
+  bail)** disconnects after sending; **Warning to all (keep connection)** keeps connections
+  and offers **Stop broadcast to all displays**. Single-display Test image/Warning and **Test
+  image to all** call `sendNetworkImage` with default `disconnectAfterSend = false` and keep
+  their connections; the `Disconnect after sending` toggle and `networkDisconnectSelected`
+  were removed in Session 32. `sendNetworkImage` takes `disconnectAfterSend: Boolean = false`
+  and `keepConnectionAll: Boolean`; the coroutine guard also checks keep/disconnect mode;
+  logs `PageCast: <kind> keep connection requested displays=N` or `<kind> disconnect after
+  send requested displays=N`. `updateNetworkActionButtons` shows `networkStopBroadcastButton`
+  only when `networkSendKeepAll && networkSendKind != null` and disables it during the kill
+  switch; `clearNetworkSend` resets `networkSendKeepAll` and refreshes the buttons.
 - **Status and stop flow:** keep-all success (`pending <= 0`, confirmed non-empty, no failures)
   shows `network_warning_kept` / `network_warning_kept_many` ("Warning image sent to N
   display(s). Connections are kept open. Tap Stop broadcast to all displays when done.");
@@ -1619,8 +1626,9 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   Basement TV showed **Stop cast** on Basement TV only; tapping logged `device stop requested
   Basement TV (GOOGLE_CAST) own=true`, `castv2 stop devices (1)`, `device stop result Basement
   TV ok=true hadCast=true`; PageCast `test image stopped (stopped)`; UI `Stopped the cast on
-  Basement TV.`; button hid. With **Disconnect after sending**, a Basement TV test image
-  detached (`castv2 detach (1) without stop`); the 4 s read-only check showed **Stop cast** on
+  Basement TV.`; button hid. With **Disconnect after sending** (the Session 31 toggle, removed
+  in Session 32), a Basement TV test image detached (`castv2 detach (1) without stop`); the
+  4 s read-only check showed **Stop cast** on
   Basement TV only; tapping logged `own=false`, `CastV2: kill switch stop <ip> apps=1
   cleared=true`, `device stop result ... ok=true hadCast=true`; UI `Stopped the cast on
   Basement TV.`; button hid. **Block display** on Basement TV dialog named Basement TV;
@@ -1638,6 +1646,42 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   display keeps casting (Guest Room TV was not used); an external sender other than a
   disconnected image left by this app; two-display per-device stop/block; AirPlay block still
   fails with the existing unsupported error from the guard service.
+
+## 3t. Removed Disconnect-After-Sending Toggle (Session 32, verified UI)
+
+- **Removed UI/resources:** `activity_main.xml` no longer has `networkDisconnectButton` or
+  the divider above it inside `networkActionsCard`; `strings.xml` drops
+  `network_disconnect_after_send`; unused `drawable/ic_link_off.xml` deleted. The card ends
+  with `networkAuditButton`; **Stop broadcast to all displays** still appears only while a
+  kept warning broadcast is active. The per-row **Stop cast** button (Session 31) is
+  unchanged.
+- **MainActivity:** removed `networkDisconnectSelected`, the toggle click/style code, and
+  `networkDisconnectButton.isEnabled`; `sendWarningToAll(bail)` calls
+  `sendNetworkImage(devices, WARNING, disconnectAfterSend = bail, keepConnectionAll = !bail)`.
+  `sendNetworkImage` parameter renamed from `disconnectOverride` to `disconnectAfterSend:
+  Boolean = false`; `networkSendDisconnect = disconnectAfterSend`. Single Test image/Warning
+  and Test image to all always set `networkSendDisconnect = false` and keep connections open
+  (stopped by **Stop casting** or per-row **Stop cast**). Warning-to-all bail still logs
+  `PageCast: warning image disconnect after send requested displays=N` and uses the unchanged
+  detach path (`CastManager.detach`, `PageCastController.stop(keepImageMs = 5000)`, 5 s
+  channel keep); warning-to-all keep is unchanged.
+- **Verified (S7 edge, API 26, debug APK, Session 32; Basement TV only; Guest Room TV never
+  selected or cast to):** 98 tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23
+  warnings. Network panel card showed Test image to all, Warning to all (and bail), Warning to
+  all (keep connection), Stop all casts, Block all displays, Audit displays and no
+  Disconnect after sending button or leftover divider; single **Test image** on Basement TV
+  sent png 37320 bytes, loaded `Cast: castv2 Basement TV status=PAUSED`, had no
+  `detach`/`disconnect after send` log, and bottom **Stop casting** logged `Cast: castv2 stop
+  all (1)` and `PageCast: test image stopped (stopped)`. App force-stopped; settings restored
+  (`stay_on_while_plugged_in=0`, `user_rotation=0`, `accelerometer_rotation` unchanged 0);
+  adb forward/reverse removed; `/sdcard/window.xml` and `/tmp/cta_*` removed; Emby pid 6477
+  alive; phone port 8099 closed.
+- **Not verified after removal:** **Warning to all (and bail)** was not run again because it
+  sends the warning to every listed display and Guest Room TV is not allowed without one-time
+  permission; its detach/keep code path is unchanged and was verified on Chromecast earlier
+  (sections 3l/3n). Per-display stop of a detached image was verified in Session 31 with the
+  now-removed toggle; after Session 32, only Warning to all (and bail) leaves a detached
+  image.
 
 ## 4. Logging & Diagnostics Rules
 
