@@ -276,6 +276,29 @@ class CastManager(private val app: CastToAllApp) {
         if (dlnaBackend.actives.value.isNotEmpty()) dlnaBackend.stopAll()
     }
 
+    /** Stops only the given displays, leaving other casts running. */
+    fun stopDevices(destinations: List<CastDestination>) {
+        if (destinations.isEmpty()) return
+        val google = destinations
+            .filter { it.protocol == CastProtocol.GOOGLE_CAST }
+            .map { it.device }
+            .distinctBy { it.id.ifBlank { it.name } }
+        if (google.isNotEmpty()) castV2Pool.stopDevices(google)
+        val dlna = destinations
+            .filter { it.protocol == CastProtocol.DLNA }
+            .map { it.device }
+            .distinctBy { it.id }
+        if (dlna.isNotEmpty()) dlnaBackend.stopDevices(dlna)
+        val activeAirplay = airPlayBackend.state.value.activeDevice
+        if (activeAirplay != null && destinations.any {
+                it.protocol == CastProtocol.AIRPLAY &&
+                    CastDeviceActivity.sameDevice(it.device, activeAirplay)
+            }
+        ) {
+            airPlayBackend.stop()
+        }
+    }
+
     /**
      * Closes our connections to [destinations] without sending STOP so loaded images stay on
      * screen while the phone leaves the network. Chromecast and DLNA support this; AirPlay

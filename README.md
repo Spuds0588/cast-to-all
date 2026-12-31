@@ -115,8 +115,12 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   the room and cast to it. The warning image is a 1280x720 black image with an
   outlined box, exclamation icon, **WARNING**, and the warning text naming the Wi-Fi network.
   **Audit displays** in the card opens the read-only display audit dialog (see **Display
-  audit**). Below the card are the scan status, the display rows (each with icon **Test
-  image** and **Warning** buttons), and **Scan again**. Chromecast paths are verified; the
+  audit**). Below the card are the scan status, the display rows, and **Scan again**. Each
+  display row has icon **Test image**, **Warning**, and **Block display** buttons, plus
+  **Stop cast** only while a cast is active on that display. **Block display** asks for
+  confirmation and starts a block service for that display only. **Stop cast** stops that
+  display only: casts from this app close their session, and casts from other senders get
+  one-shot stop commands; other displays keep casting. Chromecast paths are verified; the
   same image path is attempted for AirPlay and DLNA (untested).
 - **Display audit (read-only)** — On **Check this network**, tap **Audit displays** to open a
   dialog that checks every listed display now and every 4 seconds while the dialog is open
@@ -128,8 +132,10 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   status as unavailable unless this app is casting to it. **Pause watching** / **Watch
   displays** stops or resumes checks, and **Save log** writes a `cast-audit-YYYYMMDD-HHMMSS.txt`
   report through the system document picker. Polling stops when the app goes to the
-  background and resumes on return. Logs omit query strings, fragments, cookies, PINs, and
-  media data; local proxy path tokens are shown only as `<token>`.
+  background and resumes on return. The network panel also runs this read-only check every 4
+  seconds while it is open to decide when to show **Stop cast** on a display row. Logs omit
+  query strings, fragments, cookies, PINs, and media data; local proxy path tokens are shown
+  only as `<token>`.
 - **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
   `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
   icon, top bar, and test image. The main screen footer shows "Logo: Denali Design · MIT · via
@@ -198,10 +204,12 @@ keep connection, **Stop broadcast to all displays** appears in the card; tap it 
 stop the broadcast on every display and close the connections. **Disconnect after sending**
 sets the same bail/keep choice for **Test image to all** and single-display sends; tapping a
 warning-to-all button also moves the toggle to show that choice. Below the card, tap **Test
-image** or **Warning** on one display. Tap **Scan again** to look for displays again, and
-**Stop casting** in the bottom panel when done. If a stop or block service is on, the card shows
-**Turn off stop service** or **Turn off block service** and the other network buttons are
-disabled until you turn it off.
+image** or **Warning** on one display. Each display row also has **Block display** (confirm to
+start a block service for that display only) and **Stop cast** (shown only while something is
+casting to that display; it stops that display only and leaves other casts running). Tap
+**Scan again** to look for displays again, and **Stop casting** in the bottom panel when done.
+If a stop or block service is on, the card shows **Turn off stop service** or **Turn off block
+service** and the row and network buttons are disabled until you turn it off.
 
 For an emergency on the network, the **All displays** card also has **Stop all casts** and
 **Block all displays**. Both ask for confirmation first and start a foreground service for the
@@ -216,6 +224,13 @@ stops and posts a **Cast service failed** notification. Turning the service off 
 the displays once with stop commands and shows any displays it could not clear. AirPlay
 displays are not supported by these actions and are reported as failed. The service guards only
 the displays captured at start; displays that appear later are not added.
+
+To stop or block one display from its row, use **Stop cast** or **Block display**. **Block
+display** asks for confirmation first and starts the block service for that one display, so
+other displays are not affected. **Stop cast** appears only while that display has an active
+cast; it stops only that display and leaves other displays casting. A display counts as
+casting when this app has an active session there or the read-only check sees a receiver app
+or media on it.
 
 To audit what is on each display, tap **Audit displays** in the **All displays** card. The
 **Display audit** dialog checks every listed display once now and then every 4 seconds while
@@ -254,7 +269,10 @@ return.
   are verified on Chromecast; the AirPlay/DLNA image path is wired through the same image
   channel but is untested on real receivers. The display-name test image was verified on one
   Chromecast; separate per-display images from **Test image to all** were not tested with two
-  displays in the new build.
+  displays in the new build. Per-device **Stop cast** and **Block display** were verified on
+  one Chromecast (own cast stop, a disconnected image stopped with one-shot CASTV2 commands,
+  and a one-display block service); stopping DLNA/AirPlay casts from a row and blocking one
+  display while another stays casting were not tested on real hardware.
 - **Kept warning broadcast:** **Warning to all (keep connection)** keeps the app's
   Chromecast/DLNA sessions and local image channel open until you tap **Stop broadcast to all
   displays**, stop from the bottom panel, or kill the app. The image stays on each display when

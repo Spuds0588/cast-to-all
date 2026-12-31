@@ -3,6 +3,74 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 31: Per-display Stop cast and Block display
+
+**User request:** add a Stop cast or Block display button to each device on the network panel;
+Stop cast should only show while something is casting to that device.
+
+**Built:**
+- **Row UI (`item_network_device.xml`, `MainActivity`):** each display row has a second button
+  row with **Block display** and **Stop cast** (icons `ic_block` and `ic_stop`). **Stop cast**
+  is `GONE` unless the display is casting, and text changes to `Stopping…` while its stop runs.
+  Row actions disable while a guard service is active or a stop is pending. New strings for
+  labels, stop progress/results, and the per-display block confirmation.
+- **Cast detection (`CastDeviceActivity` in `CastModels.kt`):** matches an active cast by
+  protocol and device id/name; counts this app's CONNECTING/LOADING/PLAYING/PAUSED sessions or
+  a successful read-only audit snapshot in playing/paused/loading/buffering/app. New
+  `CastDeviceActivityTest` (3 tests). `MainActivity` polls `castManager.auditDevices` every
+  4 s (`NETWORK_CAST_POLL_MS`) while the network panel is visible, stops on leaving the step,
+  `onStop`, and `onDestroy`, refreshes on app active-cast changes, and re-renders rows only
+  when `networkCastUiKey` changes.
+- **Per-display stop:** `MainActivity.stopCastOnDevice` clears network-send tracking if that
+  display is in it. An own cast calls new `CastManager.stopDevices` (new `CastV2Pool.stopDevices`
+  and `DlnaBackend.stopDevices`, plus AirPlay disconnect when its active device matches); a
+  cast from another sender uses one-shot `CastManager.stopOrBlockAll` with no block image.
+  Status strings: `Stopping the cast on <name>…`, `Stopped the cast on <name>.`, `No active
+  cast found on <name>.`, or `Could not stop the cast on <name>: <error>`. Logs `Cast: device
+  stop requested <name> (<protocol>) own=true|false`, `Cast: device stop result <name>
+  ok=... hadCast=...`, `Cast: castv2 stop devices (N)`, and `DLNA: stop devices (N)`.
+- **Per-display block:** `MainActivity.confirmBlockDevice` / `runBlockDevice` ask
+  `Block this display?` naming the display, clear network-send tracking if needed (stop
+  PageCast only when that was the single target), stop that display's own cast only, and start
+  `CastGuardService` in BLOCK mode for one destination. Guard state disables row/all-display
+  actions, hides **Stop cast**, shows **Turn off block service**, and clears only that display
+  when turned off. Logs `Cast: guard service start requested mode=block displays=1
+  device=<name>` before the existing guard logs.
+- **Checks:** 98 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23 warnings.
+
+**Verified (S7 edge, API 26, debug APK, Session 31; Basement TV only; Guest Room TV never
+selected, cast to, or touched):**
+- Idle network rows showed **Block display** and no **Stop cast** on both listed displays.
+- Own cast: **Test image** on Basement TV showed **Stop cast** on the Basement TV row only.
+  Tapping it logged `device stop requested Basement TV (GOOGLE_CAST) own=true`, `castv2 stop
+  devices (1)`, `device stop result Basement TV ok=true hadCast=true`; the PageCast session
+  ended (`test image stopped (stopped)`), UI showed `Stopped the cast on Basement TV.`, and
+  **Stop cast** hid.
+- Disconnected image: with **Disconnect after sending**, **Test image** on Basement TV detached
+  (`castv2 detach (1) without stop`). The 4 s read-only check detected the receiver still
+  showing the image and showed **Stop cast** on Basement TV only. Tapping it logged `own=false`,
+  `CastV2: kill switch stop <ip> apps=1 cleared=true`, `device stop result Basement TV
+  ok=true hadCast=true`; UI showed `Stopped the cast on
+  Basement TV.` and **Stop cast** hid.
+- Block display: the dialog (`Block this display?`, naming Basement TV) started a one-display
+  guard service: `guard service start requested mode=block displays=1 device=Basement TV`,
+  `guard service start mode=block displays=1`, `guard block image bytes=53106 gen=1`, `guard
+  service active mode=block displays=1`, `guard block ... ready cleared=0 blocked=true`,
+  `guard display ready Basement TV`. UI showed `Block service is on for 1 display(s). It
+  replaces new casts with CAST BLOCKED until you turn it off.`, row buttons disabled,
+  **Stop cast** hidden, and **Turn off block service**. Turning off logged `guard service
+  stopped mode=block cleared=1 failed=0`; UI showed `Cast service is off.`, row buttons
+  enabled, **Stop cast** hidden.
+- Final APK installed and launched; app force-stopped; settings restored
+  (`stay_on_while_plugged_in=0`, `user_rotation=0`, `accelerometer_rotation` unchanged 0);
+  adb forward/reverse removed; `/sdcard/window.xml` and `/tmp/cta_*` removed; Emby pid 6477
+  alive and phone port 8099 closed.
+
+**Not verified:** per-display **Stop cast** on DLNA or AirPlay receivers (no DLNA renderer on
+this network; AirPlay external casts are not detected); blocking one display while another
+display keeps casting (Guest Room TV was not used); an external sender other than a
+disconnected image left by this app; two-display per-device stop/block.
+
 ## 2026-12-31 — Session 30: Display name on test images
 
 **User request:** show the device name in the test image so it is clear which display it is;

@@ -97,6 +97,29 @@ data class ActiveCast(
     val error: String?,
 )
 
+/** Pure helpers that decide whether a network display has an active cast. */
+object CastDeviceActivity {
+    private val ACTIVE_AUDIT_STATES = setOf("playing", "paused", "loading", "buffering", "app")
+
+    fun sameDevice(a: CastDevice, b: CastDevice): Boolean =
+        (a.id.isNotBlank() && a.id == b.id) || a.name == b.name
+
+    fun activeCast(device: CastDevice, actives: List<ActiveCast>): ActiveCast? =
+        actives.firstOrNull { it.protocol == device.protocol && sameDevice(it.device, device) }
+
+    fun isActive(cast: ActiveCast?): Boolean =
+        cast != null && cast.status != PlaybackStatus.IDLE && cast.status != PlaybackStatus.ERROR
+
+    fun snapshotShowsCast(snapshot: DisplayAuditSnapshot?): Boolean =
+        snapshot != null && snapshot.ok && snapshot.state in ACTIVE_AUDIT_STATES
+
+    fun isCasting(
+        device: CastDevice,
+        actives: List<ActiveCast>,
+        snapshot: DisplayAuditSnapshot?,
+    ): Boolean = isActive(activeCast(device, actives)) || snapshotShowsCast(snapshot)
+}
+
 /** Outcome of a one-shot stop or blocked-image command sent to one display. */
 data class DisplayStopResult(
     val destination: CastDestination,

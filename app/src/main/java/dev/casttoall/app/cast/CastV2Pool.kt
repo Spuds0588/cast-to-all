@@ -238,6 +238,38 @@ class CastV2Pool(
         }
     }
 
+    fun stopDevices(devices: List<CastDevice>) {
+        val keys = devices.map { keyOf(it) }.toSet()
+        if (keys.isEmpty()) return
+        scope.launch {
+            castMutex.withLock {
+                val removed: List<Session>
+                synchronized(lock) {
+                    val iterator = sessions.entries.iterator()
+                    val list = ArrayList<Session>()
+                    while (iterator.hasNext()) {
+                        val entry = iterator.next()
+                        if (entry.key in keys) {
+                            list.add(entry.value)
+                            iterator.remove()
+                        }
+                    }
+                    removed = list
+                    publishLocked()
+                }
+                if (removed.isNotEmpty()) {
+                    AppLog.i("Cast", "castv2 stop devices (${removed.size})")
+                }
+                for (session in removed) {
+                    val client = session.client
+                    session.client = null
+                    client?.stopAndClose()
+                }
+                _error.value = null
+            }
+        }
+    }
+
     /**
      * Closes connections to [devices] without sending STOP, so receivers keep showing the loaded
      * image after the phone stops maintaining the session (send and disconnect).

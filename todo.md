@@ -371,6 +371,54 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 19 — Per-display Stop cast + Block display (done, Session 31)
+
+- [x] **Row UI (`item_network_device.xml`, `MainActivity`):** each network display row gets a
+      second button row with **Block display** and **Stop cast**; **Stop cast** is `GONE`
+      unless the display has an active cast, and the row actions are disabled while a guard
+      service is active or a stop is in flight. New strings for button labels, stop progress,
+      success/no-cast/failure statuses, and the per-display block confirmation.
+- [x] **Cast detection (`CastDeviceActivity` in `CastModels.kt`):** `isCasting(device, actives,
+      snapshot)` is true for this app's active sessions in CONNECTING/LOADING/PLAYING/PAUSED or
+      a successful read-only audit snapshot in playing/paused/loading/buffering/app. New
+      `CastDeviceActivityTest` covers id/name/protocol matching, active statuses, and snapshot
+      states. `MainActivity` polls `castManager.auditDevices` every 4 s while the network panel
+      is visible, updates on app active-cast changes, and only re-renders rows when the
+      Stop-cast visibility key changes.
+- [x] **Per-display stop (`MainActivity.stopCastOnDevice`, `CastManager.stopDevices`,
+      `CastV2Pool.stopDevices`, `DlnaBackend.stopDevices`):** own casts call `stopDevices` for
+      that destination only (written session removed and STOP sent; DLNA same; AirPlay
+      disconnected if active); other-sender casts use one-shot `stopOrBlockAll` with no block
+      image. Logs `Cast: device stop requested <name> (<protocol>) own=...`, `Cast: device stop
+      result <name> ok=... hadCast=...`, `Cast: castv2 stop devices (N)`, and `DLNA: stop
+      devices (N)`. UI status: `Stopping the cast on <name>…`, `Stopped the cast on <name>.`,
+      `No active cast found on <name>.`, or `Could not stop the cast on <name>: <error>`.
+- [x] **Per-display block (`MainActivity.confirmBlockDevice` / `runBlockDevice`):** asks
+      `Block this display?` naming the display, clears network-send tracking if needed, stops
+      that display's own cast only, and starts `CastGuardService` in BLOCK mode for one
+      destination. The existing guard state disables row and all-display actions, hides
+      **Stop cast**, shows **Turn off block service**, and clears that display on turn-off.
+- [x] **Checks:** 98 unit tests / 0 failures (new `CastDeviceActivityTest`); `assembleDebug`
+      OK; lint 0 errors / 23 warnings.
+- [x] **Verified on S7 edge (debug APK, Session 31; Basement TV only; Guest Room TV never
+      selected or cast to):** idle rows show **Block display** and no **Stop cast**; own test
+      image cast showed **Stop cast** on Basement TV only and tapping it logged `own=true`,
+      `Cast: castv2 stop devices (1)`, result `ok=true hadCast=true`, stopped the
+      PageCast session, showed `Stopped the cast on Basement TV.`, and hid the button; a
+      send-and-disconnect image left on Basement TV was detected by the 4 s read-only check,
+      showed **Stop cast**, and stopped with `own=false` / `CastV2: kill switch stop <ip>
+      apps=1 cleared=true`; **Block display** dialog named Basement TV, started guard service
+      `mode=block displays=1`, logged `guard block image bytes=53106`, `guard service active
+      mode=block displays=1`, `guard block ... ready cleared=0 blocked=true`, `guard display
+      ready Basement TV`, showed `Block service is on for 1 display(s)...`, disabled row
+      buttons, hid **Stop cast**, and **Turn off block service** logged `guard service stopped
+      mode=block cleared=1 failed=0` with `Cast service is off.`; cleanup restored settings,
+      removed adb forward/reverse and temp files, Emby stayed alive, port 8099 closed.
+- [ ] **Not verified:** per-display **Stop cast** on DLNA/AirPlay receivers (no DLNA renderer on
+      the test LAN; AirPlay external casts are not detected); blocking one display while
+      another display keeps casting (Guest Room TV was not used); an external sender other
+      than a disconnected image left by this app; two-display per-device stop/block.
+
 ## Phase 18 — Display name on test images (done, Session 30)
 
 - [x] **Test image name (`pagecast/TestImage.kt`):** `TestImage.png(context, deviceName)` now

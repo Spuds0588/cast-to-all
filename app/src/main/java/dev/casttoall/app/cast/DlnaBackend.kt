@@ -502,6 +502,37 @@ class DlnaBackend(context: Context) : CastBackend {
         stopAll()
     }
 
+    fun stopDevices(devices: List<CastDevice>) {
+        val keys = devices.map { it.id }.toSet()
+        if (keys.isEmpty()) return
+        scope.launch {
+            castMutex.withLock {
+                val removed: List<DlnaSession>
+                synchronized(sessionLock) {
+                    val iterator = sessions.entries.iterator()
+                    val list = ArrayList<DlnaSession>()
+                    while (iterator.hasNext()) {
+                        val entry = iterator.next()
+                        if (entry.key in keys) {
+                            entry.value.pollJob?.cancel()
+                            list.add(entry.value)
+                            iterator.remove()
+                        }
+                    }
+                    removed = list
+                    publishLocked()
+                }
+                if (removed.isNotEmpty()) {
+                    AppLog.i("DLNA", "stop devices (${removed.size})")
+                }
+                for (session in removed) {
+                    scope.launch { soap(session.renderer.controlUrl, "Stop", DlnaSoap.stop()) }
+                }
+                _errors.value = null
+            }
+        }
+    }
+
     fun stopAll() {
         scope.launch {
             castMutex.withLock {

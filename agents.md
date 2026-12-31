@@ -535,7 +535,9 @@
     `NetworkUtils.localIpv4Address()`, or the no-Wi-Fi hint; fallback phrase `this Wi-Fi
     network` when the SSID is not readable), `networkScanStatus`, `networkDevicesContainer`
     (rows inflated from `item_network_device.xml`: name, detail, protocol,
-    `networkDeviceTestAction` `Test image`, `networkDeviceWarningAction` `Warning`),
+    `networkDeviceTestAction` `Test image`, `networkDeviceWarningAction` `Warning`,
+    `networkDeviceBlockAction` `Block display`, and `networkDeviceStopCastAction`
+    `Stop cast`, which is `GONE` unless something is casting to that display; Session 31),
     `networkAllRow` (`networkTestAllButton` `Test image to all`, `networkWarningAllButton`
     `Warning to all`, shown when the list is not empty), `networkRescanButton` (`Scan again`),
     and `networkTestStatus`. `sendNetworkImage(devices, kind)` renders `TestImage` (one PNG
@@ -1555,6 +1557,87 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   (Guest Room TV was not used; per-display channel creation and distinct-media casting are
   code reviewed only); per-display test images over AirPlay/DLNA; TV screen viewed by eye
   (proxy PNG viewed); very long/odd device names beyond unit tests and ellipsize logic.
+
+## 3s. Per-Display Stop Cast + Block Display (Session 31, verified single-display)
+
+- **Cast detection (`CastDeviceActivity` in `CastModels.kt`):** pure helpers `sameDevice(a, b)`
+  (matching non-blank id or same name), `activeCast(device, actives)` (same protocol + device),
+  `isActive(cast)` (status CONNECTING, LOADING, PLAYING, or PAUSED; not IDLE/ERROR),
+  `snapshotShowsCast(snapshot)` (snapshot ok and state in playing, paused, loading, buffering,
+  app), and `isCasting(device, actives, snapshot)` = own active cast OR active snapshot.
+  `CastDeviceActivityTest` (3 tests) covers matching, statuses, and snapshot states.
+- **Row UI (`item_network_device.xml`, `MainActivity.renderNetworkDevices`):** row now has a
+  second horizontal button row: `networkDeviceBlockAction` (`Block display`, `ic_block`) always
+  present, and `networkDeviceStopCastAction` (`Stop cast` / `Stopping…`, `ic_stop`) visible
+  only when `casting && !guardActive`. Row Test/Warning/Block actions are enabled only when no
+  guard service is active and no stop is pending; Stop is disabled while a stop is pending.
+  `networkDeviceStoppingKey` holds the display key while its stop runs.
+- **Read-only network check (`MainActivity`):** fields `networkCastJob`, `networkDeviceStates`
+  (`Map<String, DisplayAuditSnapshot>` keyed by `auditDeviceKey`), `networkDeviceStoppingKey`,
+  and `networkRowsUiKey`. `startNetworkCastPolling()` runs in `lifecycleScope` while the
+  network panel is visible: every `NETWORK_CAST_POLL_MS = 4000L` it calls
+  `app.castManager.auditDevices(discoveryUi.devices)` (skipped while the list is empty),
+  retains keys for listed devices, stores snapshots, and re-renders rows only when
+  `networkCastUiKey(devices)` changes (cast visibility per device, stopping key, guard active).
+  Started in `showNetworkCheck()` (after clearing states) and `onStart()` when on the network
+  step; stopped in `showSourceStep()`, `showWebStep()`, `showCastStep()`, `onStop()`, and
+  `onDestroy()`. The `actives` collector also re-renders rows only when `networkCastUiKey`
+  changes; the guard collector re-renders on guard state changes.
+- **Per-display stop (`MainActivity.stopCastOnDevice` + `CastManager.stopDevices`):** refuses
+  while a guard is active or another stop is pending; clears network-send tracking if the
+  device is one of `networkSendTargets`; computes own cast with
+  `CastDeviceActivity.activeCast(device, castManager.actives.value)` + `isActive`. Sets
+  `networkDeviceStoppingKey`, renders, logs `Cast: device stop requested <name>
+  (<protocol>) own=true|false`, then in `lifecycleScope`:
+  - Own cast: `CastManager.stopDevices(listOf(destination))`; new `CastV2Pool.stopDevices`
+    removes matching sessions under `castMutex`, logs `Cast: castv2 stop devices (N)`, calls
+    `stopAndClose`; new `DlnaBackend.stopDevices` cancels matching sessions, logs `DLNA: stop
+    devices (N)`, sends AVTransport `Stop`; matching active AirPlay device calls
+    `airPlayBackend.stop()`. Other devices are not touched.
+  - Other sender: `CastManager.stopOrBlockAll(listOf(destination), null)` one-shot (Chromecast
+    CASTV2 receiver STOP via `CastV2KillSwitch`; DLNA AVTransport Stop).
+  On ok, the stored audit snapshot is optimistically set to idle with content fields cleared;
+  `networkDeviceStoppingKey` clears, rows re-render when visible, and status is `Stopped the
+  cast on <name>.` (or `No active cast found on <name>.` if `hadActiveCast=false`, or `Could
+  not stop the cast on <name>: <error>` on failure). Logs `Cast: device stop result <name>
+  ok=... hadCast=...`.
+- **Per-display block (`MainActivity.confirmBlockDevice` / `runBlockDevice`):** dialog title
+  `Block this display?`, body naming the device, positive button existing
+  `network_block_confirm_action`; refuses while guard active or a stop is pending. On confirm:
+  clears network-send tracking if the device is in `networkSendTargets` (calls
+  `pageCast.stop()` only when that send had a single target); if that display has an own active
+  cast, sets `suppressCastStoppedStatus = true` and calls `castManager.stopDevices(listOf(dest))`
+  only for that display; requests notification permission; logs `Cast: guard service start
+  requested mode=block displays=1 device=<name>`; calls `CastGuardService.start(this,
+  CastGuardMode.BLOCK, listOf(destination))`; sets `network_guard_starting` with `1`; re-renders.
+  Existing guard service handles one target unchanged (`displays=1`), shows `Block service is
+  on for 1 display(s)...`, disables row/all-display actions, hides **Stop cast**, shows **Turn
+  off block service**, and clears that display on turn-off.
+- **Verified (S7 edge, API 26, debug APK, Session 31; Basement TV only; Guest Room TV never
+  selected, cast to, or touched):** 98 tests / 0 failures; lint 0 errors / 23 warnings. Idle
+  rows showed **Block display** and no **Stop cast** on both devices. Own test image on
+  Basement TV showed **Stop cast** on Basement TV only; tapping logged `device stop requested
+  Basement TV (GOOGLE_CAST) own=true`, `castv2 stop devices (1)`, `device stop result Basement
+  TV ok=true hadCast=true`; PageCast `test image stopped (stopped)`; UI `Stopped the cast on
+  Basement TV.`; button hid. With **Disconnect after sending**, a Basement TV test image
+  detached (`castv2 detach (1) without stop`); the 4 s read-only check showed **Stop cast** on
+  Basement TV only; tapping logged `own=false`, `CastV2: kill switch stop <ip> apps=1
+  cleared=true`, `device stop result ... ok=true hadCast=true`; UI `Stopped the cast on
+  Basement TV.`; button hid. **Block display** on Basement TV dialog named Basement TV;
+  confirm logged `guard service start requested mode=block displays=1 device=Basement TV`,
+  `guard block image bytes=53106 gen=1`, `guard service active mode=block displays=1`, `guard
+  block <ip> ready cleared=0 blocked=true`, `guard display ready Basement TV`; UI `Block
+  service is on for 1 display(s)...`, row buttons disabled, **Stop cast** hidden, **Turn off
+  block service** shown; turn-off logged `guard service stopped mode=block cleared=1 failed=0`,
+  UI `Cast service is off.`, row buttons enabled. Final APK installed and launched; app
+  force-stopped; settings restored (`stay_on_while_plugged_in=0`, `user_rotation=0`,
+  `accelerometer_rotation` unchanged 0); adb forward/reverse removed; temp files removed; Emby
+  pid 6477 alive and phone port 8099 closed.
+- **Not verified:** per-display **Stop cast** over DLNA/AirPlay receivers (no DLNA renderer on
+  the network; AirPlay external casts are not detected); blocking one display while another
+  display keeps casting (Guest Room TV was not used); an external sender other than a
+  disconnected image left by this app; two-display per-device stop/block; AirPlay block still
+  fails with the existing unsupported error from the guard service.
 
 ## 4. Logging & Diagnostics Rules
 

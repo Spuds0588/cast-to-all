@@ -45,6 +45,15 @@
     <string name="network_rescan">Scan again</string>
     <string name="network_test_action">Test image</string>
     <string name="network_warning_action">Warning</string>
+    <string name="network_device_block">Block display</string>
+    <string name="network_device_stop_cast">Stop cast</string>
+    <string name="network_device_stopping_button">Stopping…</string>
+    <string name="network_device_stopping">Stopping the cast on %1$s…</string>
+    <string name="network_device_stopped">Stopped the cast on %1$s.</string>
+    <string name="network_device_no_cast">No active cast found on %1$s.</string>
+    <string name="network_device_stop_failed">Could not stop the cast on %1$s: %2$s</string>
+    <string name="network_device_block_confirm_title">Block this display?</string>
+    <string name="network_device_block_confirm_body">This starts a block service for %1$s. It stops casts, shows a blocked message, and replaces any new cast until you turn it off. Continue?</string>
     <string name="network_test_all">Test image to all</string>
     <string name="network_warning_all_bail">Warning to all (and bail)</string>
     <string name="network_warning_all_keep">Warning to all (keep connection)</string>

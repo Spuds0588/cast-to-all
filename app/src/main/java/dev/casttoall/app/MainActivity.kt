@@ -67,6 +67,7 @@ import com.google.android.material.button.MaterialButton
 import dev.casttoall.app.cast.ActiveCast
 import dev.casttoall.app.cast.CastDestination
 import dev.casttoall.app.cast.CastDevice
+import dev.casttoall.app.cast.CastDeviceActivity
 import dev.casttoall.app.cast.CastGuardMode
 import dev.casttoall.app.cast.CastGuardPhase
 import dev.casttoall.app.cast.CastGuardService
@@ -193,6 +194,10 @@ class MainActivity : AppCompatActivity() {
     private var snapshotInFlight = false
     private var imageEncoding = false
     private var pendingSlide: Bitmap? = null
+    private var networkCastJob: Job? = null
+    private val networkDeviceStates = LinkedHashMap<String, DisplayAuditSnapshot>()
+    private var networkDeviceStoppingKey: String? = null
+    private var networkRowsUiKey: String = ""
     private var auditDialog: AlertDialog? = null
     private var auditBinding: DialogDisplayAuditBinding? = null
     private var auditJob: Job? = null
@@ -297,6 +302,11 @@ class MainActivity : AppCompatActivity() {
                         renderActives(actives)
                         handleSecretPrompt(actives.firstOrNull { it.prompt != null } ?: actives.firstOrNull())
                         updateNetworkSendStatusFromActives(actives)
+                        if (wizardStep == WizardStep.NETWORK && binding.networkPanel.isVisible &&
+                            networkCastUiKey(discoveryUi.devices) != networkRowsUiKey
+                        ) {
+                            renderNetworkDevices(discoveryUi)
+                        }
                         if (actives.isEmpty() && hadActiveCast && app.castManager.errors.value.isNullOrBlank()) {
                             if (suppressCastStoppedStatus) {
                                 suppressCastStoppedStatus = false
@@ -354,6 +364,7 @@ class MainActivity : AppCompatActivity() {
             auditPausedByBackground = false
             startAuditPolling()
         }
+        if (wizardStep == WizardStep.NETWORK) startNetworkCastPolling()
         if (freshLaunch && !startupCheckStarted) {
             startupCheckStarted = true
             startStartupNetworkCheck()
@@ -373,6 +384,7 @@ class MainActivity : AppCompatActivity() {
                 renderDisplayAudit()
             }
         }
+        stopNetworkCastPolling()
         app.castManager.stopDiscovery()
         super.onStop()
     }
@@ -413,6 +425,7 @@ class MainActivity : AppCompatActivity() {
         secretDialog?.dismiss()
         secretDialog = null
         stopAuditPolling()
+        stopNetworkCastPolling()
         auditDialog?.dismiss()
         auditDialog = null
         auditBinding = null
@@ -709,6 +722,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSourceStep() {
         wizardStep = WizardStep.SOURCE
+        stopNetworkCastPolling()
         castTarget = null
         castBackStep = null
         binding.titleText.setText(R.string.app_name)
@@ -728,6 +742,7 @@ class MainActivity : AppCompatActivity() {
         intent: MediaIntent = MediaIntent.ANY,
     ) {
         wizardStep = WizardStep.WEB
+        stopNetworkCastPolling()
         sharedWeb = share
         webMode = mode
         val pageMode = mode == WebMode.PAGE
@@ -789,6 +804,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCastStep(target: CastTarget, back: WizardStep?) {
         wizardStep = WizardStep.CAST
+        stopNetworkCastPolling()
         castTarget = target
         castBackStep = back
         selectedLocations.clear()
@@ -817,6 +833,7 @@ class MainActivity : AppCompatActivity() {
         binding.webPanel.visibility = View.GONE
         binding.castPanel.visibility = View.GONE
         binding.networkPanel.visibility = View.VISIBLE
+        networkDeviceStates.clear()
         setStatus("")
         val ip = NetworkUtils.localIpv4Address()
         val ssid = NetworkUtils.wifiSsid(this)
@@ -836,6 +853,7 @@ class MainActivity : AppCompatActivity() {
             setNetworkTestStatus(text)
         }
         renderNetworkDevices(discoveryUi)
+        startNetworkCastPolling()
         binding.scrollView.scrollTo(0, 0)
         updateWizardChrome()
         AppLog.i("Ingress", "wizard step=network devices=${discoveryUi.devices.size}")
@@ -1012,12 +1030,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startNetworkCastPolling() {
+        stopNetworkCastPolling()
+        networkCastJob = lifecycleScope.launch {
+            while (isActive) {
+                val devices = discoveryUi.devices
+                if (devices.isNotEmpty()) {
+                    val snapshots = app.castManager.auditDevices(devices)
+                    if (!isActive) break
+                    val keys = devices.map { auditDeviceKey(it) }.toSet()
+                    networkDeviceStates.keys.retainAll(keys)
+                    for (snapshot in snapshots) {
+                        networkDeviceStates[auditDeviceKey(snapshot.device)] = snapshot
+                    }
+                    if (wizardStep == WizardStep.NETWORK && binding.networkPanel.isVisible &&
+                        networkCastUiKey(devices) != networkRowsUiKey
+                    ) {
+                        renderNetworkDevices(discoveryUi)
+                    }
+                } else {
+                    networkDeviceStates.clear()
+                }
+                delay(NETWORK_CAST_POLL_MS)
+            }
+        }
+    }
+
+    private fun stopNetworkCastPolling() {
+        networkCastJob?.cancel()
+        networkCastJob = null
+    }
+
+    private fun networkCastUiKey(devices: List<CastDevice>): String = buildString {
+        for (device in devices) {
+            val key = auditDeviceKey(device)
+            val casting = CastDeviceActivity.isCasting(device, lastActives, networkDeviceStates[key])
+            append(key).append('=').append(if (casting) '1' else '0').append(';')
+        }
+        append("stopping=").append(networkDeviceStoppingKey.orEmpty())
+        append(";guard=").append(guardState.active)
+    }
+
     private fun renderNetworkDevices(ui: DiscoveryUiState) {
         if (!::binding.isInitialized) return
         binding.networkDevicesContainer.removeAllViews()
         val inflater = layoutInflater
+        val guardActive = guardState.active
         for (device in ui.devices) {
             val row = ItemNetworkDeviceBinding.inflate(inflater, binding.networkDevicesContainer, false)
+            val key = auditDeviceKey(device)
+            val stopping = networkDeviceStoppingKey == key
+            val actionsEnabled = !guardActive && networkDeviceStoppingKey == null
+            val casting = CastDeviceActivity.isCasting(
+                device = device,
+                actives = lastActives,
+                snapshot = networkDeviceStates[key],
+            )
             row.networkDeviceName.text = device.name
             row.networkDeviceDetail.text = device.detail
             row.networkDeviceProtocol.text = protocolLabel(device.protocol)
@@ -1027,9 +1095,18 @@ class MainActivity : AppCompatActivity() {
             row.networkDeviceWarningAction.setOnClickListener {
                 sendNetworkImage(listOf(device), NetworkImageKind.WARNING)
             }
-            val guardActive = guardState.active
-            row.networkDeviceTestAction.isEnabled = !guardActive
-            row.networkDeviceWarningAction.isEnabled = !guardActive
+            row.networkDeviceTestAction.isEnabled = actionsEnabled
+            row.networkDeviceWarningAction.isEnabled = actionsEnabled
+            row.networkDeviceBlockAction.setOnClickListener { confirmBlockDevice(device) }
+            row.networkDeviceBlockAction.isEnabled = actionsEnabled
+            val showStop = casting && !guardActive
+            row.networkDeviceStopCastAction.visibility = if (showStop) View.VISIBLE else View.GONE
+            row.networkDeviceStopCastAction.isEnabled = showStop && networkDeviceStoppingKey == null
+            row.networkDeviceStopCastAction.text = getString(
+                if (stopping) R.string.network_device_stopping_button
+                else R.string.network_device_stop_cast,
+            )
+            row.networkDeviceStopCastAction.setOnClickListener { stopCastOnDevice(device) }
             binding.networkDevicesContainer.addView(row.root)
         }
         val notes = ui.notes.joinToString("\n")
@@ -1051,6 +1128,7 @@ class MainActivity : AppCompatActivity() {
         binding.networkDevicesContainer.visibility = if (showDevices) View.VISIBLE else View.GONE
         binding.networkActionsCard.visibility = if (showDevices) View.VISIBLE else View.GONE
         updateNetworkActionButtons()
+        networkRowsUiKey = networkCastUiKey(ui.devices)
     }
 
     private fun updateNetworkActionButtons() {
@@ -1371,6 +1449,102 @@ class MainActivity : AppCompatActivity() {
         } else {
             getString(R.string.network_sent_disconnected_many, confirmed.size.toString())
         }
+    }
+
+    private fun stopCastOnDevice(device: CastDevice) {
+        if (guardState.active || networkDeviceStoppingKey != null) return
+        val key = auditDeviceKey(device)
+        if (networkSendKind != null && networkSendTargets.any { networkTargetKey(it) == key }) {
+            clearNetworkSend()
+        }
+        val destination = CastDestination(device.protocol, device)
+        val ownCasting = CastDeviceActivity.isActive(
+            CastDeviceActivity.activeCast(device, app.castManager.actives.value),
+        )
+        networkDeviceStoppingKey = key
+        renderNetworkDevices(discoveryUi)
+        setNetworkTestStatus(getString(R.string.network_device_stopping, device.name))
+        AppLog.i(
+            "Cast",
+            "device stop requested ${device.name} (${device.protocol.name}) own=$ownCasting",
+        )
+        lifecycleScope.launch {
+            val ok: Boolean
+            val hadCast: Boolean
+            var error: String? = null
+            if (ownCasting) {
+                app.castManager.stopDevices(listOf(destination))
+                ok = true
+                hadCast = true
+            } else {
+                val result = app.castManager.stopOrBlockAll(listOf(destination), null).firstOrNull()
+                ok = result?.ok == true
+                hadCast = result?.hadActiveCast == true
+                error = result?.error
+            }
+            val snapshot = networkDeviceStates[key]
+            if (ok && snapshot != null) {
+                networkDeviceStates[key] = snapshot.copy(
+                    ok = true,
+                    state = "idle",
+                    appName = null,
+                    appId = null,
+                    title = null,
+                    contentType = null,
+                    url = null,
+                    note = null,
+                    error = null,
+                )
+            }
+            networkDeviceStoppingKey = null
+            if (wizardStep == WizardStep.NETWORK && binding.networkPanel.isVisible) {
+                renderNetworkDevices(discoveryUi)
+            }
+            val text = when {
+                !ok -> getString(
+                    R.string.network_device_stop_failed,
+                    device.name,
+                    error?.takeIf { it.isNotBlank() } ?: getString(R.string.error_cast_generic),
+                )
+                !hadCast -> getString(R.string.network_device_no_cast, device.name)
+                else -> getString(R.string.network_device_stopped, device.name)
+            }
+            setNetworkTestStatus(text)
+            AppLog.i("Cast", "device stop result ${device.name} ok=$ok hadCast=$hadCast")
+        }
+    }
+
+    private fun confirmBlockDevice(device: CastDevice) {
+        if (guardState.active || networkDeviceStoppingKey != null) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.network_device_block_confirm_title)
+            .setMessage(getString(R.string.network_device_block_confirm_body, device.name))
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.network_block_confirm_action) { _, _ ->
+                runBlockDevice(device)
+            }
+            .show()
+    }
+
+    private fun runBlockDevice(device: CastDevice) {
+        if (guardState.active) return
+        val key = auditDeviceKey(device)
+        val destination = CastDestination(device.protocol, device)
+        if (networkSendKind != null && networkSendTargets.any { networkTargetKey(it) == key }) {
+            val single = networkSendTargets.size == 1
+            clearNetworkSend()
+            if (single && app.pageCast.running.value) app.pageCast.stop()
+        }
+        val own = CastDeviceActivity.activeCast(device, app.castManager.actives.value)
+        if (CastDeviceActivity.isActive(own)) {
+            suppressCastStoppedStatus = true
+            app.castManager.stopDevices(listOf(destination))
+        }
+        requestNotificationPermissionIfNeeded()
+        AppLog.i("Cast", "guard service start requested mode=block displays=1 device=${device.name}")
+        CastGuardService.start(this, CastGuardMode.BLOCK, listOf(destination))
+        setNetworkTestStatus(getString(R.string.network_guard_starting, "1"))
+        renderNetworkDevices(discoveryUi)
     }
 
     private fun confirmKillSwitch(blockAll: Boolean) {
@@ -3138,6 +3312,7 @@ class MainActivity : AppCompatActivity() {
         private const val IMMERSIVE_REHIDE_MS = 750L
         private const val SLIDES_POLL_MS = 500L
         private const val AUDIT_POLL_MS = 4000L
+        private const val NETWORK_CAST_POLL_MS = 4000L
         private const val AUDIT_MAX_EVENTS = 300
         private const val SLIDES_FIRST_DELAY_MS = 300L
         private const val SWIPE_MIN_PX = 60f
