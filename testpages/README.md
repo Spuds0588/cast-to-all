@@ -154,7 +154,8 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 ## Network check, test image & warning image (phone)
 
 No test server is needed. Use a phone and Chromecast on the same Wi-Fi (use only the
-designated test Chromecast).
+designated test Chromecast). On a normal app launch, a quick four-second network check on the
+start screen shows `No castable displays found on this network.` when no display is found.
 
 1. Open Cast to All and tap **Check this network**. The summary shows the phone's Wi-Fi name
    and IPv4 address (or a not-on-Wi-Fi hint), then the castable displays found across Chromecast,
@@ -173,9 +174,9 @@ designated test Chromecast).
    `Test image` / `Paused on Basement TV · Chromecast`. The TV should show a black 1280x720 image
    with the white broadcast-tower logo, `Cast to All`, `Test image`, and `If you can see this,
    casting works.`.
-4. Tap **Warning** on the test display row. Expected logs: `warning image png bytes=68052`,
+4. Tap **Warning** on the test display row. Expected logs: `warning image png bytes=66348`,
    `warning image requested -> Basement TV (Chromecast)`, `warning image sent gen=1
-   bytes=68052 -> Basement TV`, raw CASTV2 connect/launch/load, image served twice, status
+   bytes=66348 -> Basement TV`, raw CASTV2 connect/launch/load, image served twice, status
    `PAUSED`. The UI shows `Warning image sent to Basement TV. Check the display.` and the panel
    `Warning image` / `Paused on Basement TV · Chromecast`. The TV should show a 1280x720 black
    warning image: thin outer frame, an outlined box with an exclamation triangle and
@@ -183,7 +184,7 @@ designated test Chromecast).
    it. This means malicious actors could display violent or graphic images or videos on these
    screens without your consent. Send a picture of this message to the system admin or property
    manager and advise them to secure these devices in settings immediately. We recommend
-   unplugging the device until such updates are done.` and a small `Cast to All` footer. Fetch
+   unplugging the device until such updates are done.` Fetch
    the served PNG from the PC (`CastV2: load media ... url=http://<phone-ip>:<port>/...`) to
    check the layout, network name, and text.
 5. **Test image to all** / **Warning to all** send the same image to every display listed

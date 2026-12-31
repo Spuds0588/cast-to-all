@@ -823,10 +823,10 @@
   graphic images or videos on these screens without your consent.`, `Send a picture of this
   message to the system admin or property manager and advise them to secure these devices in
   settings immediately.`, `We recommend unplugging the device until such updates are done.`;
-  small gray `Cast to All` footer. Network name comes from `NetworkUtils.wifiSsid(context)`
-  (API 26 `WifiManager.connectionInfo.ssid` without location permission; Android 8.1+ falls
-  back to `this Wi-Fi network`), stripped of quotes, truncated to 36 chars with an ellipsis.
-  Built PNG ~68 KB; fetched and viewed on device (all text + the Wi-Fi network name correct).
+  no footer (the `Cast to All` footer was removed in Session 22). Network name comes from
+  `NetworkUtils.wifiSsid(context)` (API 26 `WifiManager.connectionInfo.ssid` without location
+  permission; Android 8.1+ falls back to `this Wi-Fi network`), stripped of quotes, truncated
+  to 36 chars with an ellipsis. Built PNG ~66 KB (66,348 bytes after footer removal).
 - **Network panel sending:** `sendNetworkImage(devices, kind)` renders test or warning PNG,
   stops any running page cast/test/warning, clears `selectedLocations`, requests notification
   permission on API 33+, stores `networkSendDevices/Kind/Title`, calls
@@ -873,6 +873,38 @@
   and receiver status/UI used); SSID fallback on Android 8.1+ without location permission;
   multi-display keep-alive label `N displays` (code path only; panel showed `Playing` /
   `Paused on 2 displays`).
+
+## 3j. Startup Network Check & Warning Footer Removal (Session 22, verified)
+
+- **Warning image footer removed:** `WarningImage.png` no longer draws the small gray
+  `Cast to All` footer. The image is still 1280x720 with the outer frame, outlined box +
+  exclamation icon + `WARNING`, the four warning paragraphs naming the current Wi-Fi network,
+  and nothing below the message. Built PNG is 66,348 bytes (was 68,052).
+- **Quick startup network check:** on a normal app launch (`savedInstanceState == null`, not a
+  share/VIEW launch and not an orientation recreate), `MainActivity.onStart()` starts discovery
+  as before and schedules `startStartupNetworkCheck()`. It polls `discoveryUi.devices` every
+  200 ms for up to `STARTUP_NETWORK_CHECK_MS = 4000` ms. If no display is found in that time,
+  the app is still on `WizardStep.SOURCE`, the global status line is blank, and no cast is
+  active, it sets `statusText` to `status_no_cast_displays` (`No castable displays found on
+  this network.`) and logs `Cast: startup network check: no castable displays`. A normal
+  start logs `Cast: startup network check`. If devices appear later, the discovery collector
+  clears that exact message. The pending job is cancelled on `onStop()` and the check can run
+  again on the next `onStart()` of the same launch; navigating away or another status message
+  prevents it from showing. No layout change (uses global `statusText`, 79 views).
+- **Verified (S7 edge, Basement TV routine only):** fresh launch with two Chromecasts on the
+  LAN logged `Cast: startup network check` and showed no no-device message after 6 s (UI dump
+  had no such text; Cast SDK routes satisfied discovery before the slower mDNS log). Warning
+  sent to Basement TV only -> `warning image png bytes=66348`, CASTV2 connect/auth/launch/load,
+  image served twice, `PAUSED`, UI `Warning image sent to Basement TV. Check the display.`;
+  fetched served PNG viewed: all text + network name present, no `Cast to All` footer; Stop
+  clean (`warning image stopped (stopped)`, channel removed).
+- **Verified no-device branch (emulator `handheld-phone`, no cast displays):** fresh launch
+  logged `Cast: startup network check`; UI dump showed status `No castable displays found on
+  this network.` above `What do you want to cast?`. Emulator shut down afterwards; S7 settings
+  and app state cleaned up.
+- **Not verified:** a real phone on a network with zero display devices (emulator used);
+  clearing the message when a display appears after the 4 s timeout (code path only); warning
+  image sent to multiple displays after footer removal (single Basement TV checked).
 
 ## 4. Logging & Diagnostics Rules
 

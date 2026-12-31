@@ -371,13 +371,38 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 10 — Startup network check & warning footer removal (done, Session 22)
+
+- [x] **Warning footer removed:** `WarningImage.png` no longer draws the small gray `Cast to
+      All` footer (image ends after the warning paragraphs); built PNG 66,348 bytes (was
+      68,052). Network name still read live from `NetworkUtils.wifiSsid()` on every send.
+- [x] **Quick startup network check:** on a normal fresh launch, `MainActivity` starts one
+      4-second discovery check on the start screen (`Cast: startup network check`); if no
+      display is found and the screen is still on source with no other status, `statusText`
+      shows `No castable displays found on this network.` (`status_no_cast_displays`; log
+      `startup network check: no castable displays`). The message clears if a display appears
+      later; the check is cancelled on `onStop()` and does not run for share/VIEW launches.
+- [x] **Verified on S7 edge (Basement TV only, Session 22):** fresh launch with two displays
+      logged `Cast: startup network check` and showed no no-device message; warning to
+      Basement TV produced `warning image png bytes=66348`, CASTV2 load, served twice, PAUSED,
+      and the fetched PNG viewed (full text + network name, no footer); Stop clean.
+- [x] **Verified no-device branch on `handheld-phone` emulator (no displays):** fresh launch
+      showed `No castable displays found on this network.` in the status line above the source
+      list; emulator shut down afterwards. 78 tests pass, assembleDebug OK, lint 0 errors /
+      20 warnings.
+- [ ] **Not verified:** a real phone on a Wi-Fi network with zero castable displays (emulator
+      used because the test phone's LAN has two Chromecasts); the message clearing when a
+      display appears after the 4 s timeout (code path only); warning image on multiple
+      displays after footer removal (single Basement TV checked).
+
 ## Phase 9 — Multi-display casting & warning image (done, Session 20; two-display test round Session 21)
 
 - [x] **Warning image:** `pagecast/WarningImage.kt` builds a 1280x720 PNG (black background,
       thin outer frame, rounded outlined warning box with exclamation triangle + `WARNING`,
-      the four warning paragraphs naming the Wi-Fi network, small `Cast to All` footer);
-      network from `NetworkUtils.wifiSsid()` (API 26 SSID; fallback `this Wi-Fi network`,
-      truncated to 36 chars). ~68 KB. Fetched and viewed on device with the Wi-Fi name shown.
+      the four warning paragraphs naming the Wi-Fi network); network from
+      `NetworkUtils.wifiSsid()` (API 26 SSID; fallback `this Wi-Fi network`, truncated to 36
+      chars). ~66 KB after Session 22 removed the `Cast to All` footer. Fetched and viewed on
+      device with the Wi-Fi name shown.
 - [x] **Network panel:** each display row has **Test image** and **Warning** buttons
       (`networkDeviceTestAction`/`networkDeviceWarningAction`); `networkAllRow` adds **Test
       image to all** and **Warning to all** for `discoveryUi.devices`; summary shows Wi-Fi name

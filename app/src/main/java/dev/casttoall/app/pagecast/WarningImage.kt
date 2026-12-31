@@ -101,12 +101,6 @@ object WarningImage {
             y += paragraphGap
         }
 
-        val footer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(0x6E, 0x6E, 0x6E)
-            textSize = 17f
-        }
-        canvas.drawText(context.getString(R.string.app_name), MARGIN, HEIGHT - 54f, footer)
-
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         bitmap.recycle()

@@ -91,8 +91,11 @@ import dev.casttoall.app.util.MediaKind
 import dev.casttoall.app.util.MediaUrlMatcher
 import dev.casttoall.app.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Locale
@@ -136,6 +139,10 @@ class MainActivity : AppCompatActivity() {
     private var secretDialog: AlertDialog? = null
     private var secretDialogKey: String? = null
     private var askedNotificationPermission = false
+    private var freshLaunch = false
+    private var startupCheckStarted = false
+    private var startupCheckJob: Job? = null
+    private var startupNoDevicesShown = false
     private var lastActives: List<ActiveCast> = emptyList()
     private var lastPageUrl: String? = null
     private var slideSource = SlideSource.NONE
@@ -216,6 +223,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         AppLog.i("Ingress", "activity created action=${intent?.action ?: "none"}")
 
+        freshLaunch = savedInstanceState == null
         setupTopBar()
         setupSourcePanel()
         setupWebPanel()
@@ -258,6 +266,14 @@ class MainActivity : AppCompatActivity() {
                         discoveryUi = ui
                         renderCastDevices(ui)
                         renderNetworkDevices(ui)
+                        if (ui.devices.isNotEmpty() && startupNoDevicesShown) {
+                            startupNoDevicesShown = false
+                            if (binding.statusText.text?.toString() ==
+                                getString(R.string.status_no_cast_displays)
+                            ) {
+                                setStatus("")
+                            }
+                        }
                     }
                 }
             }
@@ -267,9 +283,18 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         app.castManager.startDiscovery()
+        if (freshLaunch && !startupCheckStarted) {
+            startupCheckStarted = true
+            startStartupNetworkCheck()
+        }
     }
 
     override fun onStop() {
+        if (startupCheckJob != null) {
+            startupCheckJob?.cancel()
+            startupCheckJob = null
+            startupCheckStarted = false
+        }
         app.castManager.stopDiscovery()
         super.onStop()
     }
@@ -503,6 +528,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------------------------------------------------------- wizard
+
+    /**
+     * One quick discovery check after a normal app launch. If no castable display shows up within
+     * a few seconds on the start screen, show a short message instead of staying silent.
+     */
+    private fun startStartupNetworkCheck() {
+        startupCheckJob?.cancel()
+        AppLog.i("Cast", "startup network check")
+        startupCheckJob = lifecycleScope.launch {
+            val found = withTimeoutOrNull(STARTUP_NETWORK_CHECK_MS) {
+                while (discoveryUi.devices.isEmpty()) delay(STARTUP_NETWORK_POLL_MS)
+                true
+            } == true
+            startupCheckJob = null
+            if (found) return@launch
+            if (wizardStep != WizardStep.SOURCE || discoveryUi.devices.isNotEmpty()) return@launch
+            if (!binding.statusText.text.isNullOrBlank() || app.castManager.actives.value.isNotEmpty()) {
+                return@launch
+            }
+            AppLog.i("Cast", "startup network check: no castable displays")
+            startupNoDevicesShown = true
+            setStatus(getString(R.string.status_no_cast_displays))
+        }
+    }
 
     private fun showSourceStep() {
         wizardStep = WizardStep.SOURCE
@@ -2253,6 +2302,8 @@ class MainActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val STARTUP_NETWORK_CHECK_MS = 4000L
+        private const val STARTUP_NETWORK_POLL_MS = 200L
         private const val IMMERSIVE_REHIDE_MS = 750L
         private const val SLIDES_POLL_MS = 500L
         private const val SLIDES_FIRST_DELAY_MS = 300L

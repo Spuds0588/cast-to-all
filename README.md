@@ -75,7 +75,9 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   the app.
 - **Check this network** — Before you present, choose **Check this network** to see the phone's
   Wi-Fi name and IPv4 address and the castable displays found on the current network across
-  Chromecast, AirPlay, and DLNA. **Scan again** restarts discovery. Each display row has
+  Chromecast, AirPlay, and DLNA. **Scan again** restarts discovery. On a normal app launch, a
+  quick four-second check on the start screen shows "No castable displays found on this
+  network." when nothing is found. Each display row has
   **Test image** and **Warning** buttons: the test image is a 1280x720 black image with the
   white broadcast-tower logo, "Cast to All", "Test image", and "If you can see this, casting
   works."; the warning image is a 1280x720 black image with an outlined box, exclamation icon,

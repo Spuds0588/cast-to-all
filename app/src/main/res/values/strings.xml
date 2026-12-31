@@ -128,6 +128,7 @@
     <string name="status_streams_found">%1$d stream(s) detected. Tap a stream to choose where to cast.</string>
     <string name="status_stream_added">Stream ready. Choose where to cast.</string>
     <string name="status_cast_stopped">Cast stopped.</string>
+    <string name="status_no_cast_displays">No castable displays found on this network.</string>
     <string name="status_local_added">Local file ready.</string>
 
     <!-- Device picker sheet -->

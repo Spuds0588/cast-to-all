@@ -3,6 +3,55 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 22: Warning footer removed + quick startup network check
+
+**User request:** remove the "Cast to All" name from the warning message image; on app open
+run a quick network check and, if no castable devices are found, simply show a message that no
+castable displays are found on this network.
+
+**Built:**
+- **Warning image (`pagecast/WarningImage.kt`):** removed the small gray `Cast to All` footer
+  (`footer` Paint + `drawText`). The PNG is still 1280x720 with the outer frame, outlined box
+  with exclamation icon + `WARNING`, and the four warning paragraphs naming the current Wi-Fi
+  network; it is now 66,348 bytes (was 68,052).
+- **Startup network check (`MainActivity`):** `freshLaunch = savedInstanceState == null`;
+  `onStart()` starts discovery as before and, once on a fresh launch, calls
+  `startStartupNetworkCheck()`. It polls `discoveryUi.devices` every 200 ms for up to 4 s
+  (`STARTUP_NETWORK_CHECK_MS = 4000`, `STARTUP_NETWORK_POLL_MS = 200`). If no display is found
+  in time, while still on `WizardStep.SOURCE` with a blank status line and no active cast, it
+  sets the global status line to new string `status_no_cast_displays` = `No castable displays
+  found on this network.` and logs `Cast: startup network check: no castable displays`. Starts
+  log `Cast: startup network check`. If devices appear later, the discovery collector clears
+  that exact message. The pending job is cancelled on `onStop()` (and can run again on the
+  next `onStart()` of the same launch); share/VIEW launches and rotation recreates do not show
+  it, and no layout change was needed (uses `statusText`, 79 views).
+
+**Verified:**
+- **Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug` -> BUILD SUCCESSFUL; 78
+  tests pass; lint 0 errors / 20 warnings; APK installed on the S7 edge.
+- **S7 edge (Basement TV only, routine rule):** fresh launch with both Chromecasts on the LAN
+  logged `Cast: startup network check` and, after 6 s, the UI dump had no no-device message
+  (devices were found; Cast SDK route discovery satisfied the check before the mDNS scan
+  logged both Chromecasts at ~8 s). Opened `Check this network`, tapped **Warning** on
+  Basement TV only: `warning image png bytes=66348`, requested, channel ready, `sent gen=1
+  bytes=66348`, CASTV2 connect/auth/launch/load, image served twice, `status=PAUSED`, UI
+  `Warning image sent to Basement TV. Check the display.`, panel `Warning image` / `Paused on
+  Basement TV · Chromecast`. Fetched the served PNG from the PC and viewed it: outer frame,
+  warning box, icon, `WARNING`, all four paragraphs with the current network name, and no
+  `Cast to All` footer. Stop -> `castv2 stop all (1)`, `warning image stopped (stopped)`,
+  channel removed.
+- **No-display branch on `handheld-phone` emulator (no cast displays):** fresh launch showed
+  `Cast: startup network check`; UI dump showed `No castable displays found on this network.`
+  in the status line above `What do you want to cast?`. Emulator was shut down afterwards.
+- **Cleanup:** S7 app force-stopped, `stay_on_while_plugged_in` -> 0, `user_rotation` -> 0,
+  `/sdcard/ui.xml` removed, temp PNG/XML files removed, Emby pid 6477 alive; emulator killed;
+  no Guest Room TV cast in this session.
+
+**Unverified:** a real phone on a network with zero castable displays (the emulator was used
+because the test phone's LAN has two Chromecasts); clearing the message when a display appears
+after the 4 s timeout (code path only); warning image sent to several displays after the
+footer removal (single Basement TV checked).
+
 ## 2026-12-31 — Session 21: Two-display test round (test image, test video, test audio)
 
 **User permission:** for this one test round only, casting to both Basement TV and Guest Room
