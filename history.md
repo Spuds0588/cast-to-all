@@ -63,12 +63,30 @@ never selected, cast to, or touched):**
 - SMB audio: pasted `smb://...@127.0.0.1:1445/media/audio.mp3` into Audio URL bar; dialog
   prefilled and connected; added `audio.mp3`; cast to Basement TV: artwork served,
   `Proxy: smb 206 len=1080886`, `PLAYING`.
+- **Update banner against live release:** published tag/release `v1.0.0` with
+  `cast-to-all-v1.0.0.apk` (14,915,425 bytes); installed a temporary debug build with
+  `versionName` `0.9.0` and restored `1.0.0` afterward. Banner showed `Version 1.0.0 is
+  available on GitHub.` with **Get update** / **Dismiss** and log `Update: new release
+  available tag=v1.0.0`. **Dismiss** stored `dismissed_tag=v1.0.0` and logged `banner
+  dismissed tag=v1.0.0`; after forcing the 12 h throttle due (`last_check_ms=1`), relaunch
+  fetched again and showed no banner. After clearing update prefs, **Get update** stored
+  `handled_tag=v1.0.0`, logged `update opened tag=v1.0.0`, opened Chrome at
+  `https://github.com/Spuds0588/cast-to-all/releases/download/v1.0.0/cast-to-all-v1.0.0.apk`,
+  and the banner stayed hidden after Back. A forced-due relaunch with `handled_tag` hit
+  `UnknownHostException` because the phone temporarily lost internet; no banner appeared and
+  the failure logged `Update: release check failed: UnknownHostException`. The published
+  release APK installed and launched on the phone (`versionName=1.0.0`, home screen, no
+  banner).
 
-**Not verified:** update banner against the live GitHub release and Dismiss/Get update
-persistence on device (release did not exist yet during device tests); real NAS/router SMB
-shares, guest login, SMB3 encryption, SMB casts to AirPlay/DLNA; portrait-sensor camera in
-Horizontal layout on TV, front-camera mirroring, multi-display camera; release APK installed
-on device.
+**Release:** pushed `main` (`dfb7dea`), tag `v1.0.0`, and GitHub release `Cast to All v1.0.0`
+with asset `cast-to-all-v1.0.0.apk`; released at
+`https://github.com/Spuds0588/cast-to-all/releases/tag/v1.0.0`.
+
+**Not verified:** handled-tag hiding after another successful forced-due device check
+(unit-tested; relaunch hit temporary network loss); real NAS/router SMB shares, guest login,
+SMB3 encryption, SMB casts to AirPlay/DLNA; portrait-sensor camera in Horizontal layout on
+TV, front-camera mirroring, multi-display camera; long-term 12 h check throttle on device
+(prefs forced due in test).
 
 **Test-device research (cheapest Amazon options):** the cheapest Amazon-sold device with a
 native AirPlay 2 receiver is the Fire TV 2-Series 32" (about $144–160); the cheapest true

@@ -1830,11 +1830,30 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   start=0 end=1553873`, CastV2 `PLAYING`); SMB audio test pasted
   `smb://...@127.0.0.1:1445/media/audio.mp3`, dialog auto-filled, `audio.mp3` cast to
   Basement TV (`Proxy: smb 206 len=1080886`, `PLAYING`).
-- **Not verified:** update banner against the live GitHub release (no release existed during
-  Session 34 device tests); Dismiss/Get update persistence on device; real NAS/router SMB
-  shares, guest login, SMB3 encryption, SMB on AirPlay/DLNA; portrait-sensor camera in
-  Horizontal layout on TV, front-camera mirroring, camera casts to several displays; release
-  APK installed on the phone (debug only in Session 34).
+- **Verified update banner (S7 edge, Session 34, after publishing `v1.0.0`):** installed a
+  temporary debug build with `versionName` `0.9.0` (restored to `1.0.0` after the test). On
+  launch the banner showed `Version 1.0.0 is available on GitHub.` with **Get update** and
+  **Dismiss**, and logged `Update: new release available tag=v1.0.0`. Tapping **Dismiss**
+  stored `dismissed_tag=v1.0.0` and logged `banner dismissed tag=v1.0.0`; after forcing the
+  12 h check to be due again (`last_check_ms=1`), relaunch fetched again and showed no banner
+  with `dismissed_tag` kept. After clearing update prefs, tapping **Get update** stored
+  `handled_tag=v1.0.0`, logged `update opened tag=v1.0.0`, opened Chrome with
+  `https://github.com/Spuds0588/cast-to-all/releases/download/v1.0.0/cast-to-all-v1.0.0.apk`,
+  and the banner stayed hidden after returning to the app. A forced-due relaunch check with
+  `handled_tag` hit a temporary phone `UnknownHostException` (phone Wi-Fi lost internet during
+  cleanup), so handled-tag hiding after another successful check is covered by `shouldShow`
+  code and `UpdateCheckerTest` rather than that relaunch; the failure path logged
+  `Update: release check failed: UnknownHostException` and showed no banner. The published
+  `cast-to-all-v1.0.0.apk` installed over the removed debug build, showed `versionName=1.0.0`,
+  launched to the home screen, and showed no banner (its update check hit the same temporary
+  network failure).
+- **Release:** pushed `main` commit `dfb7dea`, tag `v1.0.0`, and GitHub release `Cast to All
+  v1.0.0` with asset `cast-to-all-v1.0.0.apk` (14,915,425 bytes); latest-release API returns
+  tag `v1.0.0` and that asset URL.
+- **Not verified:** real NAS/router SMB shares, guest login, SMB3 encryption, SMB on
+  AirPlay/DLNA; portrait-sensor camera in Horizontal layout on TV, front-camera mirroring,
+  camera casts to several displays; handled-tag hiding after a second successful check on
+  device (unit-tested); long-term update check throttle over 12 h (prefs forced due in test).
 
 ## 4. Logging & Diagnostics Rules
 

@@ -395,16 +395,24 @@
       keystore created outside repo; signed release APK 15 MB verified (v2 cert `Cast to All`).
 - [x] **Checks:** 108 unit tests / 0 failures / 0 errors; `assembleDebug`, `lintDebug`,
       `assembleRelease` all BUILD SUCCESSFUL; lint 0 errors / 40 warnings.
-- [x] **Verified on S7 edge (debug APK, Session 34; only Basement TV cast to; Guest Room TV
-      never selected):** home icons/footer, network card at bottom, camera preview Back/Front
-      and Horizontal/Vertical, Vertical camera cast (`encoder started 720x1280
-      layout=vertical`, Basement TV `PLAYING`), local Impacket SMB2 share browsing + MP4 video
-      cast (`Proxy: smb 206 ...`, `PLAYING`) and pasted `smb://` audio cast (`audio.mp3`,
-      `Proxy: smb 206 ...`, `PLAYING`).
-- [ ] **Not verified:** update banner against the live GitHub release + Dismiss/Get update
-      persistence on device; real NAS/router SMB shares, guest login, SMB3 encryption, SMB on
-      AirPlay/DLNA; portrait camera in Horizontal layout on TV, front mirroring, multi-display
-      camera; release APK installed on device.
+- [x] **Verified on S7 edge (Session 34; only Basement TV cast to; Guest Room TV never
+      selected):** home icons/footer, network card at bottom, camera preview Back/Front and
+      Horizontal/Vertical, Vertical camera cast (`encoder started 720x1280 layout=vertical`,
+      Basement TV `PLAYING`), local Impacket SMB2 share browsing + MP4 video cast (`Proxy: smb
+      206 ...`, `PLAYING`) and pasted `smb://` audio cast (`audio.mp3`, `Proxy: smb 206 ...`,
+      `PLAYING`).
+- [x] **Verified update banner against live v1.0.0 release (debug `versionName` temporarily
+      0.9.0, then restored):** banner `Version 1.0.0 is available on GitHub.` with Get update /
+      Dismiss; Dismiss stored `dismissed_tag=v1.0.0` and stayed hidden after forcing the check
+      due; Get update stored `handled_tag=v1.0.0` and opened the v1.0.0 APK URL in Chrome, with
+      banner hidden after return. Published `cast-to-all-v1.0.0.apk` installed and launched
+      (`versionName=1.0.0`).
+- [x] **Release:** commit `dfb7dea` pushed to `main`; tag `v1.0.0`; GitHub release `Cast to All
+      v1.0.0` with asset `cast-to-all-v1.0.0.apk` (14,915,425 bytes).
+- [ ] **Not verified:** handled-tag hiding after a second successful device check (unit-tested;
+      forced-due relaunch hit temporary phone network loss); real NAS/router SMB shares, guest
+      login, SMB3 encryption, SMB on AirPlay/DLNA; portrait camera in Horizontal layout on TV,
+      front mirroring, multi-display camera.
 
 ## Phase 21 — Two-column home, card audit UI, copy log + stream preview (done, Session 33)
 
