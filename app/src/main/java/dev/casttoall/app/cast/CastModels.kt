@@ -13,6 +13,12 @@ data class CastDevice(
     val protocol: CastProtocol,
 )
 
+/** One chosen cast location (protocol + device), used for multi-display casts and image sends. */
+data class CastDestination(
+    val protocol: CastProtocol,
+    val device: CastDevice,
+)
+
 enum class PlaybackStatus {
     IDLE,
     CONNECTING,
@@ -61,6 +67,21 @@ data class CastBackendState(
     val prompt: SecretPrompt? = null,
     val error: String? = null,
 )
+
+/** Maps a backend's single active cast state into the unified [ActiveCast] model. */
+fun CastBackendState.toActiveCast(protocol: CastProtocol): ActiveCast? {
+    val device = activeDevice ?: return null
+    return ActiveCast(
+        protocol = protocol,
+        device = device,
+        status = status,
+        positionMs = positionMs,
+        durationMs = durationMs,
+        mediaTitle = mediaTitle,
+        prompt = prompt,
+        error = error,
+    )
+}
 
 /** One active cast across all protocols, for the now-playing panel. */
 data class ActiveCast(

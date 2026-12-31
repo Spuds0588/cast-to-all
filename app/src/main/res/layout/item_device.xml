@@ -45,4 +45,13 @@
         android:letterSpacing="0.1"
         android:textColor="@color/text_hint"
         android:textSize="11sp" />
+
+    <ImageView
+        android:id="@+id/deviceCheck"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="10dp"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_check"
+        android:visibility="gone" />
 </LinearLayout>

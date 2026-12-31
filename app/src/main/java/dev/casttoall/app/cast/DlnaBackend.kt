@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,12 +33,11 @@ import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * DLNA/UPnP fallback: pure-Kotlin SSDP discovery (M-SEARCH) + device description fetch +
- * SOAP AVTransport control (SetAVTransportURI, Play, Pause, Stop, Seek, GetTransportInfo,
- * GetPositionInfo).
+ * SOAP AVTransport control. Each selected renderer gets its own session and poll loop, so several
+ * DLNA displays can play at once.
  */
 class DlnaBackend(context: Context) : CastBackend {
     override val protocol: CastProtocol = CastProtocol.DLNA
@@ -44,6 +45,12 @@ class DlnaBackend(context: Context) : CastBackend {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(CastBackendState())
     override val state: StateFlow<CastBackendState> = _state.asStateFlow()
+
+    private val _actives = MutableStateFlow<List<ActiveCast>>(emptyList())
+    val actives: StateFlow<List<ActiveCast>> = _actives.asStateFlow()
+
+    private val _errors = MutableStateFlow<String?>(null)
+    val errors: StateFlow<String?> = _errors.asStateFlow()
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(2, TimeUnit.SECONDS)
@@ -53,11 +60,24 @@ class DlnaBackend(context: Context) : CastBackend {
 
     private data class Renderer(val device: CastDevice, val controlUrl: String)
 
+    private class DlnaSession(
+        val key: String,
+        val renderer: Renderer,
+        val mediaTitle: String,
+    ) {
+        @Volatile var status: PlaybackStatus = PlaybackStatus.CONNECTING
+        @Volatile var positionMs: Long? = null
+        @Volatile var durationMs: Long? = null
+        @Volatile var error: String? = null
+        @Volatile var pollJob: Job? = null
+    }
+
     private val renderers = Collections.synchronizedMap(LinkedHashMap<String, Renderer>())
+    private val sessionLock = Any()
+    private val sessions = LinkedHashMap<String, DlnaSession>()
+    private val castMutex = Mutex()
     private var discoveryJob: Job? = null
-    private var pollJob: Job? = null
     private var ssdpSocket: DatagramSocket? = null
-    private val pollFailures = AtomicInteger(0)
 
     override fun startDiscovery() {
         if (discoveryJob?.isActive == true) return
@@ -170,87 +190,109 @@ class DlnaBackend(context: Context) : CastBackend {
     }
 
     override fun cast(device: CastDevice, media: CastMedia) {
-        val renderer = renderers[device.id]
-        if (renderer == null) {
-            _state.update {
-                it.copy(status = PlaybackStatus.ERROR, error = appContext.getString(R.string.error_dlna_no_device))
+        castMany(listOf(device), media)
+    }
+
+    /** Starts or updates a session for each renderer in [devices] and stops sessions not listed. */
+    fun castMany(devices: List<CastDevice>, media: CastMedia) {
+        val targets = devices.distinctBy { it.id }
+        if (targets.isEmpty()) return
+        _errors.value = null
+        scope.launch {
+            castMutex.withLock {
+                val removed = ArrayList<DlnaSession>()
+                val started = ArrayList<DlnaSession>()
+                synchronized(sessionLock) {
+                    val keys = targets.map { it.id }.toSet()
+                    val iterator = sessions.entries.iterator()
+                    while (iterator.hasNext()) {
+                        val entry = iterator.next()
+                        if (entry.key !in keys) {
+                            entry.value.pollJob?.cancel()
+                            removed.add(entry.value)
+                            iterator.remove()
+                        }
+                    }
+                    for (device in targets) {
+                        val renderer = renderers[device.id]
+                        if (renderer == null) {
+                            AppLog.w("DLNA", "renderer ${device.name} is not in the discovered list")
+                            continue
+                        }
+                        sessions[device.id]?.pollJob?.cancel()
+                        val session = DlnaSession(device.id, renderer, media.title)
+                        sessions[device.id] = session
+                        started.add(session)
+                    }
+                    publishLocked()
+                }
+                for (old in removed) {
+                    AppLog.i("DLNA", "stop removed ${old.renderer.device.name}")
+                    scope.launch { soap(old.renderer.controlUrl, "Stop", DlnaSoap.stop()) }
+                }
+                for (session in started) startSession(session, media)
             }
-            return
         }
-        AppLog.i("DLNA", "cast to ${device.name} mime=${media.mimeType} url=${AppLog.safeUrl(media.url)}")
-        _state.update {
-            it.copy(
-                activeDevice = device,
-                status = PlaybackStatus.CONNECTING,
-                mediaTitle = media.title,
-                positionMs = null,
-                durationMs = null,
-                prompt = null,
-                error = null,
+    }
+
+    private fun startSession(session: DlnaSession, media: CastMedia) {
+        val renderer = session.renderer
+        session.pollJob = scope.launch {
+            AppLog.i(
+                "DLNA",
+                "cast to ${renderer.device.name} mime=${media.mimeType} url=${AppLog.safeUrl(media.url)}",
             )
-        }
-        pollJob?.cancel()
-        pollJob = scope.launch {
             val setResult = soap(
                 renderer.controlUrl,
                 "SetAVTransportURI",
                 DlnaSoap.setAvTransportUri(media.url, media.title, media.mimeType, media.artworkUrl),
             )
             if (setResult == null) {
-                _state.update {
-                    it.copy(
-                        activeDevice = null,
-                        status = PlaybackStatus.ERROR,
-                        error = appContext.getString(R.string.error_receiver_unreachable),
-                    )
-                }
+                failSession(session, appContext.getString(R.string.error_receiver_unreachable))
                 return@launch
             }
+            if (!isCurrent(session)) return@launch
             val playResult = soap(renderer.controlUrl, "Play", DlnaSoap.play())
             if (playResult == null) {
-                _state.update {
-                    it.copy(
-                        activeDevice = null,
-                        status = PlaybackStatus.ERROR,
-                        error = appContext.getString(R.string.error_receiver_unreachable),
-                    )
-                }
+                failSession(session, appContext.getString(R.string.error_receiver_unreachable))
                 return@launch
             }
-            AppLog.i("DLNA", "playback started on ${device.name}")
-            _state.update { it.copy(status = PlaybackStatus.PLAYING) }
-            pollFailures.set(0)
-            while (isActive && _state.value.activeDevice?.id == device.id) {
+            if (!isCurrent(session)) return@launch
+            AppLog.i("DLNA", "playback started on ${renderer.device.name}")
+            mutateSession(session) {
+                it.status = PlaybackStatus.PLAYING
+                it.error = null
+            }
+            var failures = 0
+            while (isActive && isCurrent(session)) {
                 val infoXml = soap(renderer.controlUrl, "GetTransportInfo", DlnaSoap.getTransportInfo())
+                if (!isCurrent(session)) return@launch
                 if (infoXml == null) {
-                    if (pollFailures.incrementAndGet() >= MAX_POLL_FAILURES) {
-                        AppLog.w("DLNA", "lost connection to ${device.name}")
-                        _state.update {
-                            it.copy(status = PlaybackStatus.ERROR, error = appContext.getString(R.string.error_lost_connection))
-                        }
+                    failures++
+                    if (failures >= MAX_POLL_FAILURES) {
+                        AppLog.w("DLNA", "lost connection to ${renderer.device.name}")
+                        failSession(session, appContext.getString(R.string.error_lost_connection))
+                        return@launch
                     }
                 } else {
-                    pollFailures.set(0)
+                    failures = 0
                     val transport = DlnaSoapParser.transportState(infoXml)
                     val status = when (transport) {
                         "PLAYING" -> PlaybackStatus.PLAYING
                         "PAUSED_PLAYBACK", "PAUSED" -> PlaybackStatus.PAUSED
                         "TRANSITIONING" -> PlaybackStatus.LOADING
                         "STOPPED", "NO_MEDIA_PRESENT" -> PlaybackStatus.IDLE
-                        else -> _state.value.status
+                        else -> null
                     }
                     val posXml = soap(renderer.controlUrl, "GetPositionInfo", DlnaSoap.getPositionInfo())
                     val position = DlnaSoapParser.position(posXml)
-                    _state.update { s ->
-                        if (s.activeDevice?.id != device.id) {
-                            s
-                        } else {
-                            s.copy(
-                                status = if (s.status == PlaybackStatus.ERROR) PlaybackStatus.ERROR else status,
-                                positionMs = position.positionMs?.takeIf { it >= 0 } ?: s.positionMs,
-                                durationMs = position.durationMs?.takeIf { it > 0 } ?: s.durationMs,
-                            )
+                    if (!isCurrent(session)) return@launch
+                    mutateSession(session) { current ->
+                        if (current.status != PlaybackStatus.ERROR) {
+                            current.status = status ?: current.status
                         }
+                        position.positionMs?.takeIf { it >= 0 }?.let { current.positionMs = it }
+                        position.durationMs?.takeIf { it > 0 }?.let { current.durationMs = it }
                     }
                 }
                 delay(POLL_INTERVAL_MS)
@@ -265,49 +307,88 @@ class DlnaBackend(context: Context) : CastBackend {
     override fun seekTo(positionMs: Long) = sendCommand("Seek", DlnaSoap.seek(positionMs), null)
 
     private fun sendCommand(action: String, body: String, optimistic: PlaybackStatus?) {
-        val renderer = activeRenderer() ?: return
-        scope.launch {
-            val result = soap(renderer.controlUrl, action, body)
-            if (result == null) {
-                _state.update {
-                    it.copy(status = PlaybackStatus.ERROR, error = appContext.getString(R.string.error_receiver_unreachable))
+        val targets = synchronized(sessionLock) { sessions.values.toList() }
+        for (session in targets) {
+            scope.launch {
+                val result = soap(session.renderer.controlUrl, action, body)
+                if (result == null) {
+                    failSession(session, appContext.getString(R.string.error_receiver_unreachable))
+                } else if (optimistic != null) {
+                    mutateSession(session) {
+                        if (it.status != PlaybackStatus.ERROR) it.status = optimistic
+                    }
                 }
-            } else if (optimistic != null) {
-                _state.update { if (it.activeDevice != null) it.copy(status = optimistic) else it }
             }
         }
     }
 
-    private fun activeRenderer(): Renderer? {
-        val id = _state.value.activeDevice?.id ?: return null
-        return renderers[id]
+    override fun stop() {
+        stopAll()
     }
 
-    override fun stop() {
-        val renderer = activeRenderer()
-        AppLog.i("DLNA", "stop casting")
-        pollJob?.cancel()
-        pollJob = null
-        _state.update {
-            it.copy(
-                activeDevice = null,
-                status = PlaybackStatus.IDLE,
-                mediaTitle = null,
-                positionMs = null,
-                durationMs = null,
-                error = null,
-            )
-        }
-        if (renderer != null) {
-            scope.launch { soap(renderer.controlUrl, "Stop", DlnaSoap.stop()) }
+    fun stopAll() {
+        scope.launch {
+            castMutex.withLock {
+                val removed: List<DlnaSession>
+                synchronized(sessionLock) {
+                    removed = sessions.values.toList()
+                    sessions.clear()
+                    publishLocked()
+                }
+                if (removed.isNotEmpty()) {
+                    AppLog.i("DLNA", "stop casting (${removed.size})")
+                }
+                for (session in removed) {
+                    session.pollJob?.cancel()
+                    scope.launch { soap(session.renderer.controlUrl, "Stop", DlnaSoap.stop()) }
+                }
+                _errors.value = null
+            }
         }
     }
 
     override fun release() {
         stopDiscovery()
-        pollJob?.cancel()
-        pollJob = null
+        synchronized(sessionLock) {
+            sessions.values.forEach { it.pollJob?.cancel() }
+            sessions.clear()
+            publishLocked()
+        }
         http.dispatcher.cancelAll()
+    }
+
+    private fun mutateSession(session: DlnaSession, block: (DlnaSession) -> Unit) {
+        synchronized(sessionLock) {
+            if (sessions[session.key] !== session) return
+            block(session)
+            publishLocked()
+        }
+    }
+
+    private fun failSession(session: DlnaSession, message: String) {
+        mutateSession(session) {
+            it.status = PlaybackStatus.ERROR
+            it.error = message
+        }
+        _errors.value = message
+    }
+
+    private fun isCurrent(session: DlnaSession): Boolean =
+        synchronized(sessionLock) { sessions[session.key] === session }
+
+    private fun publishLocked() {
+        _actives.value = sessions.values.map { session ->
+            ActiveCast(
+                protocol = CastProtocol.DLNA,
+                device = session.renderer.device,
+                status = session.status,
+                positionMs = session.positionMs,
+                durationMs = session.durationMs,
+                mediaTitle = session.mediaTitle,
+                prompt = null,
+                error = session.error,
+            )
+        }
     }
 
     private fun soap(controlUrl: String, action: String, body: String): String? {

@@ -39,9 +39,16 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   For **audio-only HLS** (which Chromecast would show as a black screen), the proxy wraps each
   segment in a video track with the same still headphones icon, so the TV shows the icon while
   the audio plays.
+- **Cast to several displays at once** — On **Cast options**, tap any number of Chromecast and
+  DLNA displays (the list shows check marks and a **Cast to N displays** button), then cast one
+  stream to all of them. **Whole web page** and **Slides or PDF** pickers also accept several
+  Chromecasts. Displays are not kept in sync. **Share screen** and AirPlay stay single-display
+  (tap one AirPlay receiver at a time). Chromecast casting connects directly to each display
+  over CASTV2 (the Cast SDK is used only to discover routes), so several sessions can run at
+  once.
 - **Cast a web page to the TV** — Choose **Whole web page**, paste the page link and tap the
   go arrow to open a landscape preview
-  of the current page, then **Cast** and pick a Chromecast. The app sends a PNG image of the
+  of the current page, then **Cast** and pick one or more Chromecasts. The app sends a PNG image of the
   page to the TV and sends a new image whenever the page changes. No screen-capture prompt;
   good for slide decks and web pages shown as slides. Change slides on
   the phone and the TV follows. While casting, the preview bar and phone status bar are hidden
@@ -54,7 +61,7 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   Previous/Next buttons**: swipe left for the next slide and right for the previous one. PDFs
   are rendered on the phone with Android `PdfRenderer`; OpenOffice Impress decks are rendered
   with the bundled [OpenDocument-Engine-Suite](https://github.com/Spuds0588/OpenDocument-Engine-Suite)
-  `odp-engine` (MIT). Tap **Cast** and pick a Chromecast; each swipe sends a new slide image.
+  `odp-engine` (MIT). Tap **Cast** and pick one or more Chromecasts; each swipe sends a new slide image.
   Chromecast only.
 - **Share screen (live)** — The catch-all cast when no stream or page cast works. Choose
   **Share screen** on the start screen, pick a device from the Cast to list, allow audio access,
@@ -67,10 +74,13 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   stop it from the "Sharing screen" notification, the Cast notification, or **Stop casting** in
   the app.
 - **Check this network** — Before you present, choose **Check this network** to see the phone's
-  Wi-Fi IPv4 address and the castable displays found on the current network across Chromecast,
-  AirPlay, and DLNA. **Scan again** restarts discovery. Tap a display to send a 1280x720 black
-  test image with the white broadcast-tower logo, "Cast to All", "Test image", and "If you can
-  see this, casting works." to confirm that the display can show a cast. Works best on
+  Wi-Fi name and IPv4 address and the castable displays found on the current network across
+  Chromecast, AirPlay, and DLNA. **Scan again** restarts discovery. Each display row has
+  **Test image** and **Warning** buttons: the test image is a 1280x720 black image with the
+  white broadcast-tower logo, "Cast to All", "Test image", and "If you can see this, casting
+  works."; the warning image is a 1280x720 black image with an outlined box, exclamation icon,
+  **WARNING**, and the warning text naming the Wi-Fi network. **Test image to all** and
+  **Warning to all** send that image to every display currently listed. Works best on
   Chromecast; the same image path is attempted for AirPlay and DLNA (untested).
 - **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
   `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
@@ -78,7 +88,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   SVG Repo"; full attribution is in [branding/README.md](branding/README.md) and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Three cast protocols**
-  - **Google Cast** — Chromecast and Google TV via the Cast SDK Default Media Receiver.
+  - **Google Cast** — Chromecast and Google TV via a direct CASTV2 connection to the Default
+    Media Receiver (the Cast SDK MediaRouter is used only to discover routes).
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
     including PIN/password pairing prompts.
   - **DLNA/UPnP** — Universal fallback for older TVs, receivers, and projectors.
@@ -113,8 +124,9 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
    PDF**, pick a `.pdf` or `.odp` file; the slides open in the landscape preview and you swipe
    left or right to flip them. For **Local file**, pick the file in the file picker.
 3. On **Cast options** (or **Cast** in the page preview), check the selected item, switch
-   **Proxy** / **Direct** if needed (or **Open in another app**), then pick a location from
-   **Cast to** (Chromecast, AirPlay, or DLNA). For **Share screen**, just pick a device from
+   **Proxy** / **Direct** if needed (or **Open in another app**), then tap one or more locations
+   from **Cast to** (Chromecast, AirPlay, or DLNA) and tap **Cast to N displays** (AirPlay and
+   **Share screen** use one display at a time). For **Share screen**, just pick a device from
    **Cast to**.
 4. Control playback from the panel at the bottom. For AirPlay receivers that ask for a code,
    enter the PIN or password shown on the TV.
@@ -129,8 +141,9 @@ For audio, choose **Local file** (or share an audio file to the app) to cast a l
 or other supported audio file.
 
 To check whether a room supports casting, choose **Check this network** on the start screen.
-Wait for the display list, tap **Scan again** if needed, then tap one display to send it a test
-image. Tap **Stop casting** in the bottom panel when done.
+Wait for the display list, tap **Scan again** if needed, then tap **Test image** or **Warning**
+on one display, or **Test image to all** / **Warning to all** for every display listed. Tap
+**Stop casting** in the bottom panel when done.
 
 ## Known limitations
 
@@ -147,11 +160,22 @@ image. Tap **Stop casting** in the bottom panel when done.
   HLS and MP4 streams play. AirPlay has no DASH support; DLNA DASH playback is untested.
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
   local discovery. The Cast to list shows a hint when nothing is found.
-- **Network check / test image:** uses the same discovery as **Cast to** (Chromecast requires
-  Google Play Services; guest/hotel/conference Wi-Fi and VPNs can block discovery). The summary
-  shows the Wi-Fi/Ethernet IPv4 address, or a message when the phone is not on Wi-Fi. The test
-  image is a still PNG like page slides and is verified on Chromecast; the AirPlay/DLNA test
-  image path is wired through the same image channel but is untested on real receivers.
+- **Network check / test image / warning image:** uses the same discovery as **Cast to**
+  (Chromecast requires Google Play Services; guest/hotel/conference Wi-Fi and VPNs can block
+  discovery). The summary shows the Wi-Fi name (when readable) and IPv4 address, or a message
+  when the phone is not on Wi-Fi. Test and warning images are still PNGs like page slides and
+  are verified on Chromecast; the AirPlay/DLNA image path is wired through the same image
+  channel but is untested on real receivers.
+- **Multiple displays:** casts go out to each display separately over the same Wi-Fi network,
+  so screens are not kept in sync (each receiver buffers and starts on its own). Chromecast
+  multi-display uses a direct CASTV2 client (TLS, Default Media Receiver) with mDNS discovery
+  via Android NSD; only single-display Chromecast casting (media, page slides, test image,
+  warning image) and the multi-select UI are verified on device — casting to two displays at
+  the same time is untested, and DLNA multi-renderer playback is untested (no DLNA receiver on
+  the test LAN). AirPlay casts to one receiver at a time (if several AirPlay receivers are
+  selected, the app casts to the first and logs it), and Share screen is single-display. On
+  Android 8.1+ the Wi-Fi name needs location permission; without it the warning image says
+  "this Wi-Fi network" (Android 8.0 reads the name without that permission).
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
 - **Audio-only HLS** is wrapped on the proxy: each audio segment is muxed with a still H.264
   video track (black screen, white headphones icon) and served as MPEG-TS, so Chromecast shows
@@ -233,8 +257,8 @@ limitations); the `blob:` page is not castable and lists no streams.
 ## Roadmap
 
 - **Next ideas:** an off-screen renderer that does not need the phone to stay on the page.
-  Page casting (slides PNG), local PDF/ODP slides (Session 18) and live screen share are done —
-  see `todo.md` (Phases 5 and 7).
+  Page casting (slides PNG), local PDF/ODP slides, multi-display casting and the warning image
+  (Session 20) and live screen share are done — see `todo.md` (Phases 5 and 7–9).
 
 ## Project layout
 
@@ -244,8 +268,8 @@ app/src/main/java/dev/casttoall/app/
   MainActivity.kt        Wizard UI (source -> streams -> cast options/locations), ingress, sniffer, now-playing panel, logs
   sniffer/               Hidden WebView sniffer + MediaCandidate
   proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
-  cast/                  CastManager, GoogleCastBackend, AirPlayBackend, DlnaBackend, services
-  pagecast/              PageCastController (slides and network test image), PageSnapshotGate, TestImage
+  cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, services
+  pagecast/              PageCastController (slides, test and warning images), PageSnapshotGate, TestImage, WarningImage
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
   live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet

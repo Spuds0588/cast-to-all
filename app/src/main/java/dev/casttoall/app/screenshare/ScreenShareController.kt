@@ -413,17 +413,15 @@ class ScreenShareController(private val app: CastToAllApp) {
                 delay(500)
                 if (!isCurrent(startEpoch)) return@launch
                 if (reconfiguring) continue
-                val active = app.castManager.active.value
-                val sameDevice = active != null &&
-                    (active.device.id == device.id || active.device.name == device.name)
-                val matches = active != null &&
+                val matching = app.castManager.actives.value.firstOrNull { active ->
                     active.protocol == protocol &&
-                    sameDevice &&
-                    (active.mediaTitle == null || active.mediaTitle == title)
-                if (active != null && matches) {
+                        (active.device.id == device.id || active.device.name == device.name) &&
+                        (active.mediaTitle == null || active.mediaTitle == title)
+                }
+                if (matching != null) {
                     sawActive = true
-                    if (active.status == PlaybackStatus.ERROR) {
-                        finishInternal(active.error ?: app.getString(R.string.status_screen_share_failed), startEpoch)
+                    if (matching.status == PlaybackStatus.ERROR) {
+                        finishInternal(matching.error ?: app.getString(R.string.status_screen_share_failed), startEpoch)
                         return@launch
                     }
                 } else if (sawActive) {

@@ -3,6 +3,127 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 20: Warning image + multi-display casting
+
+**User request:** (1) add a warning message image that can be sent to castable displays: an
+outlined warning box with an exclamation icon and the warning text naming the Wi-Fi network
+("This display can be broadcast to from [network] by anyone connected to it. This means
+malicious actors could display violent or graphic images or videos on these screens without
+your consent. Send a picture of this message to the system admin or property manager and
+advise them to secure these devices in settings immediately. We recommend unplugging the device
+until such updates are done."); (2) add casting to multiple displays at once (sync not required)
+for presenting across screens or whole-house music, and extend **Check this network** so test
+and warning images can be sent to all displays.
+
+**Built:**
+- **Warning image (`pagecast/WarningImage.kt`):** 1280x720 black PNG on `Dispatchers.Default`:
+  thin outer frame, rounded outlined warning box containing white `ic_warning` exclamation
+  triangle + `WARNING` heading, then the four paragraphs with the Wi-Fi network name, small
+  gray `Cast to All` footer. Network name from `NetworkUtils.wifiSsid(context)` (API 26
+  `WifiManager.connectionInfo.ssid` without location permission; fallback text `this Wi-Fi
+  network`), quotes stripped, truncated to 36 chars with an ellipsis. ~68 KB; served PNG fetched
+  and viewed on device (box, icon, all text, Wi-Fi network name correct).
+- **Network panel (Session 20):** summary shows Wi-Fi name (when readable) + IPv4; each
+  `item_network_device.xml` row now has **Test image** (`networkDeviceTestAction`) and
+  **Warning** (`networkDeviceWarningAction`); `networkAllRow` adds **Test image to all** and
+  **Warning to all** for `discoveryUi.devices`. `sendNetworkImage(devices, kind)` stops any
+  running page cast/test/warning, renders `TestImage`/`WarningImage`, sends via
+  `PageCastController.sendImage(..., PageImageMode.TEST|WARNING)` to all targets; status from
+  `castManager.actives` (all targets PAUSED/PLAYING -> sent, all error -> failed, ended ->
+  stopped). `NetworkUtils.wifiSsid` added.
+- **Direct CASTV2 client/pool (`cast/CastV2Codec.kt`, `CastV2Client.kt`, `CastV2Discovery.kt`,
+  `CastV2Pool.kt`):** the Cast SDK allows only one `CastSession` per app, so multi-display
+  Chromecast uses a raw CASTV2 path; `GoogleCastBackend` is now discovery-only (MediaRouter
+  routes, receiver status). Client: TLS trust-all socket, empty device-auth challenge
+  (`0x0A 0x00` binary on `urn:x-cast:com.google.cast.tp.deviceauth`), CONNECT, GET_STATUS,
+  LAUNCH `CC1AD845` Default Media Receiver, transport CONNECT, LOAD (`STREAM_TYPE_NONE` for
+  images, `BUFFERED` for media, metadata title/art), MEDIA_STATUS parsing, 1 s GET_STATUS
+  poll, 5 s heartbeat PING, PLAY/PAUSE/SEEK/STOP, receiver STOP + close on stop. `LAUNCH_ERROR`
+  (except `NOT_FOUND`/`INVALID_PARAMS`) retried up to 2 times, 1.2 s apart. Pool: one session
+  per Chromecast, `actives: StateFlow<List<ActiveCast>>`, `castMany` reconciles (stops
+  non-targets and ERROR sessions so a closed failed client is never reused, reuses sessions
+  with replace LOAD, starts fresh ones), controls broadcast, `stop`/`stopAll`. Discovery:
+  `NsdManager` `_googlecast._tcp` scan cycles (1.6 s discover, stop and wait for
+  `onDiscoveryStopped` up to 700 ms, settle 150 ms, resolve one at a time with 3 attempts /
+  300 ms, match `fn` friendly name); `find()` scans extra when unknown. `CastV2Codec` has 3
+  unit tests.
+- **Multi-display core:** `CastManager.actives` aggregates AirPlay single, DLNA sessions, raw
+  Chromecast sessions; `active` kept as first; `castMany(destinations, media)` stops
+  non-targets and casts each target; `cast()` is single-target; controls apply to every
+  active; keep-alive title `N displays`; `GoogleCastBackend` has no sessions. `DlnaBackend`
+  rewritten for one `DlnaSession` + poll job per renderer (`actives`, `errors`, `castMany`).
+  AirPlay stays single (UI blocks selecting >1 AirPlay; `castMany` logs and uses the first).
+  Screen share remains single-display; watchdogs check `actives`. `CastModels` adds
+  `CastDestination` + `toActiveCast`.
+- **Multi-select UI:** CAST step rows toggle `selectedLocations` (check icon `ic_check` /
+  `deviceCheck`) and show `castSelectedButton` (`Cast to 1 display` / `Cast to N displays`);
+  `DevicePickerSheet` (page cast/PDF/ODP) is multi-select with check marks and
+  `sheetCastButton` (`onPick(List<CastDestination>)`); `PageCastController` generalized to
+  `List<CastDestination>` + `PageImageMode { SLIDE, TEST, WARNING }` with multi-target
+  watchdog; `testpages/README.md` and docs updated. Removed 3 unused error strings; strings
+  with counts use `%1$s` to avoid `PluralsCandidate`; `activity_main.xml` 79 views.
+
+**Found / fixed during device tests:**
+- First raw media cast right after a previous stop returned `LAUNCH_ERROR SYSTEM_ERROR`; UI
+  showed `Cast error: The receiver could not be reached...` and panel `Error on Basement TV:
+  ...`; Stop then retry succeeded. Added automatic LAUNCH retry (2 attempts, 1.2 s apart), and
+  fixed `CastV2Pool.castMany` to remove ERROR sessions before reconnecting (previously it
+  reused a session whose client was already closed). Reduced raw status logging to status
+  changes only (was every 1 s poll).
+- `NsdManager` logged `mDNS resolve failed ... code=3` (FAILURE_ALREADY_ACTIVE) when resolves
+  started before discovery finished stopping, and cancellation logged `JobCancellationException:
+  StandaloneCoroutine was cancelled`. `CastV2Discovery` now waits for `onDiscoveryStopped`
+  before resolving, retries resolves up to 3 times, and rethrows `CancellationException` from
+  the scan loop. Fresh launch after the fix found both displays with no resolve failures; Home
+  stop logged no cancellation noise.
+
+**Device verification (S7 edge API 26, Basement TV only, camera off, logs/UI dumps/screenshot/
+PNG fetch):**
+- **Network panel:** UI dump/screenshot showed Wi-Fi summary with SSID, rows `Basement TV` and
+  `Guest Room TV` each with `Test image` / `Warning`, `Test image to all`, `Warning to all`,
+  `Scan again`, footer credit.
+- **Warning image (Basement TV only):** logs `warning image png bytes=68052`, `warning image
+  requested -> Basement TV (Chromecast)`, channel created/ready, `warning image sent gen=1
+  bytes=68052`, CASTV2 connect/auth accepted/receiver ready/load `image=true mime=image/png`,
+  `Proxy: image served ... gen=1 len=68052` twice, `status=PAUSED`; UI `Warning image sent to
+  Basement TV. Check the display.`, panel `Warning image` / `Paused on Basement TV ·
+  Chromecast`; served warning PNG fetched and viewed; Stop -> `warning image stopped
+  (stopped)`, channel removed, status `Warning image stopped.`.
+- **Test image via raw CASTV2 (Basement TV only):** `test image png bytes=30080`, channel
+  created/ready, `test image sent gen=1 bytes=30080`, CASTV2 connect/auth/launch/load, image
+  served twice, `PAUSED`; UI `Test image sent to Basement TV. Check the display.`, panel
+  `Test image` / `Paused on Basement TV · Chromecast`; Stop clean.
+- **Direct media cast via CAST step:** launched `http://127.0.0.1:8099/media/sample.mp4` -> CAST
+  step (`Video · Direct link · via local proxy`), selected Basement TV only (row shows check,
+  button `Cast to 1 display`). First attempt hit the transient `LAUNCH_ERROR SYSTEM_ERROR`
+  above; after Stop + retry: `castv2 connect`, auth accepted, receiver ready, `load media ...
+  image=false mime=video/mp4 url=.../proxy`, `Proxy: stream 206 ... sample.mp4 ct=video/mp4
+  len=1553874 range=bytes=0-`, `status=PLAYING`; after the 30 s clip ended the panel showed
+  `Connected to Basement TV` with `0:00`/`0:30`; Stop clean. Pause/play panel taps landed
+  off-target once the clip ended, so raw pause/play/seek controls were not verified on device.
+- **Page cast via multi-select sheet:** Whole web page -> `slides.html` -> preview -> Cast ->
+  sheet `Cast "Page · 127.0.0.1"` / `Tap one or more Chromecasts.`; selected Basement TV only
+  -> check + `Cast to 1 display`; logs `slide cast requested`, channel ready, `slide sent gen=1
+  bytes=11643`, CASTV2 connect/auth/launch/load image, served twice, `PAUSED`; swipe left ->
+  `slide sent gen=2 bytes=15157`, load on same session, served twice, `PAUSED`; Back -> `page
+  cast stopped (stopped)`, channel removed, `page preview closed`, `Cast: castv2 stop all (1)`.
+- **Discovery after fixes:** fresh launch 10 s -> `CastV2: mDNS found Basement TV at
+  <ip>:8009`, `mDNS found Guest Room TV at <ip>:8009`, no resolve failures;
+  Home stop 3 s -> no cancellation/`StandaloneCoroutine` log.
+- **Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug` -> BUILD SUCCESSFUL; 78 unit
+  tests (3 new codec tests) pass; lint 0 errors / 20 warnings; APK installed as debug build.
+- **Cleanup:** app force-stopped, test server stopped (port 8099 closed), `adb reverse`
+  removed (list empty), `stay_on_while_plugged_in` -> 0, `user_rotation` -> 0, `/sdcard/ui.xml`
+  and `/tmp` test files removed; Emby pid 6477 alive; no active app notifications (only archived
+  history entries remain) and no Cast to All services running.
+
+**Unverified:** casting to two or more displays at the same time (only Basement TV may be cast
+to; Guest Room TV is off-limits); DLNA multi-renderer sessions (no DLNA receiver on LAN);
+AirPlay casting and multi-AirPlay selection (first only); test/warning image delivery over
+AirPlay/DLNA; raw CASTV2 pause/play/seek panel controls; TV picture by eye (camera off; fetched
+warning/test PNGs viewed); SSID fallback on Android 8.1+ without location permission;
+multi-display keep-alive label `N displays`. Displays are not kept in sync.
+
 ## 2026-12-31 — Session 19: Broadcast tower logo + Check this network test image
 
 **User request:** give the app a logo of a broadcast tower with waves coming off it, look at SVG

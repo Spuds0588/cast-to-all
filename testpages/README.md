@@ -151,29 +151,75 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    (use `-t application/vnd.oasis.opendocument.presentation` for an `.odp`). The slides
    preview opens directly.
 
-## Network check & test image (phone)
+## Network check, test image & warning image (phone)
 
 No test server is needed. Use a phone and Chromecast on the same Wi-Fi (use only the
 designated test Chromecast).
 
-1. Open Cast to All and tap **Check this network**. The summary shows the phone's Wi-Fi IPv4
-   address (or a not-on-Wi-Fi hint), then the castable displays found across Chromecast, AirPlay,
-   and DLNA. Logs: `Ingress: wizard step=network devices=N`.
+1. Open Cast to All and tap **Check this network**. The summary shows the phone's Wi-Fi name
+   and IPv4 address (or a not-on-Wi-Fi hint), then the castable displays found across Chromecast,
+   AirPlay, and DLNA. Each row has **Test image** and **Warning** buttons, and below the list
+   are **Test image to all** and **Warning to all**. Logs: `Ingress: wizard step=network
+   devices=N`.
 2. Tap **Scan again**. Logs: `Cast: rescan discovery`; the device list updates when discovery
    finishes.
-3. Tap the test display row (**Basement TV**). Expected logs: `PageCast: test image png
-   bytes=30080`, `test image requested -> Basement TV (Chromecast)`, `test image channel ready`,
-   `test image sent gen=1 bytes=30080 -> Basement TV`, `Proxy: image served ... gen=1
-   len=30080` (twice), `Cast: load accepted by receiver`, and media status `state=5` -> `state=3`
-   (still image). The UI shows `Test image sent to Basement TV. Check the display.` and the
-   bottom panel shows `Test image` / `Paused on Basement TV · Chromecast`. The TV should show a
-   black 1280x720 image with the white broadcast-tower logo, `Cast to All`, `Test image`, and
-   `If you can see this, casting works.`.
-4. Tap **Stop casting** in the bottom panel. Expected logs: `PageCast: test image stopped
-   (stopped)`, `Proxy: image channel removed`, `Cast: session ended error=2161`; the UI shows
-   `Test image stopped.` and no Cast to All notification remains.
-5. Optional failure check: if no displays appear, the panel explains that the phone and display
+3. Tap **Test image** on the test display row (**Basement TV**). Expected logs: `PageCast: test
+   image png bytes=30080`, `test image requested -> Basement TV (Chromecast)`, `test image
+   channel ready`, `test image sent gen=1 bytes=30080 -> Basement TV`, `Cast: castv2 connect
+   Basement TV at <ip>:8009`, `CastV2: connected`, `device auth accepted`, `launching Default
+   Media Receiver`, `receiver ready`, `CastV2: load media ... image=true mime=image/png`,
+   `Proxy: image served ... gen=1 len=30080` (twice), `Cast: castv2 Basement TV status=PAUSED`.
+   The UI shows `Test image sent to Basement TV. Check the display.` and the bottom panel shows
+   `Test image` / `Paused on Basement TV · Chromecast`. The TV should show a black 1280x720 image
+   with the white broadcast-tower logo, `Cast to All`, `Test image`, and `If you can see this,
+   casting works.`.
+4. Tap **Warning** on the test display row. Expected logs: `warning image png bytes=68052`,
+   `warning image requested -> Basement TV (Chromecast)`, `warning image sent gen=1
+   bytes=68052 -> Basement TV`, raw CASTV2 connect/launch/load, image served twice, status
+   `PAUSED`. The UI shows `Warning image sent to Basement TV. Check the display.` and the panel
+   `Warning image` / `Paused on Basement TV · Chromecast`. The TV should show a 1280x720 black
+   warning image: thin outer frame, an outlined box with an exclamation triangle and
+   `WARNING`, then `This display can be broadcast to from <Wi-Fi name> by anyone connected to
+   it. This means malicious actors could display violent or graphic images or videos on these
+   screens without your consent. Send a picture of this message to the system admin or property
+   manager and advise them to secure these devices in settings immediately. We recommend
+   unplugging the device until such updates are done.` and a small `Cast to All` footer. Fetch
+   the served PNG from the PC (`CastV2: load media ... url=http://<phone-ip>:<port>/...`) to
+   check the layout, network name, and text.
+5. **Test image to all** / **Warning to all** send the same image to every display listed
+   (including every Chromecast and DLNA renderer; AirPlay uses the first only). With only one
+   display selected for tests, do not tap these buttons unless the other listed displays are
+   meant to receive the image. The logs show `Cast: cast request displays=N` and one `castv2
+   connect` per Chromecast.
+6. Tap **Stop casting** in the bottom panel. Expected logs: `PageCast: warning image stopped
+   (stopped)` or `test image stopped (stopped)`, `Proxy: image channel removed`, `Cast: castv2
+   stop all (N)`, `CastV2: stop requested <ip>`; the UI shows `Warning image stopped.` (or
+   `Test image stopped.`) and no Cast to All notification remains.
+7. Optional failure check: if no displays appear, the panel explains that the phone and display
    must share Wi-Fi and that guest/hotel/conference Wi-Fi or a VPN can block discovery.
+
+## Multi-display casting (phone)
+
+1. Share `http://127.0.0.1:8099/pages/multi.html` (or open a direct test link). On **Cast
+   options**, the **Cast to** list shows a check mark for each selected display and the button
+   reads `Cast to 1 display` / `Cast to N displays`; tapping a selected row again deselects it.
+2. Select only the test display (**Basement TV**) for single-display verification, then tap
+   `Cast to 1 display`. Logs: `Cast: cast request displays=1`, `castv2 connect`, auth accepted,
+   receiver ready, load media, and `castv2 Basement TV status=PLAYING` (a transient
+   `LAUNCH_ERROR SYSTEM_ERROR` right after another cast is retried automatically up to twice).
+   Controls (pause/play/stop) apply to every active display; the panel shows `Playing on
+   Basement TV · Chromecast` or `Paused on N displays`.
+3. **Whole web page** / **Slides or PDF**: tap **Cast** in the preview; the sheet is
+   multi-select (`Tap one or more Chromecasts.`), rows show check marks, and the button reads
+   `Cast to 1 display` / `Cast to N displays`. Only select **Basement TV**. Logs: `slide cast
+   requested`, `slide sent gen=1`, CASTV2 connect/load, image served twice, status `PAUSED`;
+   swipe -> `slide sent gen=2` loads on the same session. Back stops clean (`page cast stopped`,
+   `image channel removed`, `Cast: castv2 stop all (1)`).
+4. Multi-display note: with two or more displays selected the app opens one CASTV2 session per
+   Chromecast (and one DLNA session per renderer) and loads the same URL/image on each; screens
+   are not synchronized. Casting to two displays at the same time has not been device-tested
+   (only one test Chromecast is allowed for tests). AirPlay casts to the first AirPlay receiver
+   only; **Share screen** is single-display.
 
 ## Live screen share test (phone)
 

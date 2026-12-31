@@ -1,5 +1,7 @@
 package dev.casttoall.app.util
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Locale
@@ -37,5 +39,20 @@ object NetworkUtils {
             }
         }
         return fallback
+    }
+
+    /**
+     * The current Wi-Fi network name (SSID) when it can be read, else null. Android 8.1+ needs
+     * location permission for the SSID, so callers fall back to a generic network phrase.
+     */
+    @Suppress("DEPRECATION")
+    fun wifiSsid(context: Context): String? {
+        if (localIpv4Address() == null) return null
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            ?: return null
+        val raw = runCatching { wifi.connectionInfo?.ssid }.getOrNull() ?: return null
+        val ssid = raw.trim().removeSurrounding("\"")
+        if (ssid.isEmpty() || ssid.startsWith("<") || ssid.equals("0x", ignoreCase = true)) return null
+        return ssid
     }
 }

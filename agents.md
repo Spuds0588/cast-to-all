@@ -187,14 +187,18 @@
   `stat -c%s testpages/media/hls/enc/enc.key` = 16.
 - Known tuning items: fMP4 pages surface `init.mp4` as a `Video` candidate (noise); a Cast
   session start right after stopping another cast can transiently fail with error `2156`
-  (retry works; likely the previous session still closing); a first VIP HLS cast after login
+  (retry works; likely the previous session still closing); the direct CASTV2 path hit the
+  same transient right after a stop as `LAUNCH_ERROR SYSTEM_ERROR` (Session 20 now retries
+  LAUNCH up to 2 times, 1.2 s apart); a first VIP HLS cast after login
   sat 30 s with no load callback and loaded in 3.4 s on retry; AirPlay/DLNA still need real
   receivers.
 - Test-harness tips: stream cards are whole-card clickable (tap the `candidateTitle` node; the
   old per-row Cast/Proxy/Direct/Open buttons are gone). Selecting a card opens the wizard CAST
   step whose Cast to list is inline (`castDevicesContainer`, row ids `deviceName`/
   `deviceDetail`/`deviceProtocol`); the only remaining `DevicePickerSheet` is the page-cast
-  overlay Cast button. Clear both `/sdcard/ui.xml` and the local pulled copy before each dump,
+  overlay Cast button. Session 20 made both the CAST list and the page-cast sheet multi-select
+  (`deviceCheck`, `castSelectedButton`, `sheetCastButton`); clear both `/sdcard/ui.xml` and the
+  local pulled copy before each dump,
   or a failed dump returns the previous screen (e.g., a stale sheet/dialog).
 
 ## 3d. Audio Casting (verified)
@@ -447,14 +451,16 @@
 - PDF note (updated Session 18): the web preview is still an Android WebView, which does not
   render bare PDF files (use **Slides or PDF** with `PdfRenderer`, or a web viewer).
 
-## 3f. Wizard UI (Sessions 16–17, updated Sessions 18–19, verified)
+## 3f. Wizard UI (Sessions 16–17, updated Sessions 18–20, verified)
 
 - **Layout (`activity_main.xml`):** top bar = `navBackButton` (hidden when no back),
   `logoImage` (white broadcast-tower `ic_logo`, visible only on SOURCE; Session 19), dynamic
   `titleText` (`Cast to All` / `Video or audio` / `Whole web page` / `Choose a video` /
   `Cast options` / `Check this network`), `logButton`. Global `statusText` below the top bar is
   `GONE` when blank (`setStatus("")`). Old top-bar Sign in / Cast page / Share screen / Cast
-  route buttons are removed. Layout has 75 views (Session 19; lint TooManyViews limit 80): the
+  route buttons are removed. Layout has 79 views (Session 20; lint TooManyViews limit 80;
+  `castSelectedButton` and `networkAllRow` with `networkTestAllButton`/`networkWarningAllButton`
+  added): the
   source rows live in `item_source_row.xml` and are inflated into `sourceRowsContainer` in
   `setupSourcePanel()`/`addSourceRow()`, with stable row ids from `values/ids.xml`; network
   device rows live in `item_network_device.xml` (7 views) and are inflated into
@@ -492,23 +498,41 @@
     hint, `castOpenButton` Open in another app; hidden for local files except Open; whole
     section hidden for `ScreenShare`), inline Cast to list `castDevicesContainer` +
     `castDevicesStatus` rendered from `castManager.discovery` with `ItemDeviceBinding`.
-    `ScreenShare` selection shows `Screen share` / `Whole screen with audio`.
-  - `networkPanel` (NETWORK, Session 19): heading `Can you cast here?`, `networkSummary`
-    (Wi-Fi IPv4 via `NetworkUtils.localIpv4Address()` or a no-Wi-Fi hint), `networkScanStatus`,
-    `networkDevicesContainer` (rows inflated from `item_network_device.xml`: name, detail,
-    protocol, `Send test image ›`; whole row clickable), `networkRescanButton` (`Scan again`),
-    and `networkTestStatus`. Logo hidden while on this step; footer credit still visible.
+    Session 20: lists with more than one selectable display (Chromecast/DLNA) are multi-select —
+    rows toggle a `selectedLocations` set (key = protocol + device id/name), show `deviceCheck`
+    (`ic_check`) when selected, and `castSelectedButton` (`Cast to 1 display` / `Cast to
+    N displays`) casts them all via `castSelectedLocations()`. A single Chromecast/DLNA device
+    still shows the `Cast to 1 display` button (tap the row, then tap the button); `ScreenShare`
+    rows still cast immediately on tap; tap AirPlay to cast one at a time (the UI blocks
+    selecting more than one AirPlay location). `ScreenShare` selection shows `Screen share` /
+    `Whole screen with audio`.
+  - `networkPanel` (NETWORK, Session 19, updated Session 20): heading `Can you cast here?`,
+    `networkSummary` (Wi-Fi name via `NetworkUtils.wifiSsid()` when readable and Wi-Fi IPv4 via
+    `NetworkUtils.localIpv4Address()`, or the no-Wi-Fi hint; fallback phrase `this Wi-Fi
+    network` when the SSID is not readable), `networkScanStatus`, `networkDevicesContainer`
+    (rows inflated from `item_network_device.xml`: name, detail, protocol,
+    `networkDeviceTestAction` `Test image`, `networkDeviceWarningAction` `Warning`),
+    `networkAllRow` (`networkTestAllButton` `Test image to all`, `networkWarningAllButton`
+    `Warning to all`, shown when the list is not empty), `networkRescanButton` (`Scan again`),
+    and `networkTestStatus`. `sendNetworkImage(devices, kind)` renders `TestImage` or
+    `WarningImage` (1280x720 PNG) and calls `PageCastController.sendImage(destinations, title,
+    png, mode)`; status comes from the matching `castManager.actives` entries (`sent` once all
+    targets are PAUSED/PLAYING, `failed` if every target errors, `stopped` when the session
+    ends). Logo hidden while on this step; footer credit still visible.
 - **State (`MainActivity`):** `WizardStep { SOURCE, WEB, CAST, NETWORK }`,
   `WebMode { STREAMS, PAGE }`,
   `SlideSource { NONE, WEB, PDF, ODP }`, `CastTarget { Candidate(candidate), ScreenShare }`,
   `castTarget`, `castBackStep`, `sharedWeb`, `webMode`, `discoveryUi`, `slideSource`,
   `docTitle`, `docLoadToken`, PDF (`pdfRenderer`, `pdfPfd`, `pdfPageCount`, `pdfPageIndex`,
-  `pdfBitmap`), ODP (`odpBytes`, `odpViewerReady`), test image (`testCastDevice`,
-  `testCastProtocol`, `testCastConfirmed`). Methods: `showSourceStep()`,
+  `pdfBitmap`), ODP (`odpBytes`, `odpViewerReady`), network image send (`networkSendDevices`,
+  `networkSendKind`, `networkSendTitle`, `networkSendConfirmed`). Session 20: `selectedLocations`
+  (`LinkedHashSet<String>`), `locationKey()`, `toggleCastLocation()`, `updateCastSelectionUi()`,
+  `castSelectedLocations()`, `castCandidateToDestinations()`, `sendNetworkImage()`. Methods:
+  `showSourceStep()`,
   `showWebStep(share, mode)`, `showCastStep(target, back)`, `showNetworkCheck()`,
   `setupNetworkPanel()`, `renderNetworkDevices(ui)`, `setNetworkTestStatus(message)`,
-  `sendTestImageToDevice(device)`, `updateNetworkTestStatusFromActive(active)`,
-  `selectCandidate()`, `updateWizardChrome()`, `handleWizardBack()`, `renderCastTarget()`,
+  `updateNetworkSendStatusFromActives(actives)`, `selectCandidate()`, `updateWizardChrome()`,
+  `handleWizardBack()`, `renderCastTarget()`,
   `renderCastDevices(ui)`, `onCastLocationPicked()`, `startScreenShareToDevice(device)`,
   `openSharedLocalFile()`, `normalizeHttpUrl(raw)`, `openPagePreview(url)`,
   `startPageCastOverlay(urlOverride)`, `openDocumentPreview(uri)`, `openPdfPreview`,
@@ -543,7 +567,9 @@
   <url>`.
 - **Device picking:** `onCastLocationPicked(protocol, device)` casts the selected candidate
   (`castCandidate`) or starts screen share (`startScreenShareToDevice`). `DevicePickerSheet`
-  is still used only by the page-cast preview overlay's Cast button.
+  is still used only by the page-cast preview overlay's Cast button; since Session 20 it is
+  multi-select (`Checkable`-style row with `deviceCheck`, block of `Tap one or more
+  Chromecasts.`, `sheetCastButton` `Cast to N displays`, `onPick(List<CastDestination>)`).
 - **Constants/strings:** back arrow `ic_arrow_back.xml`; source chevron
   `ic_chevron_right.xml`; removed `Widget.CastToAll.Button.Source` and the old icon drawables
   (`ic_folder`, `ic_page_cast`, `ic_screen_share`); `candidate_chevron` `›`. Status wording is
@@ -560,6 +586,13 @@
   again`, `network_test_action` `Send test image ›`, `network_test_title` `Test image`,
   `test_image_hint`, `network_test_sending/sent/failed/stopped/make_failed/timeout`,
   `logo_attribution`. Removed `title_web`, `source_web/file/screen`, `action_page_cast`.
+  Session 20 adds `network_warning_action` `Warning`, `network_test_all` `Test image to all`,
+  `network_warning_all` `Warning to all`, `network_warning_title` `Warning image`, warning
+  status wording, `warning_text` / `warning_heading` / `warning_footer` for the generated PNG,
+  `network_summary_wifi` with SSID, `cast_to_one` / `cast_to_many` (`%1$s` count strings to
+  avoid `PluralsCandidate`), `cast_to_hint_multi`, `cast_select_hint`, `sheet_cast_title_many`,
+  `now_playing_multi`, and removed unused `error_dlna_no_device`, `error_cast_no_route`,
+  `error_cast_no_play_services`.
 - **Verified (S7 edge + Basement TV):**
   - Session 16: normal source screen; WEB -> multi page -> card -> CAST (Proxy/Direct toggle,
     inline devices); stream + local file + screen share cast and stop; back chain CAST -> WEB
@@ -589,6 +622,11 @@
     Chromecast`); Stop clean (`test image stopped (stopped)`, channel removed, session 2161);
     test image active -> page cast flow stopped it and cast `slides.html` gen=1 11643 B ->
     Back stop clean; launcher icon seen in App info. Details in 3h.
+  - Session 20: network panel with SSID summary and Test image/Warning + to-all buttons;
+    Warning and Test image to Basement TV only via direct CASTV2; warning PNG fetched and
+    viewed; multi-select CAST step -> `Cast to 1 display` -> `sample.mp4` PLAYING via proxy;
+    multi-select page-cast sheet -> `slides.html` gen=1 then gen=2; all stop clean; discovery
+    found both displays with no cancellation noise. Details in 3i.
 
 ## 3g. Slides: Swipe-Only Pages, PDF & OpenDocument Impress (Session 18, verified)
 
@@ -724,14 +762,113 @@
   on device; TV picture not viewed by camera (proxy PNG viewed instead); test image is a still
   image like page slides.
 
+## 3i. Multi-Display Casting & Warning Image (Session 20, verified single-display)
+
+- **Why direct CASTV2:** the Cast SDK allows only one `CastSession` per app, so multi-display
+  Chromecast cannot use it. `GoogleCastBackend` is now discovery-only (MediaRouter routes and
+  receiver status for the device list); all Chromecast casting goes through a direct CASTV2
+  client/pool. Single-display casting uses the same raw path (verified on Basement TV).
+- **CASTV2 package (`cast/CastV2Codec.kt`, `CastV2Client.kt`, `CastV2Discovery.kt`,
+  `CastV2Pool.kt`):**
+  - `CastV2Codec.enc frame` encodes the CastMessage protobuf (string and binary payloads);
+    `decode` parses a frame from a stream. 3 unit tests in `CastV2CodecTest`.
+  - `CastV2Client(context, device, host, port, onState)`: TLS trust-all socket, sends empty
+    device-auth challenge (`0x0A 0x00` binary on `urn:x-cast:com.google.cast.tp.deviceauth`),
+    then CONNECT (sender-0 -> receiver-0), GET_STATUS, LAUNCH `CC1AD845` Default Media Receiver
+    when no receiver app is running, CONNECT transport (sender-0 -> transport-<appId>), LOAD
+    (`<token>/...`, `STREAM_TYPE_NONE` for images, `BUFFERED` for media, metadata title/art),
+    MEDIA_STATUS handling (PLAYING/PAUSED/BUFFERING/LOADING/IDLE/ERROR), 1 s GET_STATUS poll,
+    5 s heartbeat PING, PLAY/PAUSE/SEEK/STOP, receiver STOP then socket close on stop.
+    `LAUNCH_ERROR` (except `NOT_FOUND`/`INVALID_PARAMS`) is retried up to 2 times, 1.2 s apart,
+    because the first launch right after a previous stop can return `SYSTEM_ERROR`.
+  - `CastV2Discovery(context)`: Android `NsdManager` mDNS on `_googlecast._tcp` in scan cycles —
+    discover for 1.6 s, call `stopServiceDiscovery` and wait for `onDiscoveryStopped` (up to
+    700 ms), settle 150 ms, then resolve services one at a time (3 attempts, 300 ms apart).
+    Uses TXT `fn` as the friendly name and `id`; matches Cast SDK route names by normalized
+    `fn`. Scan loop rethrows `CancellationException` so stop is silent. `find(device)` can run
+    an extra scan when a device is not known yet.
+  - `CastV2Pool(context, discovery, scope)`: one `Session` (client, device, media) per
+    Chromecast key. Exposes `actives: StateFlow<List<ActiveCast>>` to `CastManager`,
+    `castMany(devices, media)` reconciles targets (stops non-targets and removes ERROR
+    sessions so a failed closed client is never reused; reuses live sessions with a replace
+    LOAD; starts fresh sessions for new targets), `stop(device)`, `stopAll()`, `play/pause/seek`.
+    Poll state logs only on status change.
+- **Multi-display `CastManager`:** `actives: StateFlow<List<ActiveCast>>` aggregates the AirPlay
+  single cast, all DLNA sessions, and all CASTV2 sessions; `active` is the first (compatibility
+  for single-display UI). `castMany(destinations, media)` stops active casts not in the target
+  list (protocols not targeted, or a different device), then casts to each target backend;
+  `cast()` is the single-target version that stops other devices/protocols. Play/pause/seek
+  apply to every active entry; keep-alive notification picks a `N displays` title when several
+  are active. `GoogleCastBackend` no longer keeps a session; only `CastV2Pool` sessions are
+  active for Chromecast. AirPlay supports one session: the UI blocks selecting more than one
+  AirPlay location, and `castMany` logs and casts the first AirPlay receiver only. Share
+  screen remains single-display (watchdog checks `actives`).
+- **DLNA multi-renderer (`DlnaBackend.kt`):** rewritten around one `DlnaSession` (SOAP control +
+  poll job) per renderer; `actives`, `errors`, `castMany(renderers, media)` reconcile sessions
+  the same way (stop non-targets, reuse target sessions, start new ones). `cast()` still works
+  through `castMany` for one renderer. Untested on a real DLNA renderer (none on this LAN).
+- **Page cast (slides/test/warning) multi-select (`PageCastController.kt`):** generalized to
+  `List<CastDestination>` and `PageImageMode { SLIDE, TEST, WARNING }`;
+  `sendImage(destinations, title, png, mode)` (plus `start()`/`sendTestImage()` wrappers) loads
+  the same `/<token>/img/<id>/<gen>.png` on every destination and logs
+  `slide/image/test image/warning image requested/sent`; watchdog checks all matching
+  `castManager.actives` entries and finishes on all-error or no matches after activity. New
+  slides load on all destinations of the session.
+- **Warning image (`pagecast/WarningImage.kt`):** 1280x720 black PNG on
+  `Dispatchers.Default`; thin outer frame; rounded outlined box with white `ic_warning`
+  exclamation triangle + `WARNING` heading; paragraphs: `This display can be broadcast to from
+  <network> by anyone connected to it.`, `This means malicious actors could display violent or
+  graphic images or videos on these screens without your consent.`, `Send a picture of this
+  message to the system admin or property manager and advise them to secure these devices in
+  settings immediately.`, `We recommend unplugging the device until such updates are done.`;
+  small gray `Cast to All` footer. Network name comes from `NetworkUtils.wifiSsid(context)`
+  (API 26 `WifiManager.connectionInfo.ssid` without location permission; Android 8.1+ falls
+  back to `this Wi-Fi network`), stripped of quotes, truncated to 36 chars with an ellipsis.
+  Built PNG ~68 KB; fetched and viewed on device (all text + the Wi-Fi network name correct).
+- **Network panel sending:** `sendNetworkImage(devices, kind)` renders test or warning PNG,
+  stops any running page cast/test/warning, clears `selectedLocations`, requests notification
+  permission on API 33+, stores `networkSendDevices/Kind/Title`, calls
+  `PageCastController.sendImage(..., PageImageMode.TEST|WARNING)`; status text uses
+  `updateNetworkSendStatusFromActives(actives)` — sent only when all targets are
+  PAUSED/PLAYING, failed when all error, stopped when the session ends. Row buttons send one
+  device; `networkTestAllButton`/`networkWarningAllButton` pass `discoveryUi.devices` (all
+  listed displays, so only use in manual tests if every listed display may receive the image).
+- **Verified on S7 edge API 26 (Basement TV only, camera off, logs/UI dumps/screenshots/fetched
+  PNG):** network panel shows SSID summary and row buttons + to-all buttons; Warning on
+  Basement TV only: `warning image png bytes=68052`, `warning image requested/sent gen=1`,
+  raw `castv2 connect`, `device auth accepted`, `launching Default Media Receiver`, `receiver
+  ready`, `load media image=true mime=image/png`, `image served gen=1 len=68052` twice,
+  `status=PAUSED`, UI `Warning image sent to Basement TV. Check the display.` + panel
+  `Warning image` / `Paused on Basement TV · Chromecast`; served warning PNG fetched and
+  viewed; Stop -> `warning image stopped (stopped)`, channel removed. Test image on Basement TV
+  via raw path: same logs with 30080 B, `Test image sent...`, panel, Stop clean. Direct media
+  cast via CAST step (`sample.mp4` direct link -> proxy): hint, check mark on Basement TV,
+  `Cast to 1 display`, first attempt hit `LAUNCH_ERROR SYSTEM_ERROR` (UI showed `Cast error:
+  The receiver could not be reached...` and panel `Error on Basement TV: ...`), retry after
+  Stop connected, loaded `video/mp4` via proxy (upstream 206, len=1553874), `status=PLAYING`;
+  after the 30 s clip ended the panel showed `Connected to Basement TV` with 0:00/0:30, Stop
+  clean. Page cast via `DevicePickerSheet` multi-select: sheets shows `Tap one or more
+  Chromecasts.`, Basement TV check, `Cast to 1 display`; `slides.html` gen=1 11643 B served
+  twice + PAUSED, swipe -> gen=2 15157 B served twice, Back -> `page cast stopped`, channel
+  removed, `Cast: castv2 stop all (1)`. After the fixes, fresh start logs `mDNS found Basement
+  TV ...` and `mDNS found Guest Room TV ...` with no resolve failures, Home stop has no
+  cancellation noise. 78 unit tests pass; lint 0 errors / 20 warnings.
+- **Not verified:** simultaneous casting to 2+ displays (only Basement TV may be cast to;
+  Guest Room TV is off-limits for tests); DLNA multi-renderer and AirPlay paths (no such
+  receivers on the LAN); test/warning images over DLNA/AirPlay; raw CASTV2 pause/play/seek via
+  panel controls (pause/play taps missed after the 30 s clip ended; stop worked; the methods
+  are wired); TV picture by eye (camera off; fetched PNGs/UI logs used); SSID fallback on
+  Android 8.1+ without location permission; multi-display keep-alive label `N displays`
+  (code path only).
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
-- Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `AirPlay`, `DLNA`, `PageCast`,
+- Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `CastV2`, `AirPlay`, `DLNA`, `PageCast`,
   `ScreenShare`. Format: `CastToAll:<Module>`. Network check uses existing modules (`Cast` for
-  rescan/status, `Ingress` for `wizard step=network`, `PageCast` for `test image ...` logs);
-  test image logs include byte counts only, never image data or proxy tokens.
+  rescan/status, `Ingress` for `wizard step=network`, `PageCast` for test/warning image logs);
+  test/warning image logs include byte counts only, never image data or proxy tokens.
 - NEVER log raw cookies, `Authorization` headers, or PINs/passwords. Use
   `AppLog.headerSummary(headers)` and `AppLog.safeUrl(url)`.
 - Include actionable context: HTTP status, target protocol, MIME type, proxied vs direct,

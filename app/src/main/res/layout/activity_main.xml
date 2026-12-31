@@ -413,6 +413,15 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:orientation="vertical" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/castSelectedButton"
+                    style="@style/Widget.CastToAll.Button.Primary.Small"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/cast_to_one"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- Network check: found displays + test image -->
@@ -457,12 +466,36 @@
                     android:layout_marginTop="4dp"
                     android:orientation="vertical" />
 
+                <LinearLayout
+                    android:id="@+id/networkAllRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkTestAllButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/network_test_all" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkWarningAllButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/network_warning_all" />
+                </LinearLayout>
+
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/networkRescanButton"
                     style="@style/Widget.CastToAll.Button.Outlined.Small"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="10dp"
                     android:text="@string/network_rescan" />
 
                 <TextView

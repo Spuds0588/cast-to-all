@@ -371,6 +371,61 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 9 — Multi-display casting & warning image (done, Session 20)
+
+- [x] **Warning image:** `pagecast/WarningImage.kt` builds a 1280x720 PNG (black background,
+      thin outer frame, rounded outlined warning box with exclamation triangle + `WARNING`,
+      the four warning paragraphs naming the Wi-Fi network, small `Cast to All` footer);
+      network from `NetworkUtils.wifiSsid()` (API 26 SSID; fallback `this Wi-Fi network`,
+      truncated to 36 chars). ~68 KB. Fetched and viewed on device with the Wi-Fi name shown.
+- [x] **Network panel:** each display row has **Test image** and **Warning** buttons
+      (`networkDeviceTestAction`/`networkDeviceWarningAction`); `networkAllRow` adds **Test
+      image to all** and **Warning to all** for `discoveryUi.devices`; summary shows Wi-Fi name
+      + IPv4; `sendNetworkImage(devices, kind)` renders the PNG and sends via
+      `PageCastController.sendImage(..., TEST|WARNING)`; status from `castManager.actives`
+      (all targets sent / all error / stopped).
+- [x] **Direct CASTV2:** `CastV2Codec` (protobuf frames + 3 unit tests), `CastV2Client` (TLS,
+      empty device-auth, CONNECT, GET_STATUS, LAUNCH `CC1AD845` Default Media Receiver,
+      transport CONNECT, LOAD, MEDIA_STATUS, 1 s poll, 5 s PING, PLAY/PAUSE/SEEK/STOP,
+      receiver STOP; auto-retry `LAUNCH_ERROR` up to 2 times), `CastV2Discovery` (NsdManager
+      `_googlecast._tcp` scan cycles, wait for discovery stop, resolve one at a time with
+      retries, clean cancellation), `CastV2Pool` (one session per Chromecast, `actives`,
+      reconcile `castMany`, replace LOAD, remove ERROR sessions before reconnect, stop clean).
+      `GoogleCastBackend` is discovery-only (MediaRouter routes).
+- [x] **Multi-display core:** `CastManager.actives: StateFlow<List<ActiveCast>>` aggregates
+      AirPlay single, all DLNA sessions and all CASTV2 sessions; `active` kept as first;
+      `castMany(destinations, media)` stops non-targets and casts target devices; controls apply
+      to every active; keep-alive label `N displays`; DLNA backend rewritten for one
+      `DlnaSession` + poll job per renderer; AirPlay stays single (UI blocks >1 AirPlay,
+      `castMany` casts first only); screen share single (watchdog uses `actives`).
+- [x] **Multi-select UI:** CAST step rows toggle a `selectedLocations` set with check icon
+      (`ic_check`) and `castSelectedButton` (`Cast to 1 display` / `Cast to N displays`);
+      `DevicePickerSheet` for page cast/PDF/ODP is multi-select (`Tap one or more
+      Chromecasts.`, `sheetCastButton`, `onPick(List<CastDestination>)`); page cast controller
+      generalized to `List<CastDestination>` + `PageImageMode { SLIDE, TEST, WARNING }` and
+      multi-target watchdog.
+- [x] **Verified on S7 edge (Basement TV only, Session 20):** network panel screenshot/UI dump
+      with SSID summary, per-row Test image/Warning, to-all buttons; Warning to Basement TV
+      only -> `warning image png bytes=68052`, `requested`/`sent gen=1`, CASTV2 connect/auth/
+      launch/load, image served twice, `PAUSED`, UI `Warning image sent to Basement TV. Check
+      the display.`, panel `Warning image` / `Paused on Basement TV · Chromecast`; served PNG
+      fetched and viewed (box, icon, all text, network name correct); Stop clean. Test image
+      via raw CASTV2 path verified (30080 B, served twice, PAUSED, status + panel, Stop clean).
+      Direct `sample.mp4` via CAST step proxy: check mark + `Cast to 1 display`, first launch
+      hit transient `LAUNCH_ERROR SYSTEM_ERROR` (shown clearly in UI) and retry succeeded
+      (`video/mp4` 1553874 B, PLAYING), clip ended (Connected, 0:00/0:30), Stop clean.
+      Page cast via multi-select sheet: `slides.html` gen=1 11643 B then swipe gen=2 15157 B,
+      each served twice + PAUSED, Back stop clean (`castv2 stop all`). Fresh discovery found
+      Basement TV and Guest Room TV with no resolve failures; Home stop has no cancellation
+      noise. 78 unit tests pass; assembleDebug OK; lint 0 errors / 20 warnings.
+- [ ] **Not verified:** simultaneous casting to 2+ displays (only Basement TV may be cast to in
+      tests; Guest Room TV is off-limits); DLNA multi-renderer sessions (no DLNA receiver on
+      this LAN); AirPlay and multi-AirPlay selection; warning/test image over DLNA/AirPlay;
+      raw CASTV2 pause/play/seek via panel controls (pause/play taps landed off-target after
+      the 30 s clip ended; stop verified); TV picture by eye (camera off; fetched PNGs viewed);
+      SSID fallback on Android 8.1+ without location permission; multi-display keep-alive
+      label `N displays` (code path only). Displays are intentionally not kept in sync.
+
 ## Phase 8 — Broadcast tower logo & Check this network test image (done, Session 19)
 
 - [x] **Logo:** Denali Design `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020,
@@ -535,10 +590,18 @@ third-party dependencies where possible.
 - Cast Default Media Receiver requires Play Services on the phone; emulator/device without Play
   Services will show the "no devices found" path.
 - `targetSdk 37` bump (if ever) needs `ACCESS_LOCAL_NETWORK` runtime permission (see `agents.md`).
-- **Phase 8 follow-ups:** test image over AirPlay/DLNA is untested (no such receiver on this
-  LAN); the no-Wi-Fi summary state was not seen on device; the logo is a third-party MIT asset —
-  keep the in-app footer credit and `THIRD_PARTY_NOTICES.md` / `branding/README.md` in sync.
-- 21 lint warnings accepted for v1 (dependency/tool updates, UseKtx style suggestions,
+- **Phase 8 follow-ups:** test and warning images over AirPlay/DLNA are untested (no such
+  receiver on this LAN); the no-Wi-Fi summary state was not seen on device; the SSID fallback
+  on Android 8.1+ without location permission is code-path only; the logo is a third-party
+  MIT asset — keep the in-app footer credit and `THIRD_PARTY_NOTICES.md` /
+  `branding/README.md` in sync.
+- **Phase 9 follow-ups:** simultaneous multi-display casting, DLNA multi-renderer, AirPlay,
+  and warning/test images over DLNA/AirPlay remain untested on hardware (only one test
+  Chromecast allowed; no DLNA/AirPlay receivers on the LAN). Displays are not synchronized
+  (each receiver buffers and starts independently). Raw CASTV2 pause/play/seek panel taps were
+  not confirmed on device (stop was); the 30 s test clip ended during the control check.
+  Keep the UI to one AirPlay receiver and single-display Share screen.
+- 20 lint warnings accepted for v1 (dependency/tool updates, UseKtx style suggestions,
   targetSdk notice, overdraw, plurals, locked orientation); revisit only if moving to release
   hardening.
 - `CastKeepAliveService` foreground notification verified with Google Cast only (AirPlay uses

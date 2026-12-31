@@ -2,9 +2,8 @@ package dev.casttoall.app.pagecast
 
 import dev.casttoall.app.CastToAllApp
 import dev.casttoall.app.R
-import dev.casttoall.app.cast.CastDevice
+import dev.casttoall.app.cast.CastDestination
 import dev.casttoall.app.cast.CastMedia
-import dev.casttoall.app.cast.CastProtocol
 import dev.casttoall.app.cast.PlaybackStatus
 import dev.casttoall.app.proxy.ImageCastChannel
 import dev.casttoall.app.proxy.LocalHttpProxy
@@ -16,13 +15,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** What a page-cast image session is sending: slides, the network test image, or the warning image. */
+enum class PageImageMode(
+    val requestLabel: String,
+    val sentLabel: String,
+    val stoppedLabel: String,
+) {
+    SLIDE("slide cast", "slide sent", "page cast"),
+    TEST("test image", "test image sent", "test image"),
+    WARNING("warning image", "warning image sent", "warning image"),
+}
+
 /**
- * Runs one page-cast session.
+ * Runs one image-cast session (page slides, network test image, or warning image).
  *
  * The preview activity captures PNG snapshots and calls [publishImage]; each image lives in an
- * [ImageCastChannel] served by the local proxy and is loaded on the receiver as a still image
- * (Chromecast Default Media Receiver, stream type NONE). No screen capture permission is
- * needed. All state is touched on the main thread only.
+ * [ImageCastChannel] served by the local proxy and is loaded on every destination as a still image
+ * (Chromecast Default Media Receiver stream type NONE, AirPlay, DLNA). No screen capture
+ * permission is needed. All state is touched on the main thread only.
  */
 class PageCastController(private val app: CastToAllApp) {
     private val _running = MutableStateFlow(false)
@@ -36,43 +46,43 @@ class PageCastController(private val app: CastToAllApp) {
     private var watchdog: Job? = null
     private var imageChannel: ImageCastChannel? = null
     private var imageSession: LocalHttpProxy.Session? = null
-    private var imageProtocol: CastProtocol? = null
-    private var imageDevice: CastDevice? = null
+    private var destinations: List<CastDestination> = emptyList()
     private var imageTitle: String? = null
-    private var testImageMode = false
-    private var pendingTestImage: ByteArray? = null
+    private var mode = PageImageMode.SLIDE
+    private var pendingImage: ByteArray? = null
 
-    /**
-     * Starts a page cast (slides): the preview activity publishes PNG snapshots with
-     * [publishImage]; each one is loaded on the receiver as a still image.
-     */
-    fun requestStart(protocol: CastProtocol, device: CastDevice, title: String) {
-        start(protocol, device, title, test = false, png = null)
+    /** Starts a page cast (slides) to one or more Chromecast displays. */
+    fun requestStart(destinations: List<CastDestination>, title: String) {
+        start(destinations, title, PageImageMode.SLIDE, null)
     }
 
-    /** Sends one PNG to a display (Check this network test image). */
-    fun sendTestImage(protocol: CastProtocol, device: CastDevice, title: String, png: ByteArray) {
-        start(protocol, device, title, test = true, png = png)
+    /** Sends one PNG to one or more displays (Check this network test or warning image). */
+    fun sendImage(
+        destinations: List<CastDestination>,
+        title: String,
+        png: ByteArray,
+        mode: PageImageMode,
+    ) {
+        start(destinations, title, mode, png)
     }
 
     private fun start(
-        protocol: CastProtocol,
-        device: CastDevice,
+        destinations: List<CastDestination>,
         title: String,
-        test: Boolean,
+        mode: PageImageMode,
         png: ByteArray?,
     ) {
+        if (destinations.isEmpty()) return
         epoch++
         val startEpoch = epoch
         sessionActive = true
         _running.value = true
-        testImageMode = test
-        pendingTestImage = png
-        imageProtocol = protocol
-        imageDevice = device
+        this.mode = mode
+        pendingImage = png
+        this.destinations = destinations
         imageTitle = title
-        val label = if (test) "test image" else "slide cast"
-        AppLog.i("PageCast", "$label requested -> ${device.name} (${protocol.label})")
+        val summary = destinationSummary(destinations)
+        AppLog.i("PageCast", "${mode.requestLabel} requested -> $summary")
         app.appScope.launch {
             if (!isCurrent(startEpoch)) return@launch
             val session = app.localHttpProxy.ensureStarted()
@@ -81,38 +91,36 @@ class PageCastController(private val app: CastToAllApp) {
                 finishInternal(app.getString(R.string.status_no_wifi_proxy), startEpoch)
                 return@launch
             }
-            val ch = app.localHttpProxy.createImageChannel()
-            if (ch == null) {
+            val channel = app.localHttpProxy.createImageChannel()
+            if (channel == null) {
                 finishInternal(app.getString(R.string.status_page_cast_failed), startEpoch)
                 return@launch
             }
             if (!isCurrent(startEpoch)) {
-                app.localHttpProxy.removeImageChannel(ch.id)
+                app.localHttpProxy.removeImageChannel(channel.id)
                 return@launch
             }
-            imageChannel = ch
+            imageChannel = channel
             imageSession = session
-            AppLog.i("PageCast", "$label channel ready id=${ch.id} -> ${device.name}")
-            startWatchdog(startEpoch, protocol, device, title)
-            val pending = pendingTestImage
-            pendingTestImage = null
+            AppLog.i("PageCast", "${mode.requestLabel} channel ready id=${channel.id} -> $summary")
+            startWatchdog(startEpoch, destinations, title)
+            val pending = pendingImage
+            pendingImage = null
             if (pending != null) publishImage(pending)
         }
     }
 
     /**
-     * Publishes the next slide PNG and loads it on the receiver. Returns false when the session
-     * is not ready yet; the caller retries with a later snapshot.
+     * Publishes the next image PNG and loads it on every destination. Returns false when the
+     * session is not ready yet; the caller retries with a later snapshot.
      */
     fun publishImage(png: ByteArray): Boolean {
-        val ch = imageChannel ?: return false
+        val channel = imageChannel ?: return false
         val session = imageSession ?: return false
-        val protocol = imageProtocol ?: return false
-        val device = imageDevice ?: return false
         val title = imageTitle ?: return false
         if (!sessionActive) return false
-        val gen = ch.publish(png)
-        val url = session.imageUrl(ch.id, gen)
+        val gen = channel.publish(png)
+        val url = session.imageUrl(channel.id, gen)
         val media = CastMedia(
             url = url,
             mimeType = "image/png",
@@ -121,9 +129,11 @@ class PageCastController(private val app: CastToAllApp) {
             isDash = false,
             isImage = true,
         )
-        val sentLog = if (testImageMode) "test image sent" else "slide sent"
-        AppLog.i("PageCast", "$sentLog gen=$gen bytes=${png.size} -> ${device.name}")
-        app.castManager.cast(protocol, device, media)
+        AppLog.i(
+            "PageCast",
+            "${mode.sentLabel} gen=$gen bytes=${png.size} -> ${destinationSummary(destinations)}",
+        )
+        app.castManager.castMany(destinations, media)
         return true
     }
 
@@ -132,7 +142,7 @@ class PageCastController(private val app: CastToAllApp) {
         finishInternal(null, null)
     }
 
-    private fun startWatchdog(startEpoch: Int, protocol: CastProtocol, device: CastDevice, title: String) {
+    private fun startWatchdog(startEpoch: Int, targets: List<CastDestination>, title: String) {
         watchdog?.cancel()
         watchdog = app.appScope.launch {
             var sawActive = false
@@ -140,36 +150,45 @@ class PageCastController(private val app: CastToAllApp) {
             while (isActive) {
                 delay(500)
                 if (!isCurrent(startEpoch)) return@launch
-                val active = app.castManager.active.value
-                val sameDevice = active != null &&
-                    (active.device.id == device.id || active.device.name == device.name)
-                val matches = active != null &&
-                    active.protocol == protocol &&
-                    sameDevice &&
-                    (active.mediaTitle == null || active.mediaTitle == title)
-                if (active != null && matches) {
+                val matching = app.castManager.actives.value.filter { active ->
+                    targets.any { target ->
+                        active.protocol == target.protocol &&
+                            (active.device.id == target.device.id || active.device.name == target.device.name) &&
+                            (active.mediaTitle == null || active.mediaTitle == title)
+                    }
+                }
+                if (matching.isNotEmpty()) {
                     sawActive = true
-                    if (active.status == PlaybackStatus.ERROR) {
-                        finishInternal(active.error ?: app.getString(R.string.status_page_cast_failed), startEpoch)
+                    val errors = matching.filter { it.status == PlaybackStatus.ERROR }
+                    if (errors.size == matching.size) {
+                        finishInternal(errors.first().error ?: fallbackError(), startEpoch)
                         return@launch
                     }
                 } else if (sawActive) {
-                    val label = if (testImageMode) "stopping test image" else "stopping page cast"
-                    AppLog.i("PageCast", "cast session ended; $label")
+                    AppLog.i("PageCast", "cast session ended; stopping ${mode.stoppedLabel}")
                     finishInternal(null, startEpoch)
                     return@launch
                 } else if (System.currentTimeMillis() > deadline) {
                     val error = app.castManager.errors.value
-                    val fallback = if (testImageMode) {
-                        app.getString(R.string.network_test_timeout)
-                    } else {
-                        app.getString(R.string.status_page_cast_failed)
-                    }
-                    finishInternal(error?.takeIf { it.isNotBlank() } ?: fallback, startEpoch)
+                    finishInternal(error?.takeIf { it.isNotBlank() } ?: fallbackError(), startEpoch)
                     return@launch
                 }
             }
         }
+    }
+
+    private fun fallbackError(): String = if (mode == PageImageMode.SLIDE) {
+        app.getString(R.string.status_page_cast_failed)
+    } else {
+        app.getString(R.string.network_test_timeout)
+    }
+
+    private fun destinationSummary(targets: List<CastDestination>): String {
+        if (targets.isEmpty()) return "no displays"
+        if (targets.size == 1) return "${targets.first().device.name} (${targets.first().protocol.label})"
+        val names = targets.take(3).joinToString(", ") { it.device.name }
+        val more = if (targets.size > 3) " +${targets.size - 3} more" else ""
+        return "${targets.size} displays: $names$more"
     }
 
     private fun isCurrent(startEpoch: Int): Boolean = sessionActive && epoch == startEpoch
@@ -179,21 +198,19 @@ class PageCastController(private val app: CastToAllApp) {
         if (expectedEpoch != null && expectedEpoch != epoch) return
         sessionActive = false
         epoch++
-        val wasTest = testImageMode
-        testImageMode = false
-        pendingTestImage = null
-        val img = imageChannel
+        val stoppedMode = mode
+        mode = PageImageMode.SLIDE
+        pendingImage = null
+        val image = imageChannel
         imageChannel = null
         imageSession = null
-        imageProtocol = null
-        imageDevice = null
+        destinations = emptyList()
         imageTitle = null
         watchdog?.cancel()
         watchdog = null
         _running.value = false
-        val stoppedLog = if (wasTest) "test image stopped" else "page cast stopped"
-        AppLog.i("PageCast", "$stoppedLog (${message ?: "stopped"})")
-        img?.let { app.localHttpProxy.removeImageChannel(it.id) }
+        AppLog.i("PageCast", "${stoppedMode.stoppedLabel} stopped (${message ?: "stopped"})")
+        image?.let { app.localHttpProxy.removeImageChannel(it.id) }
         if (!sessionActive) onEnded?.invoke(message)
     }
 

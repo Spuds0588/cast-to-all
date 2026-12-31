@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -16,15 +17,18 @@ data class DiscoveryUiState(
     val notes: List<String> = emptyList(),
 )
 
-/** Coordinates the three cast backends and exposes unified device, discovery, and active-cast state. */
+/**
+ * Coordinates the cast backends and exposes unified device, discovery, and active-cast state.
+ * Chromecast casting uses the direct CASTV2 pool and DLNA supports several renderers at once, so
+ * one cast action can target multiple displays. AirPlay stays one display at a time.
+ */
 class CastManager(private val app: CastToAllApp) {
     private val googleBackend = GoogleCastBackend(app)
     private val airPlayBackend = AirPlayBackend(app)
     private val dlnaBackend = DlnaBackend(app)
+    private val castV2Discovery = CastV2Discovery(app)
+    private val castV2Pool = CastV2Pool(app, castV2Discovery)
     private val backends: List<CastBackend> = listOf(googleBackend, airPlayBackend, dlnaBackend)
-
-    val googleCastBackend: GoogleCastBackend get() = googleBackend
-    private val backendsByProtocol: Map<CastProtocol, CastBackend> = backends.associateBy { it.protocol }
 
     val devices: StateFlow<List<CastDevice>> = combine(backends.map { it.state }) { states ->
         states.flatMap { it.devices }
@@ -48,42 +52,57 @@ class CastManager(private val app: CastToAllApp) {
             DiscoveryUiState(devs, isScanning, complete, notes)
         }.stateIn(app.appScope, SharingStarted.Eagerly, DiscoveryUiState())
 
-    /** Latest cast error from a backend that is not actively casting (connect failures, etc.). */
-    val errors: StateFlow<String?> = combine(backends.map { it.state }) { states ->
-        states.firstNotNullOfOrNull { state ->
-            state.error?.takeIf { state.activeDevice == null && it.isNotBlank() }
-        }
+    /** Latest cast error from a backend or direct connection that is not actively casting. */
+    val errors: StateFlow<String?> = combine(
+        googleBackend.state,
+        airPlayBackend.state,
+        dlnaBackend.errors,
+        castV2Pool.error,
+    ) { google, airplay, dlna, castv2 ->
+        google.error?.takeIf { google.activeDevice == null && it.isNotBlank() }
+            ?: airplay.error?.takeIf { airplay.activeDevice == null && it.isNotBlank() }
+            ?: dlna?.takeIf { it.isNotBlank() }
+            ?: castv2?.takeIf { it.isNotBlank() }
     }.stateIn(app.appScope, SharingStarted.Eagerly, null)
 
-    val active: StateFlow<ActiveCast?> = combine(backends.map { it.state }) { states ->
-        val index = states.indexOfFirst { it.activeDevice != null }
-        if (index < 0) return@combine null
-        val backend = backends[index]
-        val state = states[index]
-        val device = state.activeDevice ?: return@combine null
-        ActiveCast(
-            protocol = backend.protocol,
-            device = device,
-            status = state.status,
-            positionMs = state.positionMs,
-            durationMs = state.durationMs,
-            mediaTitle = state.mediaTitle,
-            prompt = state.prompt,
-            error = state.error,
+    /** Every active cast across AirPlay, DLNA, and direct Chromecast connections. */
+    val actives: StateFlow<List<ActiveCast>> = combine(
+        googleBackend.state,
+        airPlayBackend.state,
+        dlnaBackend.actives,
+        castV2Pool.actives,
+    ) { google, airplay, dlna, castv2 ->
+        val single = listOfNotNull(
+            google.toActiveCast(CastProtocol.GOOGLE_CAST),
+            airplay.toActiveCast(CastProtocol.AIRPLAY),
         )
-    }.stateIn(app.appScope, SharingStarted.Eagerly, null)
+        single + dlna + castv2
+    }.stateIn(app.appScope, SharingStarted.Eagerly, emptyList())
+
+    /** First active cast (secret prompt / compatibility for single-display flows). */
+    val active: StateFlow<ActiveCast?> = actives
+        .map { it.firstOrNull() }
+        .stateIn(app.appScope, SharingStarted.Eagerly, null)
 
     private var keepAliveKey: String? = null
 
     init {
         // Foreground notification with Stop for the protocols that do not have a media3 session.
         app.appScope.launch {
-            active.collect { cast ->
-                if (cast != null && cast.protocol != CastProtocol.AIRPLAY) {
-                    val key = "${cast.protocol}:${cast.device.id}:${cast.mediaTitle.orEmpty()}"
+            actives.collect { casts ->
+                val nonAirplay = casts.filter { it.protocol != CastProtocol.AIRPLAY }
+                if (nonAirplay.isNotEmpty()) {
+                    val key = nonAirplay.joinToString("|") {
+                        "${it.protocol}:${it.device.id}:${it.mediaTitle.orEmpty()}"
+                    }
                     if (key != keepAliveKey) {
                         keepAliveKey = key
-                        CastKeepAliveService.start(app, cast.device.name, cast.mediaTitle)
+                        val label = if (casts.size == 1) casts.first().device.name else "${casts.size} displays"
+                        CastKeepAliveService.start(
+                            app,
+                            label,
+                            casts.firstNotNullOfOrNull { it.mediaTitle },
+                        )
                     }
                 } else if (keepAliveKey != null) {
                     keepAliveKey = null
@@ -96,64 +115,132 @@ class CastManager(private val app: CastToAllApp) {
     fun startDiscovery() {
         AppLog.i("Cast", "start discovery")
         backends.forEach { it.startDiscovery() }
+        castV2Discovery.start()
     }
 
     fun stopDiscovery() {
         backends.forEach { it.stopDiscovery() }
+        castV2Discovery.stop()
     }
 
-    /** Restarts scanning for every protocol (Check this network > Scan again). */
+    /** Restarts scanning for every protocol and mDNS (Check this network > Scan again). */
     fun rescan() {
         AppLog.i("Cast", "rescan discovery")
         backends.forEach { it.stopDiscovery() }
+        castV2Discovery.stop()
         backends.forEach { it.startDiscovery() }
+        castV2Discovery.start()
     }
 
+    /** Single-display cast (screen share and compatibility); stops other protocols first. */
     fun cast(protocol: CastProtocol, device: CastDevice, media: CastMedia) {
         AppLog.i(
             "Cast",
             "cast requested protocol=$protocol device=${device.name} mime=${media.mimeType} " +
                 "hls=${media.isHls} dash=${media.isDash} url=${AppLog.safeUrl(media.url)}",
         )
-        for (backend in backends) {
-            if (backend.protocol != protocol && backend.state.value.activeDevice != null) {
-                AppLog.i("Cast", "stopping active ${backend.protocol} cast before switching to $protocol")
-                backend.stop()
+        when (protocol) {
+            CastProtocol.GOOGLE_CAST -> {
+                stopOtherProtocols(keep = CastProtocol.GOOGLE_CAST)
+                castV2Pool.castMany(listOf(device), media)
+            }
+            CastProtocol.AIRPLAY -> {
+                stopOtherProtocols(keep = CastProtocol.AIRPLAY)
+                airPlayBackend.cast(device, media)
+            }
+            CastProtocol.DLNA -> {
+                stopOtherProtocols(keep = CastProtocol.DLNA)
+                dlnaBackend.castMany(listOf(device), media)
             }
         }
-        val target = backendsByProtocol[protocol]
-        if (target == null) {
-            AppLog.w("Cast", "no backend for $protocol")
-            return
-        }
-        target.cast(device, media)
     }
 
-    private fun activeBackend(): CastBackend? = backends.firstOrNull { it.state.value.activeDevice != null }
+    /**
+     * Casts [media] to all [destinations] at once. Existing casts not in the list stop; casts to
+     * the listed displays are updated in place (page slides reuse the open connections).
+     */
+    fun castMany(destinations: List<CastDestination>, media: CastMedia) {
+        if (destinations.isEmpty()) return
+        val google = destinations.filter { it.protocol == CastProtocol.GOOGLE_CAST }
+            .map { it.device }.distinctBy { it.id }
+        val airplay = destinations.filter { it.protocol == CastProtocol.AIRPLAY }
+            .map { it.device }.distinctBy { it.id }
+        val dlna = destinations.filter { it.protocol == CastProtocol.DLNA }
+            .map { it.device }.distinctBy { it.id }
+        AppLog.i(
+            "Cast",
+            "cast requested displays=${destinations.size} google=${google.size} " +
+                "airplay=${airplay.size} dlna=${dlna.size} mime=${media.mimeType} " +
+                "url=${AppLog.safeUrl(media.url)}",
+        )
+        if (airplay.size > 1) {
+            AppLog.w("Cast", "AirPlay supports one display at a time; using ${airplay.first().name}")
+        }
+        if (google.isEmpty()) {
+            castV2Pool.stopAll()
+        } else {
+            castV2Pool.castMany(google, media)
+        }
+        if (airplay.isEmpty()) {
+            if (airPlayBackend.state.value.activeDevice != null) airPlayBackend.stop()
+        } else {
+            airPlayBackend.cast(airplay.first(), media)
+        }
+        if (dlna.isEmpty()) {
+            if (dlnaBackend.actives.value.isNotEmpty()) dlnaBackend.stopAll()
+        } else {
+            dlnaBackend.castMany(dlna, media)
+        }
+    }
+
+    private fun stopOtherProtocols(keep: CastProtocol) {
+        if (keep != CastProtocol.GOOGLE_CAST) {
+            if (castV2Pool.actives.value.isNotEmpty()) castV2Pool.stopAll()
+        }
+        if (keep != CastProtocol.AIRPLAY) {
+            if (airPlayBackend.state.value.activeDevice != null) airPlayBackend.stop()
+        }
+        if (keep != CastProtocol.DLNA) {
+            if (dlnaBackend.actives.value.isNotEmpty()) dlnaBackend.stopAll()
+        }
+    }
 
     fun togglePlayPause() {
-        val backend = activeBackend() ?: return
-        if (backend.state.value.status == PlaybackStatus.PLAYING) backend.pause() else backend.play()
+        val current = actives.value
+        if (current.isEmpty()) return
+        val anyPlaying = current.any { it.status == PlaybackStatus.PLAYING }
+        val airplayActive = current.any { it.protocol == CastProtocol.AIRPLAY }
+        if (anyPlaying) {
+            if (airplayActive) airPlayBackend.pause()
+            dlnaBackend.pause()
+            castV2Pool.pauseAll()
+        } else {
+            if (airplayActive) airPlayBackend.play()
+            dlnaBackend.play()
+            castV2Pool.playAll()
+        }
     }
 
     fun stop() {
-        val backend = activeBackend()
-        if (backend != null) {
-            backend.stop()
-        } else {
-            backends.forEach { if (it.state.value.activeDevice != null) it.stop() }
-        }
+        if (castV2Pool.actives.value.isNotEmpty()) castV2Pool.stopAll()
+        if (airPlayBackend.state.value.activeDevice != null) airPlayBackend.stop()
+        if (dlnaBackend.actives.value.isNotEmpty()) dlnaBackend.stopAll()
     }
 
     fun seekTo(positionMs: Long) {
-        activeBackend()?.seekTo(positionMs)
+        val current = actives.value
+        if (current.any { it.protocol == CastProtocol.AIRPLAY }) airPlayBackend.seekTo(positionMs)
+        if (current.any { it.protocol == CastProtocol.DLNA }) dlnaBackend.seekTo(positionMs)
+        if (current.any { it.protocol == CastProtocol.GOOGLE_CAST }) castV2Pool.seekAll(positionMs)
     }
 
     fun submitSecret(value: String) {
-        activeBackend()?.submitSecret(value)
+        if (airPlayBackend.state.value.activeDevice != null) airPlayBackend.submitSecret(value)
     }
 
     fun release() {
+        castV2Pool.release()
+        castV2Discovery.release()
         backends.forEach { it.release() }
     }
 }

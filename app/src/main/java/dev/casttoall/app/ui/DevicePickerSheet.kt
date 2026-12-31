@@ -6,6 +6,7 @@ import android.view.View
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import dev.casttoall.app.R
+import dev.casttoall.app.cast.CastDestination
 import dev.casttoall.app.cast.CastDevice
 import dev.casttoall.app.cast.CastManager
 import dev.casttoall.app.cast.CastProtocol
@@ -15,14 +16,18 @@ import dev.casttoall.app.databinding.SheetDevicePickerBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.util.Locale
 
-/** Bottom sheet listing live-discovered Chromecast, AirPlay, and DLNA devices. */
+/**
+ * Bottom sheet listing live-discovered Chromecast, AirPlay, and DLNA devices. Displays are
+ * selected with check marks; the Cast button sends the page to every selected display.
+ */
 class DevicePickerSheet(
     private val activity: Activity,
     private val castManager: CastManager,
     mediaTitle: String,
     private val scope: CoroutineScope,
-    private val onPick: (CastProtocol, CastDevice) -> Unit,
+    private val onPick: (List<CastDestination>) -> Unit,
 ) {
     private val binding = SheetDevicePickerBinding.inflate(LayoutInflater.from(activity))
     private val dialog = BottomSheetDialog(activity, R.style.Theme_CastToAll_BottomSheet).apply {
@@ -30,11 +35,21 @@ class DevicePickerSheet(
         setCanceledOnTouchOutside(true)
     }
     private var collectJob: Job? = null
+    private val selected = LinkedHashSet<String>()
+    private var devices: List<CastDevice> = emptyList()
 
     init {
         binding.sheetTitle.text = activity.getString(R.string.sheet_title_with_media, mediaTitle)
-        binding.sheetSubtitle.text = activity.getString(R.string.sheet_title)
+        binding.sheetSubtitle.setText(R.string.sheet_pick_hint)
         binding.sheetCloseButton.setOnClickListener { dialog.dismiss() }
+        binding.sheetCastButton.setOnClickListener {
+            val picked = devices
+                .filter { keyOf(it) in selected }
+                .map { CastDestination(it.protocol, it) }
+            if (picked.isEmpty()) return@setOnClickListener
+            dialog.dismiss()
+            onPick(picked)
+        }
     }
 
     fun show() {
@@ -53,6 +68,9 @@ class DevicePickerSheet(
     }
 
     private fun render(ui: DiscoveryUiState) {
+        devices = ui.devices
+        val validKeys = ui.devices.map { keyOf(it) }.toSet()
+        selected.retainAll(validKeys)
         binding.sheetDevices.removeAllViews()
         val inflater = LayoutInflater.from(activity)
         for (device in ui.devices) {
@@ -60,11 +78,20 @@ class DevicePickerSheet(
             row.deviceName.text = device.name
             row.deviceDetail.text = device.detail
             row.deviceProtocol.text = protocolLabel(device.protocol)
+            val checked = keyOf(device) in selected
+            row.deviceCheck.visibility = if (checked) View.VISIBLE else View.GONE
             row.root.setOnClickListener {
-                dialog.dismiss()
-                onPick(device.protocol, device)
+                val key = keyOf(device)
+                if (!selected.remove(key)) selected.add(key)
+                render(ui)
             }
             binding.sheetDevices.addView(row.root)
+        }
+        binding.sheetCastButton.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
+        binding.sheetCastButton.text = if (selected.size == 1) {
+            activity.getString(R.string.cast_to_one)
+        } else {
+            activity.getString(R.string.cast_to_many, selected.size.toString())
         }
         val scanningText = activity.getString(R.string.sheet_scanning)
         val notes = ui.notes.joinToString("\n")
@@ -80,6 +107,9 @@ class DevicePickerSheet(
         binding.sheetStatus.text = status
         binding.sheetStatus.visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
     }
+
+    private fun keyOf(device: CastDevice): String =
+        "${device.protocol.name}:${device.id.ifBlank { device.name }.lowercase(Locale.US)}"
 
     private fun protocolLabel(protocol: CastProtocol): String = when (protocol) {
         CastProtocol.GOOGLE_CAST -> activity.getString(R.string.protocol_google_cast)
