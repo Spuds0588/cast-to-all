@@ -50,13 +50,15 @@ class PageCastController(private val app: CastToAllApp) {
     private var imageTitle: String? = null
     private var mode = PageImageMode.SLIDE
     private var pendingImage: ByteArray? = null
+    private var targetChannels: List<Pair<CastDestination, ImageCastChannel>> = emptyList()
+    private var pendingTargetImages: List<Pair<CastDestination, ByteArray>> = emptyList()
 
     /** Starts a page cast (slides) to one or more Chromecast displays. */
     fun requestStart(destinations: List<CastDestination>, title: String) {
         start(destinations, title, PageImageMode.SLIDE, null)
     }
 
-    /** Sends one PNG to one or more displays (Check this network test or warning image). */
+    /** Sends one shared PNG to one or more displays (warning image or single test image). */
     fun sendImage(
         destinations: List<CastDestination>,
         title: String,
@@ -64,6 +66,65 @@ class PageCastController(private val app: CastToAllApp) {
         mode: PageImageMode,
     ) {
         start(destinations, title, mode, png)
+    }
+
+    /** Sends a separate PNG to each display, each with its own image URL. */
+    fun sendImages(
+        entries: List<Pair<CastDestination, ByteArray>>,
+        title: String,
+        mode: PageImageMode,
+    ) {
+        if (entries.isEmpty()) return
+        epoch++
+        val startEpoch = epoch
+        sessionActive = true
+        _running.value = true
+        this.mode = mode
+        pendingImage = null
+        pendingTargetImages = entries
+        imageChannel = null
+        targetChannels = emptyList()
+        val destinations = entries.map { it.first }
+        this.destinations = destinations
+        imageTitle = title
+        val summary = destinationSummary(destinations)
+        AppLog.i("PageCast", "${mode.requestLabel} requested -> $summary")
+        app.appScope.launch {
+            if (!isCurrent(startEpoch)) return@launch
+            val session = app.localHttpProxy.ensureStarted()
+            if (!isCurrent(startEpoch)) return@launch
+            if (session == null) {
+                finishInternal(app.getString(R.string.status_no_wifi_proxy), startEpoch)
+                return@launch
+            }
+            val created = ArrayList<Pair<CastDestination, ImageCastChannel>>()
+            for ((destination, _) in entries) {
+                val channel = app.localHttpProxy.createImageChannel()
+                if (channel == null) {
+                    created.forEach { app.localHttpProxy.removeImageChannel(it.second.id) }
+                    finishInternal(app.getString(R.string.status_page_cast_failed), startEpoch)
+                    return@launch
+                }
+                created.add(destination to channel)
+            }
+            if (!isCurrent(startEpoch)) {
+                created.forEach { app.localHttpProxy.removeImageChannel(it.second.id) }
+                return@launch
+            }
+            targetChannels = created
+            imageSession = session
+            for ((destination, channel) in created) {
+                AppLog.i(
+                    "PageCast",
+                    "${mode.requestLabel} channel ready id=${channel.id} -> " +
+                        destinationSummary(listOf(destination)),
+                )
+            }
+            startWatchdog(startEpoch, destinations, title)
+            val pending = pendingTargetImages
+            pendingTargetImages = emptyList()
+            if (pending.isNotEmpty()) publishPerTargetImages(pending)
+        }
     }
 
     private fun start(
@@ -79,6 +140,8 @@ class PageCastController(private val app: CastToAllApp) {
         _running.value = true
         this.mode = mode
         pendingImage = png
+        pendingTargetImages = emptyList()
+        targetChannels = emptyList()
         this.destinations = destinations
         imageTitle = title
         val summary = destinationSummary(destinations)
@@ -135,6 +198,38 @@ class PageCastController(private val app: CastToAllApp) {
         )
         app.castManager.castMany(destinations, media)
         return true
+    }
+
+    /**
+     * Publishes one PNG per destination and loads each destination with its own image URL.
+     * Used by the network test image when it must show each display's own name.
+     */
+    private fun publishPerTargetImages(entries: List<Pair<CastDestination, ByteArray>>) {
+        val session = imageSession ?: return
+        val title = imageTitle ?: return
+        if (!sessionActive) return
+        val mediaEntries = ArrayList<Pair<CastDestination, CastMedia>>()
+        for ((entry, target) in entries.zip(targetChannels)) {
+            val (destination, png) = entry
+            val channel = target.second
+            val gen = channel.publish(png)
+            val url = session.imageUrl(channel.id, gen)
+            val media = CastMedia(
+                url = url,
+                mimeType = "image/png",
+                title = title,
+                isHls = false,
+                isDash = false,
+                isImage = true,
+            )
+            mediaEntries.add(destination to media)
+            AppLog.i(
+                "PageCast",
+                "${mode.sentLabel} gen=$gen bytes=${png.size} -> " +
+                    destinationSummary(listOf(destination)),
+            )
+        }
+        if (mediaEntries.isNotEmpty()) app.castManager.castManyDistinct(mediaEntries)
     }
 
     /** Stops the current session (page preview Stop / Cancel while casting, or cast ended). */
@@ -201,8 +296,12 @@ class PageCastController(private val app: CastToAllApp) {
         val stoppedMode = mode
         mode = PageImageMode.SLIDE
         pendingImage = null
-        val image = imageChannel
+        pendingTargetImages = emptyList()
+        val channels = ArrayList<ImageCastChannel>()
+        imageChannel?.let { channels.add(it) }
         imageChannel = null
+        targetChannels.forEach { channels.add(it.second) }
+        targetChannels = emptyList()
         imageSession = null
         destinations = emptyList()
         imageTitle = null
@@ -210,16 +309,16 @@ class PageCastController(private val app: CastToAllApp) {
         watchdog = null
         _running.value = false
         AppLog.i("PageCast", "${stoppedMode.stoppedLabel} stopped (${message ?: "stopped"})")
-        image?.let { channel ->
+        if (channels.isNotEmpty()) {
             if (keepImageMs > 0) {
                 // Receivers can request the image once more right after the load status arrives;
                 // keep it served briefly after the connection is detached.
                 app.appScope.launch {
                     delay(keepImageMs)
-                    app.localHttpProxy.removeImageChannel(channel.id)
+                    channels.forEach { app.localHttpProxy.removeImageChannel(it.id) }
                 }
             } else {
-                app.localHttpProxy.removeImageChannel(channel.id)
+                channels.forEach { app.localHttpProxy.removeImageChannel(it.id) }
             }
         }
         if (!sessionActive) onEnded?.invoke(message)

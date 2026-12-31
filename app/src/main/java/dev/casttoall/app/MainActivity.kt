@@ -1170,14 +1170,16 @@ class MainActivity : AppCompatActivity() {
         val keepConnectionRequested = keepConnectionAll
         val disconnectRequested = networkSendDisconnect
         lifecycleScope.launch {
-            val png = withContext(Dispatchers.Default) {
+            val pngs = withContext(Dispatchers.Default) {
                 runCatching {
                     when (kind) {
-                        NetworkImageKind.TEST -> TestImage.png(this@MainActivity)
+                        NetworkImageKind.TEST -> targets.map { target ->
+                            TestImage.png(this@MainActivity, target.device.name)
+                        }
                         NetworkImageKind.WARNING -> {
                             val network = NetworkUtils.wifiSsid(this@MainActivity)
                                 ?: getString(R.string.warning_network_fallback)
-                            WarningImage.png(this@MainActivity, network)
+                            listOf(WarningImage.png(this@MainActivity, network))
                         }
                     }
                 }.getOrNull()
@@ -1188,7 +1190,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 return@launch
             }
-            if (png == null || png.isEmpty()) {
+            if (pngs == null || pngs.isEmpty() || pngs.any { it.isEmpty() }) {
                 clearNetworkSend()
                 setNetworkTestStatus(
                     getString(
@@ -1200,13 +1202,18 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             val summary = networkTargetSummary(targets)
-            AppLog.i("PageCast", "${kind.logLabel} png bytes=${png.size} targets=$summary")
+            val sizes = pngs.joinToString(",") { it.size.toString() }
+            AppLog.i("PageCast", "${kind.logLabel} png bytes=$sizes targets=$summary")
             val title = getString(
                 if (kind == NetworkImageKind.TEST) R.string.network_test_title
                 else R.string.network_warning_title,
             )
             val mode = if (kind == NetworkImageKind.TEST) PageImageMode.TEST else PageImageMode.WARNING
-            app.pageCast.sendImage(targets, title, png, mode)
+            if (kind == NetworkImageKind.TEST && targets.size > 1) {
+                app.pageCast.sendImages(targets.zip(pngs), title, mode)
+            } else {
+                app.pageCast.sendImage(targets, title, pngs.first(), mode)
+            }
         }
     }
 

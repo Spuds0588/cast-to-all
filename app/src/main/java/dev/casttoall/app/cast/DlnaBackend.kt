@@ -206,15 +206,21 @@ class DlnaBackend(context: Context) : CastBackend {
 
     /** Starts or updates a session for each renderer in [devices] and stops sessions not listed. */
     fun castMany(devices: List<CastDevice>, media: CastMedia) {
-        val targets = devices.distinctBy { it.id }
+        castManyMedia(devices.map { it to media })
+    }
+
+    /** Starts or updates each renderer session with its own media and stops sessions not listed. */
+    fun castManyMedia(entries: List<Pair<CastDevice, CastMedia>>) {
+        val targets = LinkedHashMap<String, Pair<CastDevice, CastMedia>>()
+        for ((device, media) in entries) targets.putIfAbsent(device.id, device to media)
         if (targets.isEmpty()) return
         _errors.value = null
         scope.launch {
             castMutex.withLock {
                 val removed = ArrayList<DlnaSession>()
-                val started = ArrayList<DlnaSession>()
+                val started = ArrayList<Pair<DlnaSession, CastMedia>>()
                 synchronized(sessionLock) {
-                    val keys = targets.map { it.id }.toSet()
+                    val keys = targets.keys
                     val iterator = sessions.entries.iterator()
                     while (iterator.hasNext()) {
                         val entry = iterator.next()
@@ -224,16 +230,17 @@ class DlnaBackend(context: Context) : CastBackend {
                             iterator.remove()
                         }
                     }
-                    for (device in targets) {
-                        val renderer = renderers[device.id]
+                    for ((id, target) in targets) {
+                        val (device, media) = target
+                        val renderer = renderers[id]
                         if (renderer == null) {
                             AppLog.w("DLNA", "renderer ${device.name} is not in the discovered list")
                             continue
                         }
-                        sessions[device.id]?.pollJob?.cancel()
-                        val session = DlnaSession(device.id, renderer, media.title)
-                        sessions[device.id] = session
-                        started.add(session)
+                        sessions[id]?.pollJob?.cancel()
+                        val session = DlnaSession(id, renderer, media.title)
+                        sessions[id] = session
+                        started.add(session to media)
                     }
                     publishLocked()
                 }
@@ -241,7 +248,7 @@ class DlnaBackend(context: Context) : CastBackend {
                     AppLog.i("DLNA", "stop removed ${old.renderer.device.name}")
                     scope.launch { soap(old.renderer.controlUrl, "Stop", DlnaSoap.stop()) }
                 }
-                for (session in started) startSession(session, media)
+                for ((session, media) in started) startSession(session, media)
             }
         }
     }

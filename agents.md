@@ -538,11 +538,14 @@
     `networkDeviceTestAction` `Test image`, `networkDeviceWarningAction` `Warning`),
     `networkAllRow` (`networkTestAllButton` `Test image to all`, `networkWarningAllButton`
     `Warning to all`, shown when the list is not empty), `networkRescanButton` (`Scan again`),
-    and `networkTestStatus`. `sendNetworkImage(devices, kind)` renders `TestImage` or
-    `WarningImage` (1280x720 PNG) and calls `PageCastController.sendImage(destinations, title,
-    png, mode)`; status comes from the matching `castManager.actives` entries (`sent` once all
-    targets are PAUSED/PLAYING, `failed` if every target errors, `stopped` when the session
-    ends). Logo hidden while on this step; footer credit still visible.
+    and `networkTestStatus`. `sendNetworkImage(devices, kind)` renders `TestImage` (one PNG
+    per target with that target's device name) or one `WarningImage` (1280x720 PNG); single
+    images call `PageCastController.sendImage(destinations, title, png, mode)`, and
+    multi-display test images call `PageCastController.sendImages(entries, title, mode)` with
+    one image channel per display (see section 3r). Status comes from the matching
+    `castManager.actives` entries (`sent` once all targets are PAUSED/PLAYING, `failed` if
+    every target errors, `stopped` when the session ends). Logo hidden while on this step;
+    footer credit still visible.
 - **State (`MainActivity`):** `WizardStep { SOURCE, WEB, CAST, NETWORK }`,
   `WebMode { STREAMS, PAGE }`,
   `SlideSource { NONE, WEB, PDF, ODP }`, `CastTarget { Candidate(candidate), ScreenShare }`,
@@ -741,10 +744,11 @@
   scanning / no-devices hint (Wi-Fi + guest/hotel/VPN hint) / found count (with scanning
   suffix while still looking, plus discovery notes), hides container when empty. Back returns
   to SOURCE.
-- **Test image:** `pagecast/TestImage.kt` `TestImage.png(context)` renders 1280x720 on
-  `Dispatchers.Default`: black background, faint thin frame, 220 px white `ic_logo`, `Cast to
-  All` (56 px white), `Test image` (28 px gray), `If you can see this, casting works.` (22 px
-  dim gray), PNG (~30 KB). `sendTestImageToDevice(device)`:
+- **Test image:** `pagecast/TestImage.kt` `TestImage.png(context, deviceName)` renders
+  1280x720 on `Dispatchers.Default`; current layout and per-display network flow are in
+  section 3r (Session 30). Earlier Session 19 flow: black background, faint thin frame,
+  220 px white `ic_logo`, `Cast to All` (56 px white), `Test image` (28 px gray), `If you can
+  see this, casting works.` (22 px dim gray), PNG (~30 KB). `sendTestImageToDevice(device)`:
   - If a test image or page cast is running: calls `app.pageCast.stop()` while
     `testCastDevice` is still set (so `handlePageCastEnded` takes the test-image branch and
     does not close an open page preview), then clears test fields and status. Stops any
@@ -1495,6 +1499,62 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   direction by eye; permission denial and background casting in another app on device;
   Android 13+ combined notification/camera permission flow; Android 10+ FGS type constants on
   hardware (phone API 26 uses type 0); long runs.
+
+## 3r. Per-Display Test Image Names (Session 30, verified single-display)
+
+- **Test image layout (`pagecast/TestImage.kt`):** `TestImage.png(context, deviceName)`
+  draws 1280x720: black background, faint frame, 190 px white `ic_logo` at top 72, gray
+  `Display` label (`test_image_device_label`) at y 316, target device name in white
+  medium 54 px at y 386 (shrinks by 2 px to 26 px while wider than `WIDTH - 180 = 1100 px`,
+  then ellipsizes with `…`), `Cast to All` (56 px) at y 478, `Test image` (28 px gray) at
+  y 522, hint (22 px dim gray) at y 596. `cleanDeviceName(raw, fallback)` collapses control
+  characters/whitespace to single spaces, trims, caps at 80 chars (79 + `…`), and falls back
+  to `test_image_unknown_display` (`Unknown display`) when blank. PNG is ~37 KB for
+  `Basement TV`. New `TestImageTest` covers cleanup, fallback, and cap (95 tests total).
+- **Network panel rendering (`MainActivity.sendNetworkImage`):** for `NetworkImageKind.TEST`
+  renders `targets.map { TestImage.png(context, it.device.name) }` on `Dispatchers.Default`;
+  warning renders one `WarningImage`. Logs `PageCast: <kind> png bytes=<comma list>
+  targets=<summary>` (single target unchanged shape). If TEST and `targets.size > 1`, calls
+  `app.pageCast.sendImages(targets.zip(pngs), title, PageImageMode.TEST)`; otherwise calls
+  `sendImage(targets, title, pngs.first(), mode)` (single test image and warnings keep the
+  shared-channel path).
+- **Per-display channels (`PageCastController`):** new fields `targetChannels`
+  (`List<Pair<CastDestination, ImageCastChannel>>`) and `pendingTargetImages`.
+  `sendImages(entries, title, mode)` creates one image channel per destination after
+  `ensureStarted()`, logs `test image channel ready id=... -> <name> (<protocol>)` per display,
+  starts the existing watchdog, then `publishPerTargetImages` publishes each PNG gen=1,
+  builds its `session.imageUrl(channel.id, gen)` `CastMedia` (`image/png`, `isImage=true`),
+  logs `test image sent gen=1 bytes=... -> <name> (<protocol>)` per display, and calls
+  `CastManager.castManyDistinct(mediaEntries)`. `finishInternal` collects the single channel
+  plus every target channel and removes all (or delays all by `keepImageMs` for
+  send-and-disconnect). Shared `sendImage` / slides paths are unchanged.
+- **Distinct media per destination (`CastManager`, `CastV2Pool`, `DlnaBackend`):**
+  `CastManager.castManyDistinct(entries)` dedups by protocol + device id/name, groups
+  google/airplay/dlna pairs, logs `Cast: cast requested displays=N google=G airplay=A dlna=D
+  mime=image/png perDisplay=true`, stops protocols not listed, calls
+  `castV2Pool.castManyMedia(google)` / `dlnaBackend.castManyMedia(dlna)`, and casts the first
+  AirPlay pair (warning when more than one). `CastV2Pool.castManyMedia(entries)` maps key ->
+  (device, media) in a `LinkedHashMap`, removes sessions not listed/failed, updates existing
+  sessions with each session's own media, and starts fresh sessions with their own media;
+  `castMany(devices, media)` delegates to it. `DlnaBackend.castManyMedia(entries)` maps device
+  id -> (device, media), recreates each target session with its own `media.title`, calls
+  `startSession(session, media)` per pair; `castMany(devices, media)` delegates to it.
+- **Verified (S7 edge, API 26, debug APK, Session 30; Basement TV only; Guest Room TV not
+  selected or cast to):** 95 tests / 0 failures; lint 0 errors / 23 warnings. Single **Test
+  image** on Basement TV logged `PageCast: test image png bytes=37320 targets=Basement TV`,
+  requested, channel ready, sent gen=1, `Cast: cast requested displays=1 ... mime=image/png`,
+  `CastV2: load media ... image=true mime=image/png`, `Cast: castv2 Basement TV status=PAUSED`,
+  UI `Test image sent to Basement TV. Check the display.` / `Paused on Basement TV ·
+  Chromecast`. The proxy PNG was fetched (temporary local debug URL log, removed before final
+  build) and viewed: 1280x720 with `Display`, `Basement TV`, `Cast to All`, `Test image`, and
+  hint. Single **Warning** still logged `warning image png bytes=66348` and `PAUSED`; Stop
+  cleanup clean. Final APK installed and launched; app force-stopped; cleanup restored
+  `stay_on_while_plugged_in=0`, `user_rotation=0`, removed adb forward/reverse and temp files;
+  Emby pid 6477 alive and phone port 8099 closed.
+- **Not verified:** actual **Test image to all** sent to 2+ displays with different names
+  (Guest Room TV was not used; per-display channel creation and distinct-media casting are
+  code reviewed only); per-display test images over AirPlay/DLNA; TV screen viewed by eye
+  (proxy PNG viewed); very long/odd device names beyond unit tests and ellipsize logic.
 
 ## 4. Logging & Diagnostics Rules
 

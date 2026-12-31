@@ -371,6 +371,34 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 18 — Display name on test images (done, Session 30)
+
+- [x] **Test image name (`pagecast/TestImage.kt`):** `TestImage.png(context, deviceName)` now
+      shows a `Display` label and the target display's name in white between the logo and
+      `Cast to All` (name shrinks from 54 to 26 px to fit; ellipsized if still too wide;
+      `cleanDeviceName` collapses control/whitespace, caps at 80 chars, and falls back to
+      `Unknown display`). New `TestImageTest` covers cleanup and the cap.
+- [x] **Per-display images (`MainActivity`, `PageCastController`, `CastManager`, `CastV2Pool`,
+      `DlnaBackend`):** `sendNetworkImage` renders one PNG per target with its name
+      (`targets.map { TestImage.png(context, it.device.name) }`); single-display and warning
+      sends keep the shared `PageCastController.sendImage` path; multi-display test images use
+      `PageCastController.sendImages` with one `ImageCastChannel` per display, per-display
+      image URLs, and `CastManager.castManyDistinct` (`CastV2Pool.castManyMedia` /
+      `DlnaBackend.castManyMedia`) so each receiver loads its own image; cleanup removes all
+      channels (or keeps all for send-and-disconnect). Logs include `png bytes=<list>`, per
+      display channel ready/sent, and `Cast: cast requested ... perDisplay=true`.
+- [x] **Checks:** 95 unit tests / 0 failures (new `TestImageTest`); `assembleDebug` OK; lint
+      0 errors / 23 warnings.
+- [x] **Verified on S7 edge (debug APK, Session 30; Basement TV only; Guest Room TV not
+      selected):** single **Test image** button sent `test image png bytes=37320 targets=Basement
+      TV`, reached `PAUSED` on Basement TV, and the fetched 1280x720 PNG showed `Display` /
+      `Basement TV` / `Cast to All` / `Test image` / hint; single **Warning** still sends and
+      reaches `PAUSED`; Stop cleans up.
+- [ ] **Not verified:** actual **Test image to all** cast to 2+ displays with different names
+      (Guest Room TV was not used; per-display channels and distinct media paths are code
+      reviewed only); per-display test image over AirPlay/DLNA; TV screen by eye (proxy PNG
+      viewed); very long/odd names beyond the unit tests and ellipsize logic.
+
 ## Phase 17 — Live phone camera + microphone source (done, Session 29)
 
 - [x] **New `camera/` package:** `CameraGeometry` (rotation = back `sensor - display`,

@@ -3,6 +3,55 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 30: Display name on test images
+
+**User request:** show the device name in the test image so it is clear which display it is;
+send the test image to all, find the display you want, and cast to that display.
+
+**Built:**
+- **`pagecast/TestImage.kt`:** `png(context, deviceName)` now draws a `Display` label and the
+  target display's name (54 px medium white, shrinking to 26 px to fit, ellipsized with `…` if
+  still too wide) between the logo and `Cast to All`; layout resized (190 px logo, label at
+  316, name at 386, title at 478, subtitle at 522, hint at 596). `cleanDeviceName` collapses
+  control characters and whitespace, caps at 80 chars, and uses `Unknown display` when blank.
+  New strings `test_image_device_label` (`Display`) and `test_image_unknown_display`.
+- **Per-display test images:** `MainActivity.sendNetworkImage` renders a PNG per target with
+  each target's own name for `NetworkImageKind.TEST` (one `WarningImage` for warnings) and
+  logs `png bytes=<comma list>`. Single-display test images and warnings still use
+  `PageCastController.sendImage`; multi-display test images use new
+  `PageCastController.sendImages(entries, title, mode)` with one `ImageCastChannel` per
+  destination, per-display `CastMedia` URLs, and per-target channel/sent logs. Cleanup removes
+  all channels (or delays all for `keepImageMs` send-and-disconnect).
+- **Distinct media per destination:** `CastManager.castManyDistinct(entries)` groups protocols,
+  logs `Cast: cast requested ... mime=image/png perDisplay=true`, stops protocols not listed,
+  and calls new `CastV2Pool.castManyMedia` / `DlnaBackend.castManyMedia` (existing `castMany`
+  delegates to them). Chromecast maps each device key to its own media for fresh and reused
+  sessions; DLNA maps each renderer id to its own media; AirPlay still uses the first receiver.
+- **Tests/checks:** new `TestImageTest` (whitespace/control cleanup, blank fallback, 80-char
+  cap); 95 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23 warnings.
+
+**Verified (S7 edge, API 26, debug APK, Session 30; cast only to Basement TV; Guest Room TV
+never selected or cast to):**
+- Individual **Test image** on Basement TV: logs `PageCast: test image png bytes=37320
+  targets=Basement TV`, requested, channel ready, sent gen=1, `Cast: cast requested displays=1
+  ... mime=image/png`, `CastV2: load media ... image=true mime=image/png`, `Cast: castv2
+  Basement TV status=PAUSED`; UI `Test image sent to Basement TV. Check the display.` +
+  `Paused on Basement TV · Chromecast`. The PNG fetched from the proxy (via a temporary local
+  debug log of the URL, removed before the final build) was 1280x720 and viewed: it shows
+  `Display`, `Basement TV`, `Cast to All`, `Test image`, and the hint cleanly.
+- Individual **Warning** on Basement TV after the shared-image refactor: `warning image png
+  bytes=66348`, `PAUSED`; stopped cleanly.
+- Final APK installed and launched; app force-stopped; settings restored
+  (`stay_on_while_plugged_in=0`, `user_rotation=0`, `accelerometer_rotation` unchanged 0);
+  adb forward/reverse removed; `/sdcard/window.xml` and `/tmp/cta_*` removed; Emby pid 6477
+  alive and phone port 8099 closed.
+
+**Not verified:** actual **Test image to all** sent to 2+ displays with different names (only
+Basement TV is allowed without new permission; per-display channels and distinct-media casting
+are code reviewed, not device-tested with two receivers); per-display images over AirPlay/DLNA;
+TV screen viewed by eye (proxy PNG viewed instead); very long/odd names beyond unit tests and
+ellipsize logic.
+
 ## 2026-12-31 — Session 29: Live phone camera + microphone source
 
 **User request:** add the phone camera and microphone as a live video source for casting to one

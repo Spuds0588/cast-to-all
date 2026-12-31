@@ -114,6 +114,8 @@
     <string name="blocked_image_body_3">Turn off or unplug this display until the administrator can secure the device.</string>
     <string name="network_test_title">Test image</string>
     <string name="network_warning_title">Warning image</string>
+    <string name="test_image_device_label">Display</string>
+    <string name="test_image_unknown_display">Unknown display</string>
     <string name="test_image_hint">If you can see this, casting works.</string>
     <string name="warning_image_title">WARNING</string>
     <string name="warning_image_body_1">This display can be broadcast to from %1$s by anyone connected to it.</string>

@@ -214,15 +214,16 @@ start screen shows `No castable displays found on this network.` when no display
 2. Tap **Scan again**. Logs: `Cast: rescan discovery`; the device list updates when discovery
    finishes.
 3. Tap **Test image** on the test display row (**Basement TV**). Expected logs: `PageCast: test
-   image png bytes=30080`, `test image requested -> Basement TV (Chromecast)`, `test image
-   channel ready`, `test image sent gen=1 bytes=30080 -> Basement TV`, `Cast: castv2 connect
-   Basement TV at <ip>:8009`, `CastV2: connected`, `device auth accepted`, `launching Default
-   Media Receiver`, `receiver ready`, `CastV2: load media ... image=true mime=image/png`,
-   `Proxy: image served ... gen=1 len=30080` (twice), `Cast: castv2 Basement TV status=PAUSED`.
-   The UI shows `Test image sent to Basement TV. Check the display.` and the bottom panel shows
-   `Test image` / `Paused on Basement TV · Chromecast`. The TV should show a black 1280x720 image
-   with the white broadcast-tower logo, `Cast to All`, `Test image`, and `If you can see this,
-   casting works.`.
+   image png bytes=~37000` (about 37 KB), `test image requested -> Basement TV (Chromecast)`,
+   `test image channel ready`, `test image sent gen=1 bytes=~37000 -> Basement TV (Chromecast)`,
+   `Cast: castv2 connect Basement TV at <ip>:8009`, `CastV2: connected`, `device auth
+   accepted`, `launching Default Media Receiver`, `receiver ready`, `CastV2: load media ...
+   image=true mime=image/png`, `Proxy: image served ... gen=1 len=~37000` (twice), `Cast:
+   castv2 Basement TV status=PAUSED`. The UI shows `Test image sent to Basement TV. Check the
+   display.` and the bottom panel shows `Test image` / `Paused on Basement TV · Chromecast`. The
+   TV should show a black 1280x720 image with the white broadcast-tower logo, a `Display` label,
+   the name `Basement TV`, `Cast to All`, `Test image`, and `If you can see this, casting
+   works.`.
 4. Tap **Warning** on the test display row. Expected logs: `warning image png bytes=66348`,
    `warning image requested -> Basement TV (Chromecast)`, `warning image sent gen=1
    bytes=66348 -> Basement TV`, raw CASTV2 connect/launch/load, image served twice, status
@@ -236,11 +237,15 @@ start screen shows `No castable displays found on this network.` when no display
    unplugging the device until such updates are done.` Fetch
    the served PNG from the PC (`CastV2: load media ... url=http://<phone-ip>:<port>/...`) to
    check the layout, network name, and text.
-5. **Test image to all** and the two warning-to-all buttons send the same image to every
-   display listed (including every Chromecast and DLNA renderer; AirPlay uses the first only).
-   With only one display designated for tests, do not tap these buttons unless the other
-   listed displays are meant to receive the image. Logs show `Cast: cast request displays=N`
-   and one `castv2 connect` per Chromecast. The warning buttons work as follows:
+5. **Test image to all** sends a separate 1280x720 PNG to every display listed (including
+   every Chromecast and DLNA renderer; AirPlay uses the first only), and each image shows that
+   display's own name under `Display`. The two warning-to-all buttons send the same warning
+   image to every display. With only one display designated for tests, do not tap these buttons
+   unless the other listed displays are meant to receive the image. For **Test image to all**,
+   logs show `test image requested -> N displays: ...`, one `test image channel ready id=... ->
+   <name> (<protocol>)` and one `test image sent gen=1 bytes=... -> <name> (<protocol>)` per
+   display, `Cast: cast requested displays=N ... mime=image/png perDisplay=true`, and one
+   `castv2 connect` per Chromecast. The warning buttons work as follows:
    - **Warning to all (and bail):** sets **Disconnect after sending** on and forces the bail
      path. Logs: `PageCast: warning image disconnect after send requested displays=N`, then
      the send-and-disconnect logs. The image stays on screen; connections close.
@@ -256,8 +261,8 @@ start screen shows `No castable displays found on this network.` when no display
 6. **Disconnect after sending:** the toggle controls **Test image to all** and single-display
    Test image / Warning sends (tapping a warning-to-all button also moves it to match that
    choice). After every target confirms, logs show `PageCast: ... send-and-disconnect
-   confirmed=N failed=N` and `Cast: castv2 detach (N) without stop`; the image channel is
-   removed 5 s later. UI shows `Sent to <name> and disconnected. The image stays on screen until
+   confirmed=N failed=N` and `Cast: castv2 detach (N) without stop`; the image channel (or all
+   per-display test image channels) is removed 5 s later. UI shows `Sent to <name> and disconnected. The image stays on screen until
    replaced or restarted.` The receiver stays on the image (`PAUSED` in a CASTV2 status probe)
    after the phone disconnects or the app is killed.
 7. **Stop all casts / Block all displays:** these buttons start a running foreground service

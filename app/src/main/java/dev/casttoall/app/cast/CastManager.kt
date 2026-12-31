@@ -198,6 +198,50 @@ class CastManager(private val app: CastToAllApp) {
         }
     }
 
+    /**
+     * Casts a different [CastMedia] to each destination (per-display test images). Existing casts
+     * not listed stop; existing connections to listed displays stay open and load the new media.
+     */
+    fun castManyDistinct(entries: List<Pair<CastDestination, CastMedia>>) {
+        if (entries.isEmpty()) return
+        val unique = entries.distinctBy {
+            "${it.first.protocol.name}:${it.first.device.id.ifBlank { it.first.device.name }}"
+        }
+        val google = unique
+            .filter { it.first.protocol == CastProtocol.GOOGLE_CAST }
+            .map { it.first.device to it.second }
+        val airplay = unique
+            .filter { it.first.protocol == CastProtocol.AIRPLAY }
+            .map { it.first.device to it.second }
+        val dlna = unique
+            .filter { it.first.protocol == CastProtocol.DLNA }
+            .map { it.first.device to it.second }
+        val mime = unique.first().second.mimeType
+        AppLog.i(
+            "Cast",
+            "cast requested displays=${unique.size} google=${google.size} airplay=${airplay.size} " +
+                "dlna=${dlna.size} mime=$mime perDisplay=true",
+        )
+        if (airplay.size > 1) {
+            AppLog.w("Cast", "AirPlay supports one display at a time; using ${airplay.first().first.name}")
+        }
+        if (google.isEmpty()) {
+            castV2Pool.stopAll()
+        } else {
+            castV2Pool.castManyMedia(google)
+        }
+        if (airplay.isEmpty()) {
+            if (airPlayBackend.state.value.activeDevice != null) airPlayBackend.stop()
+        } else {
+            airPlayBackend.cast(airplay.first().first, airplay.first().second)
+        }
+        if (dlna.isEmpty()) {
+            if (dlnaBackend.actives.value.isNotEmpty()) dlnaBackend.stopAll()
+        } else {
+            dlnaBackend.castManyMedia(dlna)
+        }
+    }
+
     private fun stopOtherProtocols(keep: CastProtocol) {
         if (keep != CastProtocol.GOOGLE_CAST) {
             if (castV2Pool.actives.value.isNotEmpty()) castV2Pool.stopAll()

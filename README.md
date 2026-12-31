@@ -91,7 +91,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   Chromecast, AirPlay, and DLNA. On a normal app launch, a quick four-second check on the start
   screen shows "No castable displays found on this network." when nothing is found. When
   displays are found, an **All displays** card sits at the top of the panel with icon buttons:
-  **Test image to all** sends the test image to every display currently listed. Two warning
+  **Test image to all** sends a test image with its own display name to every display currently
+  listed. Two warning
   buttons send the warning image to every listed display: **Warning to all (and bail)** sends
   the warning and then closes the app's Chromecast/DLNA connections once every target has
   loaded or failed, without sending Stop, so the image stays up while the phone leaves the
@@ -107,9 +108,11 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   Chromecast/DLNA connections once **Test image to all** or a single-display Test image/
   Warning has loaded, without sending Stop, so the image stays up while the phone leaves the
   network. Tapping a warning-to-all button also updates that toggle to match the choice. The
-  test image is a
-  1280x720 black image with the white broadcast-tower logo, "Cast to All", "Test image", and
-  "If you can see this, casting works."; the warning image is a 1280x720 black image with an
+  test image is a 1280x720 black image with the white broadcast-tower logo, a **Display** label
+  and the target display's name, "Cast to All", "Test image", and "If you can see this,
+  casting works." A single-display send shows that display's name; **Test image to all** makes
+  a separate image for each display with that display's own name, so you can find a display in
+  the room and cast to it. The warning image is a 1280x720 black image with an
   outlined box, exclamation icon, **WARNING**, and the warning text naming the Wi-Fi network.
   **Audit displays** in the card opens the read-only display audit dialog (see **Display
   audit**). Below the card are the scan status, the display rows (each with icon **Test
@@ -249,7 +252,9 @@ return.
   discovery). The summary shows the Wi-Fi name (when readable) and IPv4 address, or a message
   when the phone is not on Wi-Fi. Test and warning images are still PNGs like page slides and
   are verified on Chromecast; the AirPlay/DLNA image path is wired through the same image
-  channel but is untested on real receivers.
+  channel but is untested on real receivers. The display-name test image was verified on one
+  Chromecast; separate per-display images from **Test image to all** were not tested with two
+  displays in the new build.
 - **Kept warning broadcast:** **Warning to all (keep connection)** keeps the app's
   Chromecast/DLNA sessions and local image channel open until you tap **Stop broadcast to all
   displays**, stop from the bottom panel, or kill the app. The image stays on each display when

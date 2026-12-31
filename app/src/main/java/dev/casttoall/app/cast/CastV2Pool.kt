@@ -45,15 +45,21 @@ class CastV2Pool(
 
     /** Loads [media] on each device, keeps existing connections, and stops connections not in the list. */
     fun castMany(devices: List<CastDevice>, media: CastMedia) {
-        val targets = devices.distinctBy { keyOf(it) }
+        castManyMedia(devices.map { it to media })
+    }
+
+    /** Loads each device's own media, keeps existing connections, and stops connections not listed. */
+    fun castManyMedia(entries: List<Pair<CastDevice, CastMedia>>) {
+        val targets = LinkedHashMap<String, Pair<CastDevice, CastMedia>>()
+        for ((device, media) in entries) targets.putIfAbsent(keyOf(device), device to media)
         if (targets.isEmpty()) return
         _error.value = null
         scope.launch {
             castMutex.withLock {
-                val keys = targets.map { keyOf(it) }.toSet()
+                val keys = targets.keys
                 val removed = ArrayList<Session>()
-                val existing = ArrayList<Session>()
-                val fresh = ArrayList<CastDevice>()
+                val existing = ArrayList<Pair<Session, CastMedia>>()
+                val fresh = ArrayList<Pair<CastDevice, CastMedia>>()
                 synchronized(lock) {
                     val iterator = sessions.entries.iterator()
                     while (iterator.hasNext()) {
@@ -65,11 +71,11 @@ class CastV2Pool(
                             iterator.remove()
                         }
                     }
-                    for (device in targets) {
-                        val key = keyOf(device)
+                    for ((key, target) in targets) {
+                        val (device, media) = target
                         val session = sessions[key]
                         if (session == null) {
-                            fresh.add(device)
+                            fresh.add(device to media)
                         } else {
                             session.mediaTitle = media.title
                             session.pendingMedia = media
@@ -78,7 +84,7 @@ class CastV2Pool(
                                 mediaTitle = media.title,
                                 error = null,
                             )
-                            existing.add(session)
+                            existing.add(session to media)
                         }
                     }
                     publishLocked()
@@ -89,14 +95,14 @@ class CastV2Pool(
                     session.client = null
                     client?.stopAndClose()
                 }
-                for (session in existing) {
+                for ((session, media) in existing) {
                     val client = session.client
                     if (client != null) {
                         synchronized(lock) { session.pendingMedia = null }
                         client.load(media)
                     }
                 }
-                for (device in fresh) startSession(device, media)
+                for ((device, media) in fresh) startSession(device, media)
             }
         }
     }
