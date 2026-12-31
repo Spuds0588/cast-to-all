@@ -3,6 +3,53 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 12: Page cast smoothness + page-only capture (phone fix)
+
+**User feedback:** the page-cast stream had "a lot of stopping and starting, not smooth" and
+showed the whole phone screen while the goal is only the web page. User chose the phone-side
+fix first (off-screen server renderer not started).
+
+**What was wrong:**
+- Capture mirrored the whole display, including the preview top bar and the phone status bar.
+- Encoder ran at 15 fps with IDR requests every 2 s on wall clock; `LiveSegmenter` closed a
+  segment at the next keyframe after 1.5 s, so segment lengths were uneven and the declared
+  timeline did not track wall time.
+- First fix (fixed 2 s boundaries, drop non-key frames after a boundary) gave steady 2.000 s
+  EXTINF and ~26 fps, but an 18-minute run on Basement TV froze again and again: media status
+  `state=2 rate=0.0` for ~10 s about every 2 minutes (one 48 s episode with ~5 s position
+  jumps). The dropped frames left ~0.1–0.15 s PTS holes at every segment border.
+
+**Fix:**
+- `PageCastEncoder`: 30 fps, `KEY_REPEAT_PREVIOUS_FRAME_AFTER` (repeats the last frame on
+  static pages), sync frame requested `SYNC_LEAD_US = 120 ms` before each 2 s grid point on the
+  encoder PTS timeline (not wall clock).
+- `LiveSegmenter`: a segment starts at the encoder keyframe nearest each 2 s grid point
+  (`KEY_EARLY_US = 300 ms`) and ends at the next keyframe; all frames are kept and retimed
+  linearly to fill exactly 2.000 s. Fixed `EXTINF` 2.000 s, continuous TS PTS, no dropped
+  frames, no timeline gaps.
+- `MainActivity` + layout: `pageCastBar` (title, Stop/Cast buttons) is hidden while casting
+  and system bars are re-hidden every 750 ms and on window focus, so only the page fills the
+  captured 1280x720 display. Stop with Back or Stop in the Cast notification; Preview keeps the
+  bar with Cancel/Cast.
+- Logging: `media status ... rate=<playbackRate> live=<start..end>`; SDK progress
+  `progress pos=... rate=... state=... liveEnd=...`; segment `seq idx frames dur wall content keyOff
+  bytes`; live playlist log adds `listed=` and `last=`.
+
+**Verification (S7 edge, Basement TV only, logs only — camera off):**
+- 7.7 min run (20:01–20:09, 234 segments): 464 `progress` samples, 459 at rate 1.0; only the
+  2 startup samples had `state=2 rate=0`; position advanced 459.0 s in 461.0 s wall (~1.00x)
+  with no rate-0 freeze; `media status` PLAYING rate=1.0; segments `dur=2000ms wall≈2000ms
+  content≈2000ms keyOff≈209ms` (46–72 frames, ~26 fps), 0 warnings, 0 segment misses.
+- UI during cast: WebView `[0,2][1280,720]`, no `pageCastBar`, no status bar. After Back:
+  `page cast stopped`, `session ended error=2161`, `segmenter finished segments=16 dropped=0`,
+  `live channel removed`, `page preview closed`, portrait rotation 0, status "Page cast
+  stopped.", 0 active app notifications. TV picture not viewed (camera off).
+
+**Checks:** 64 unit tests pass, `assembleDebug` OK, `lintDebug` 0 errors / 19 warnings.
+
+**Cleanup:** cast stopped, app force-stopped, test server stopped, adb reverse removed,
+`stay_on_while_plugged_in` restored to 0, temporary files removed, Emby pid 6523 alive.
+
 ## 2026-12-30 — Session 11: Live audio-only HLS wrapper (NPR) fixed for ID3-prefixed segments
 
 **Context:** the camera is off for now (portal power ran out), so verification was done from

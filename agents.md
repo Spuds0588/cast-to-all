@@ -260,11 +260,16 @@
 ## 3e. Page as Video & Audio-Only HLS Wrapper (Phase 5, verified)
 
 - **Flow:** top-bar `Cast page as video` opens a fullscreen landscape overlay (`pageCastOverlay`
-  in `activity_main.xml`: preview WebView, Cancel/Stop, Cast, `castHeartbeat` view whose colour
-  animator (200 ms reverse) keeps frames flowing). Cast -> `DevicePickerSheet` (title
-  `Page · <host>`) -> MediaProjection consent -> `PageCastController` -> `PageCastEncoder`
-  (H.264 Surface, 1280x720, 2 Mbps, 15 fps, requests a sync frame every 2 s) ->
-  `LiveSegmenter` -> `TsMuxer` -> `LiveHlsChannel` served by `LocalHttpProxy`.
+  in `activity_main.xml`: preview WebView, `pageCastBar` with title + Cancel/Stop + Cast,
+  `castHeartbeat` view whose colour animator (200 ms reverse) keeps frames flowing). Cast ->
+  `DevicePickerSheet` (title `Page · <host>`) -> MediaProjection consent -> `PageCastController`
+  -> `PageCastEncoder` (H.264 Surface, 1280x720, 2 Mbps, 30 fps,
+  `KEY_REPEAT_PREVIOUS_FRAME_AFTER` so frames repeat on static pages, sync frame requested
+  `SYNC_LEAD_US = 120 ms` before each 2 s grid point on the encoder PTS timeline) ->
+  `LiveSegmenter` -> `TsMuxer` -> `LiveHlsChannel` served by `LocalHttpProxy`. While casting,
+  `pageCastBar` is `GONE` and system bars are re-hidden every 750 ms and on window focus
+  (`setPageCastSystemBarsHidden`), so the page fills the captured 1280x720 display; stop with
+  Back or Stop in the Cast notification.
 - **API split:** API 29+ starts `PageCastService` (foreground service, `mediaProjection` type,
   notification id 4202/channel `casting`); API 26 runs the session directly. `PageCastController`
   watchdog (500 ms ticks, 25 s start timeout) matches the active cast by protocol + device id OR
@@ -276,19 +281,28 @@
     hide the newest segment in that response (`HOLD_BACK_FIRST_SEGMENTS = 1`), list all segments
     in later responses; ring `MAX_SEGMENTS = 16`; `#EXT-X-TARGETDURATION` = ceil(max EXTINF)+1
     (min 3) stored monotonically.
-  - `EXTINF` must match the TS PTS timeline: `LiveSegmenter` uses the closing keyframe's
-    timestamp as the previous segment's end boundary (`publishLocked(endRelUs = rel)`); using
-    last-frame + frame duration made the playlist run ~20 % faster than PTS and froze playback.
+  - Segment timing: `LiveSegmenter` splits on a fixed 2 s grid: a segment starts at the encoder
+    keyframe nearest each grid point (`KEY_EARLY_US = 300 ms`) and ends at the next one; all
+    frames are kept and retimed linearly to fill exactly 2.000 s (`pts` = offset × 2 s / span).
+    Fixed `EXTINF` 2.000 s, continuous TS PTS, no dropped frames, no timeline gaps. Dropping
+    non-key frames after a boundary left ~0.1–0.15 s PTS holes and the receiver froze (PLAYING,
+    rate 0) about every 2 minutes in an 18-minute run; the retimed version ran 7.7 minutes at
+    rate 1.0 with ~1.00x position advance (logs only, camera off).
   - 90 kHz conversion is `µs * 9 / 100` (not `* 90 / 1_000_000`), in `LiveSegmenter` and
     `wrapPts`.
-  - `handleLive` logs `live playlist id=... segs=N first=M len=...`, `live segment id=... seq=N`,
-    and warns on misses/unknown files (useful to tell fetching from polling).
-- **Stop semantics:** overlay Stop/Cancel (while casting) and Back call `pageCast.stop()` AND
-  `castManager.stop()`; cleanup order on a background thread: `segmenter.finish()` ->
-  `encoder.release()` -> `removeLiveChannel` -> `onEnded` -> `teardownPageCastPreview` (overlay
-  GONE, system bars shown, `requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` because Samsung
-  persists the forced landscape as system `user_rotation`). Logs: `page cast stopped`,
-  `session ended error=2161`, `live channel removed`, `page preview closed`.
+  - `handleLive` logs `live playlist id=... segs=N listed=N first=M last=K len=...`,
+    `live segment id=... seq=N`, and warns on misses/unknown files (useful to tell fetching from
+    polling).
+  - Diagnostics for smoothness: `media status ... rate=<playbackRate> live=<start..end>`,
+    SDK `progress pos=... rate=... state=... liveEnd=...`, segment
+    `seq idx frames dur wall content keyOff bytes`.
+- **Stop semantics:** preview Cancel closes the overlay; Back (or the Cast notification Stop)
+  while casting calls `pageCast.stop()` AND `castManager.stop()`; cleanup order on a background
+  thread: `segmenter.finish()` -> `encoder.release()` -> `removeLiveChannel` -> `onEnded` ->
+  `teardownPageCastPreview` (overlay GONE, system bars shown,
+  `requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` because Samsung persists the forced
+  landscape as system `user_rotation`). Logs: `page cast stopped`, `session ended error=2161`,
+  `segmenter finished ... dropped=0`, `live channel removed`, `page preview closed`.
 - **Audio-only HLS wrapper (`stream/AudioHlsWrapper`, `Adts`, `IconVideo`, `TsMuxer`):**
   `LocalHttpProxy.tryWrapPlaylist` wraps masters whose `CODECS` are all audio and media
   playlists whose first segment is `.aac` or probes as ADTS/TS audio (`audioProbeCache`); rejects
@@ -304,8 +318,10 @@
   was off for that run).
 - **Not verified:** page cast over AirPlay/DLNA; page audio capture (video only; API 26 has no
   AudioPlaybackCapture); API 29+ `PageCastService` on hardware; NPR live audio-only HLS TV
-  picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio HLS.
-- Capture includes the preview overlay's top bar and the phone status bar; that is expected.
+  picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio HLS; TV picture
+  smoothness after the Session 12 fix (logs only, camera off).
+- Capture is page-only while casting: preview bar and system bars hidden (UI dump shows the
+  WebView at `[0,2][1280,720]`, no status bar).
 
 ## 4. Logging & Diagnostics Rules
 

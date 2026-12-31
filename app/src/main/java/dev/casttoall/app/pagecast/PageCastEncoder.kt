@@ -41,6 +41,9 @@ class PageCastEncoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SECONDS)
                 setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                // Repeat the last frame at the target rate while the page is static so the
+                // encoder keeps a steady output timeline even when no new frame is rendered.
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps.coerceAtLeast(1))
             }
         } catch (e: Exception) {
             AppLog.e("PageCast", "cannot build encoder format", e)
@@ -72,20 +75,10 @@ class PageCastEncoder(
 
     private fun drainLoop(localCodec: MediaCodec) {
         val info = MediaCodec.BufferInfo()
-        var lastSyncRequestMs = System.currentTimeMillis()
+        var originUs = -1L
+        var nextSyncUs = 0L
         try {
             while (running) {
-                val nowMs = System.currentTimeMillis()
-                if (nowMs - lastSyncRequestMs >= SYNC_FRAME_INTERVAL_MS) {
-                    lastSyncRequestMs = nowMs
-                    // Ask for an IDR so the segmenter can close a segment every ~2 s even when
-                    // the page updates slowly (surface input frames arrive irregularly).
-                    runCatching {
-                        localCodec.setParameters(
-                            Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) },
-                        )
-                    }
-                }
                 val index = try {
                     localCodec.dequeueOutputBuffer(info, 50_000)
                 } catch (e: Exception) {
@@ -95,6 +88,21 @@ class PageCastEncoder(
                 when {
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> readCsd(localCodec.outputFormat)
                     index >= 0 -> {
+                        val ptsUs = info.presentationTimeUs.coerceAtLeast(0)
+                        if (originUs < 0) {
+                            originUs = ptsUs
+                            nextSyncUs = originUs + LiveSegmenter.SEGMENT_DURATION_US - SYNC_LEAD_US
+                        } else if (ptsUs >= nextSyncUs) {
+                            while (nextSyncUs <= ptsUs) nextSyncUs += LiveSegmenter.SEGMENT_DURATION_US
+                            // One IDR per 2 s grid point on the encoder timestamp timeline. The
+                            // request is sent [SYNC_LEAD_US] early so the encoder's pipeline
+                            // delay puts the IDR at (or within a few frames of) the boundary.
+                            runCatching {
+                                localCodec.setParameters(
+                                    Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) },
+                                )
+                            }
+                        }
                         val buffer = localCodec.getOutputBuffer(index)
                         if (buffer != null && info.size > 0) {
                             val data = ByteArray(info.size)
@@ -109,6 +117,7 @@ class PageCastEncoder(
                                 if (annexB.isNotEmpty()) {
                                     val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0 ||
                                         H264AnnexB.splitNalUnits(annexB).any { H264AnnexB.isKeyFrame(it) }
+                                    if (key) AppLog.d("PageCast", "encoder key frame pts=${ptsUs / 1000}ms")
                                     onAccessUnit(
                                         TsMuxer.VideoFrame(annexB, info.presentationTimeUs.coerceAtLeast(0)),
                                         key,
@@ -165,6 +174,6 @@ class PageCastEncoder(
     companion object {
         private const val MIME = "video/avc"
         private const val I_FRAME_INTERVAL_SECONDS = 1
-        private const val SYNC_FRAME_INTERVAL_MS = 2_000L
+        private const val SYNC_LEAD_US = 120_000L
     }
 }

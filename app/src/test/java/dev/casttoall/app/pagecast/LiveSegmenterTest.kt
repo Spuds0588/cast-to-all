@@ -1,7 +1,6 @@
 package dev.casttoall.app.pagecast
 
 import dev.casttoall.app.proxy.LiveHlsChannel
-import dev.casttoall.app.stream.H264AnnexB
 import dev.casttoall.app.stream.TsMuxer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -44,19 +43,30 @@ class LiveSegmenterTest {
         return -1
     }
 
+    private fun videoPesCount(ts: ByteArray): Int {
+        var offset = 0
+        var count = 0
+        while (offset + 188 <= ts.size) {
+            val pid = ((ts[offset + 1].toInt() and 0x1F) shl 8) or (ts[offset + 2].toInt() and 0xFF)
+            val pusi = ts[offset + 1].toInt() and 0x40 != 0
+            if (pid == TsMuxer.PID_VIDEO && pusi) count++
+            offset += 188
+        }
+        return count
+    }
+
     @Test
-    fun segmentsCloseOnKeyframesAndPtsStayContinuous() {
+    fun segmentsAreKeyframeBoundedRetimedAndPtsStayContinuous() {
         val channel = LiveHlsChannel("test")
         val segmenter = LiveSegmenter(channel, 15)
         val origin = 1_000_000_000L
-        val frameUs = 1_000_000L / 15
         for (i in 0 until 90) {
-            val pts = origin + i * frameUs
-            // Keyframes at 0 s, 2 s and 4 s.
-            val key = i == 0 || i == 30 || i == 60
+            val pts = origin + i * 1_000_000L / 15
+            // Keyframes on the 2 s boundaries plus encoder auto keyframes at 1 s and 3 s.
+            val key = i == 0 || i == 15 || i == 30 || i == 45 || i == 60
             segmenter.onAccessUnit(TsMuxer.VideoFrame(videoAccessUnit(60), pts), key)
         }
-        // Before finish: two closed segments (0..29 and 30..59).
+        // Before finish: two closed segments (frames 0..29 and 30..59).
         assertEquals(2, channel.segmentCount)
         segmenter.finish()
         assertEquals(3, channel.segmentCount)
@@ -70,24 +80,49 @@ class LiveSegmenterTest {
         assertTrue(playlist.contains("seg2.ts"))
         assertTrue(playlist.contains("#EXT-X-ENDLIST"))
         assertTrue(playlist.contains("#EXT-X-TARGETDURATION:3"))
+        // Every segment is declared as exactly 2 s.
+        assertEquals(3, Regex("#EXTINF:2\\.000,").findAll(playlist).count())
 
         val pts0 = firstVideoPts(channel.segment(0)!!)
         val pts1 = firstVideoPts(channel.segment(1)!!)
         val pts2 = firstVideoPts(channel.segment(2)!!)
-        // Segment starts are session-relative: 0, 30 and 60 frames after the base (90 kHz).
-        val key1RelUs = 30 * frameUs
-        val key2RelUs = 60 * frameUs
+        // Segment starts are session-relative: 0, 2 s and 4 s after the base (90 kHz).
         assertEquals(900_000L, pts0)
-        assertEquals(900_000L + key1RelUs * 9 / 100, pts1)
-        assertEquals(900_000L + key2RelUs * 9 / 100, pts2)
-        // 30 frames at 15 fps = 2 s = about 180 000 ticks at 90 kHz.
-        assertTrue(pts1 - pts0 in 179_000L..180_000L)
+        assertEquals(900_000L + 180_000L, pts1)
+        assertEquals(900_000L + 360_000L, pts2)
+        // No frames are dropped at the boundaries: 3 segments of 30 frames.
+        assertEquals(30, videoPesCount(channel.segment(0)!!))
+        assertEquals(30, videoPesCount(channel.segment(1)!!))
+        assertEquals(30, videoPesCount(channel.segment(2)!!))
+    }
+
+    @Test
+    fun lateKeyframeKeepsFramesAndStartsNewSegmentAtFixedBoundary() {
+        val channel = LiveHlsChannel("late")
+        val segmenter = LiveSegmenter(channel, 30)
+        val origin = 2_000_000_000L
+        for (i in 0 until 63) {
+            val pts = origin + i * 1_000_000L / 30
+            segmenter.onAccessUnit(TsMuxer.VideoFrame(videoAccessUnit(40), pts), i == 0)
+        }
+        // Frame 63 (2.1 s, after the 2 s boundary) is a keyframe and opens segment 1.
+        val keyPts = origin + 63 * 1_000_000L / 30
+        segmenter.onAccessUnit(TsMuxer.VideoFrame(videoAccessUnit(40), keyPts), true)
+        assertEquals(1, channel.segmentCount)
+        segmenter.finish()
+        assertEquals(2, channel.segmentCount)
+
+        // Frames 0..62 (including the non-key frames past 2 s) stay in segment 0, retimed.
+        assertEquals(63, videoPesCount(channel.segment(0)!!))
+        assertEquals(1, videoPesCount(channel.segment(1)!!))
+        assertEquals(900_000L + 180_000L, firstVideoPts(channel.segment(1)!!))
+        assertEquals(2, Regex("#EXTINF:2\\.000,").findAll(channel.playlist(0)!!).count())
     }
 
     @Test
     fun h264AccessUnitStillHasIdrKeyframeAfterMuxing() {
         val channel = LiveHlsChannel("solo")
-        val segmenter = LiveSegmenter(channel, 15)
+        val segmenter = LiveSegmenter(channel, 30)
         segmenter.onAccessUnit(TsMuxer.VideoFrame(videoAccessUnit(80), 5_000_000L), true)
         segmenter.finish()
         val ts = channel.segment(0)

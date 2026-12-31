@@ -62,6 +62,12 @@ class GoogleCastBackend(context: Context) : CastBackend {
                 )
             }
         }
+        val status = currentRemote?.mediaStatus ?: return@ProgressListener
+        AppLog.d(
+            "Cast",
+            "progress pos=$progressMs rate=${status.playbackRate} state=${status.playerState} " +
+                "liveEnd=${status.liveSeekableRange?.endTime ?: -1}",
+        )
     }
 
     private val remoteCallback = object : RemoteMediaClient.Callback() {
@@ -228,9 +234,12 @@ class GoogleCastBackend(context: Context) : CastBackend {
     private fun updateFromMediaStatus() {
         val remote = currentRemote ?: return
         val status = remote.mediaStatus ?: return
+        val liveRange = status.liveSeekableRange
+        val live = if (liveRange != null) "${liveRange.startTime}..${liveRange.endTime}" else "none"
         AppLog.d(
             "Cast",
-            "media status state=${status.playerState} idle=${status.idleReason} pos=${remote.approximateStreamPosition} dur=${remote.streamDuration}",
+            "media status state=${status.playerState} idle=${status.idleReason} pos=${remote.approximateStreamPosition} " +
+                "dur=${remote.streamDuration} rate=${status.playbackRate} live=$live",
         )
         val playback = when (status.playerState) {
             MediaStatus.PLAYER_STATE_PLAYING -> PlaybackStatus.PLAYING

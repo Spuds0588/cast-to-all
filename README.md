@@ -29,8 +29,9 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 - **Cast a web page as video** — Tap the page icon in the top bar to open a landscape preview
   of the current page, then **Cast**: the app captures the preview on-device with `MediaProjection`
   (system consent once per session), encodes H.264, packages MPEG-TS segments and serves a live
-  HLS playlist from the local proxy. Chromecast plays it as a live video stream; **Stop** ends the
-  cast and returns to the portrait main screen.
+  HLS playlist from the local proxy. Chromecast plays it as a live video stream. While casting,
+  the preview bar and phone status bar are hidden so only the page is on screen; press Back or
+  use **Stop** in the Cast notification to end the cast and return to the portrait main screen.
 - **Three cast protocols**
   - **Google Cast** — Chromecast and Google TV via the Cast SDK Default Media Receiver.
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
@@ -95,11 +96,11 @@ or other supported audio file.
   that use ADTS `.aac` segments (for example NPR's live HLS) are wrapped like VOD audio-only
   HLS, including segments that start with ID3 timestamp tags. Forward/rewind during a live
   stream only moves within the buffered window.
-- **Page as video** captures the landscape page preview (including its top bar and the phone
-  status bar) and outputs video only — page audio is not captured on Android 8 (the test phone);
-  Android 10+ could use `AudioPlaybackCapture`, not implemented. AirPlay and DLNA playback of
-  the live page stream are untested (Chromecast verified). The live playlist keeps a rolling
-  window of 16 segments (~30 s).
+- **Page as video** captures the full-screen landscape page (the preview bar and phone status
+  bar are hidden while casting) and outputs video only — page audio is not captured on Android
+  8 (the test phone); Android 10+ could use `AudioPlaybackCapture`, not implemented. AirPlay and
+  DLNA playback of the live page stream are untested (Chromecast verified). The live playlist
+  keeps a rolling window of 16 segments (2 s each, ~30 s).
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
   for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the

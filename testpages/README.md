@@ -106,9 +106,12 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 2. Tap **Cast page as video** in the top bar. A landscape preview overlay opens with the page,
    plus **Cancel** and **Cast**.
 3. Tap **Cast**, pick a Chromecast, then accept the system screen-capture consent dialog.
-4. After a few seconds the TV shows the page as live video (the clock advances); the phone
-   overlay shows **Stop**. Expected logs: `live channel created`, `segment seq=0 ...`, `live
-   playlist ... first=0`, repeated `live segment ... seq=N`, `load accepted by receiver`.
-5. Tap **Stop**: logs show `page cast stopped`, `session ended error=2161`, `live channel
-   removed`, `page preview closed`; the overlay closes, the phone returns to portrait and the
-   status reads "Page cast stopped.".
+4. After a few seconds the TV shows the page as live video (the clock advances). While casting
+   the phone shows only the page: the preview bar and status bar are hidden. Expected logs:
+   `live channel created`, `segment seq=0 ... dur=2000ms wall=... content=... keyOff=...`,
+   `live playlist ... first=0`, repeated `live segment ... seq=N`, `load accepted by receiver`,
+   `progress pos=... rate=1.0 ...`.
+5. Tap **Back** (or **Stop** in the Cast notification): logs show `page cast stopped`,
+   `session ended error=2161`, `segmenter finished ... dropped=0`, `live channel removed`,
+   `page preview closed`; the overlay closes, the phone returns to portrait and the status reads
+   "Page cast stopped.".

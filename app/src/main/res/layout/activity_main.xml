@@ -365,6 +365,7 @@
             android:background="@color/black" />
 
         <LinearLayout
+            android:id="@+id/pageCastBar"
             android:layout_width="match_parent"
             android:layout_height="40dp"
             android:gravity="center_vertical"

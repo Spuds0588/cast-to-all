@@ -89,6 +89,13 @@ class MainActivity : AppCompatActivity() {
     private var pendingPageCastDevice: CastDevice? = null
     private var pendingPageCastTitle: String? = null
     private var heartbeatAnimator: ValueAnimator? = null
+    private val rehideBarsRunnable = object : Runnable {
+        override fun run() {
+            if (binding.pageCastOverlay.visibility != View.VISIBLE) return
+            if (app.pageCast.running.value) setPageCastSystemBarsHidden(true)
+            binding.root.postDelayed(this, IMMERSIVE_REHIDE_MS)
+        }
+    }
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) addLocalFile(uri)
@@ -168,6 +175,15 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         binding.snifferWebView.onPause()
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::binding.isInitialized &&
+            binding.pageCastOverlay.visibility == View.VISIBLE
+        ) {
+            setPageCastSystemBarsHidden(true)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -930,6 +946,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun teardownPageCastPreview() {
+        binding.root.removeCallbacks(rehideBarsRunnable)
         stopHeartbeat()
         pageCastBackCallback.isEnabled = false
         binding.pageCastOverlay.visibility = View.GONE
@@ -944,9 +961,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updatePageCastUi(casting: Boolean) {
+        // While casting only the page is on screen: hide the preview bar and keep the system
+        // bars hidden (a dialog or swipe can bring them back). Back or the Cast notification
+        // stop the cast.
+        binding.pageCastBar.visibility = if (casting) View.GONE else View.VISIBLE
         binding.pageCastCastButton.visibility = if (casting) View.GONE else View.VISIBLE
         binding.pageCastCancelButton.text = getString(if (casting) R.string.action_stop else R.string.action_cancel)
-        if (casting) startHeartbeat() else stopHeartbeat()
+        binding.root.removeCallbacks(rehideBarsRunnable)
+        if (casting) {
+            setPageCastSystemBarsHidden(true)
+            binding.root.postDelayed(rehideBarsRunnable, IMMERSIVE_REHIDE_MS)
+            startHeartbeat()
+        } else {
+            stopHeartbeat()
+        }
     }
 
     private fun startHeartbeat() {
@@ -1049,4 +1077,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val IMMERSIVE_REHIDE_MS = 750L
+    }
 }

@@ -581,7 +581,12 @@ class LocalHttpProxy(private val context: Context) {
             val bytes = playlist.toByteArray(Charsets.UTF_8)
             val first = playlist.lineSequence().firstOrNull { it.startsWith("#EXT-X-MEDIA-SEQUENCE:") }
                 ?.substringAfter(':') ?: "?"
-            AppLog.d("Proxy", "live playlist id=$id segs=${channel.segmentCount} first=$first len=${bytes.size}")
+            val segLines = playlist.lineSequence().filter { it.startsWith("seg") && it.endsWith(".ts") }.toList()
+            val last = segLines.lastOrNull()?.removePrefix("seg")?.removeSuffix(".ts") ?: "?"
+            AppLog.d(
+                "Proxy",
+                "live playlist id=$id segs=${channel.segmentCount} listed=${segLines.size} first=$first last=$last len=${bytes.size}",
+            )
             writeBytes(
                 output,
                 200,

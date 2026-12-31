@@ -247,7 +247,7 @@ class PageCastController(private val app: CastToAllApp) {
     }
 
     companion object {
-        const val ENCODER_FPS = 15
+        const val ENCODER_FPS = 30
         const val ENCODER_BITRATE = 2_000_000
         private const val START_TIMEOUT_MS = 25_000L
     }

@@ -234,26 +234,36 @@
       MediaProjection consent → `PageCastController` (API 29+ `PageCastService` foreground
       service with `mediaProjection` type; API 26 runs directly).
 - [x] **Pipeline**: `MediaProjection` + `VirtualDisplay` → `PageCastEncoder` (H.264 Surface,
-      1280x720, 2 Mbps, 15 fps, IDR requested every 2 s) → `LiveSegmenter` (segments closed on a
-      keyframe after ≥1.5 s) → `TsMuxer` (PAT/PMT/PES/PCR MPEG-TS) → `LiveHlsChannel` →
-      `LocalHttpProxy` routes `/<token>/live/<id>/index.m3u8` and `seg<N>.ts`.
+      1280x720, 2 Mbps, 30 fps, `KEY_REPEAT_PREVIOUS_FRAME_AFTER`, IDR requested 120 ms before
+      each 2 s grid point) → `LiveSegmenter` (segments from keyframe to keyframe on a 2 s grid,
+      all frames kept and retimed to fill exactly 2.000 s) → `TsMuxer` (PAT/PMT/PES/PCR
+      MPEG-TS) → `LiveHlsChannel` → `LocalHttpProxy` routes `/<token>/live/<id>/index.m3u8` and
+      `seg<N>.ts`.
 - [x] **Live playlist specifics** (Chromecast Default Media Receiver now uses Shaka, which anchors
       its live edge on the newest segment of the first playlist it parses): wait for 3 segments
       before the first playlist, hide the newest segment in that first response, list all
       available segments afterwards; rolling window of 16 segments; `#EXT-X-TARGETDURATION` =
-      ceil(max EXTINF) + 1 (min 3); segment `EXTINF` = keyframe-to-keyframe timestamp span so the
-      playlist timeline matches the TS PTS timeline; 90 kHz PTS conversion `µs * 9 / 100`.
-- [x] **Clean stop**: overlay Stop/Back stops the page cast **and** the cast session; logs show
-      `page cast stopped`, `session ended error=2161`, `live channel removed`, `page preview
-      closed`; overlay closes, main screen returns to portrait, status "Page cast stopped.",
-      notification count 0, encoder/segmenter released.
+      ceil(max EXTINF) + 1 (min 3); fixed 2.000 s `EXTINF` with continuous TS PTS (frames retimed
+      to the segment slot, no dropped frames); 90 kHz PTS conversion `µs * 9 / 100`.
+- [x] **Page-only capture**: while casting, `pageCastBar` and the system bars are hidden
+      (re-hidden every 750 ms and on focus), so the page fills the captured 1280x720 display.
+- [x] **Clean stop**: Back (or Stop in the Cast notification) while casting stops the page cast
+      **and** the cast session; logs show `page cast stopped`, `session ended error=2161`,
+      `segmenter finished ... dropped=0`, `live channel removed`, `page preview closed`; overlay
+      closes, main screen returns to portrait, status "Page cast stopped.", notification count 0,
+      encoder/segmenter released.
 - [x] **Audio-only HLS icon wrapper**: proxy detects audio-only masters (`CODECS` all audio) and
       media playlists (`.aac` segment URL or TS probe via `Adts.fromTsSegment`), rejects
       KEY/MAP/BYTERANGE/DISCONTINUITY; wrapped playlist segments point at `/<token>/wraps?u=..&d=..&k=..`;
       `handleWrappedSegment` fetches the source, extracts ADTS AAC, encodes still icon frames
       (`IconVideo`: black + 360px white `ic_audio`, 1280x720 H.264, 5 fps, cached per frame
       count), muxes audio + video with `TsMuxer`, chains PTS per playlist key via `wrapPts`.
-- [x] Unit tests for `TsMuxer`, `H264AnnexB`, `Adts`, `AudioHlsWrapper`, `LiveSegmenter` (62 total).
+- [x] Unit tests for `TsMuxer`, `H264AnnexB`, `Adts`, `AudioHlsWrapper`, `LiveSegmenter` (64 total).
+- [x] **Page cast smoothness fix (Session 12, logs only, camera off):** 7.7 min run, 234
+      segments, fixed 2.000 s EXTINF, ~26 fps, no dropped frames, 0 warnings; receiver progress
+      stayed rate=1.0 PLAYING for 459 of 461 s (1.00x position advance) with no rate-0 freezes;
+      during cast the WebView fills `[0,2][1280,720]` (no preview bar, no status bar); clean
+      stop with error=2161 and portrait main screen.
 - [x] **Real-device verification (S7 edge, Basement TV only, camera + logs):**
   - Page cast of `slideshow.html`: preview overlay landscape (1280x720), consent dialog, TV
     showed the captured page with the clock advancing over 60+ s (camera frames 16:22:13 →
@@ -274,7 +284,8 @@
       audio-only HLS.
 - [ ] Not verified: page cast over AirPlay/DLNA; page audio capture (not implemented; API 26
       has no AudioPlaybackCapture); API 29+ `PageCastService` foreground-service path (code
-      builds/lints, phone is API 26).
+      builds/lints, phone is API 26); TV picture smoothness after the Session 12 fix (logs only,
+      camera off).
 
 ## Phase 5 — Original design notes (implemented above)
 
