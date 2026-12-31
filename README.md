@@ -85,9 +85,16 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   **Test image** and **Warning** buttons: the test image is a 1280x720 black image with the
   white broadcast-tower logo, "Cast to All", "Test image", and "If you can see this, casting
   works."; the warning image is a 1280x720 black image with an outlined box, exclamation icon,
-  **WARNING**, and the warning text naming the Wi-Fi network. **Test image to all** and
-  **Warning to all** send that image to every display currently listed. Works best on
-  Chromecast; the same image path is attempted for AirPlay and DLNA (untested).
+  **WARNING**, and the warning text naming the Wi-Fi network.   **Test image to all** and
+  **Warning to all** send that image to every display currently listed. **Disconnect after
+  sending** closes the app's Chromecast/DLNA connections once a test or warning image has
+  loaded, without sending Stop, so the image stays up while the phone leaves the network.
+  **Stop all casts** connects once to every listed display and stops running casts (Chromecast
+  receiver apps and DLNA renderers; AirPlay is not supported). **Block all displays** does the
+  same and then shows a 1280x720 **CAST BLOCKED** message saying the previous content is
+  blocked while the administrator regains control, with advice to turn off or unplug the
+  display until it can be secured. Chromecast paths are verified; the same image path is
+  attempted for AirPlay and DLNA (untested).
 - **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
   `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
   icon, top bar, and test image. The main screen footer shows "Logo: Denali Design · MIT · via
@@ -149,7 +156,15 @@ or other supported audio file.
 To check whether a room supports casting, choose **Check this network** on the start screen.
 Wait for the display list, tap **Scan again** if needed, then tap **Test image** or **Warning**
 on one display, or **Test image to all** / **Warning to all** for every display listed. Tap
-**Stop casting** in the bottom panel when done.
+**Disconnect after sending** first if you want to send a test or warning image and then stop
+maintaining connections to those displays. Tap **Stop casting** in the bottom panel when done.
+
+For an emergency on the network, **Check this network** also has two all-display actions.
+**Stop all casts** asks for confirmation, then stops casts on every display listed. **Block
+all displays** asks for confirmation, stops casts on every listed display, and shows the
+blocked message on each one. Both send commands once and close their connections, so no
+connection to the displays stays open. AirPlay displays are not supported by these actions
+and are reported as failed.
 
 ## Known limitations
 
@@ -222,6 +237,20 @@ on one display, or **Test image to all** / **Warning to all** for every display 
   records the microphone, so the phone and TV can pick up room sound. Screen share works on
   Chromecast (verified with logs); AirPlay and DLNA screen share are untested. The phone's status
   bar shows the sharing notification; stop from there while another app is on screen.
+- **Send and disconnect / kill switch:** verified on Chromecast (Default Media Receiver).
+  **Disconnect after sending** serves the image for 5 more seconds so receivers can finish
+  fetching it, then closes the app's Chromecast sockets without Stop and drops DLNA session
+  tracking without Stop. Chromecast keeps the image while the sender is disconnected or the
+  app is killed, because the receiver already fetched the image; it cannot reload the image
+  once the phone leaves the network. A display that restarts, unloads the receiver, or goes
+  idle may clear it, so persistence for hours or days is not guaranteed. AirPlay connections
+  stay open because disconnecting AirPlay stops playback (the status line says so).
+  **Stop all casts** and **Block all displays** control Chromecast receiver apps through
+  CASTV2 and DLNA renderers through AVTransport SOAP; AirPlay is not supported. Only the
+  Default Media Receiver was tested on Chromecast; other receiver apps (for example YouTube or
+  Netflix) use the same receiver STOP request but are untested, and DLNA stop/block is
+  untested on a real renderer (none on the test LAN). Displays that are not discoverable on
+  the network or that block CASTV2/UPnP control cannot be reached.
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3) showing the headphones artwork, and on Basement TV
   for source favicon artwork (page icon, `favicon.ico`, and audio-only HLS wrapper frames;
@@ -286,7 +315,7 @@ app/src/main/java/dev/casttoall/app/
   sniffer/               Hidden WebView sniffer + MediaCandidate
   proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
   cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, services
-  pagecast/              PageCastController (slides, test and warning images), PageSnapshotGate, TestImage, WarningImage
+  pagecast/              PageCastController (slides, test/warning/blocked images), PageSnapshotGate, TestImage, WarningImage, BlockedImage
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
   live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet

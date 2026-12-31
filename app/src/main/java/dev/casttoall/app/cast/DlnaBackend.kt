@@ -322,6 +322,61 @@ class DlnaBackend(context: Context) : CastBackend {
         }
     }
 
+    /** One-shot stop or blocked-image override for a discovered DLNA renderer (kill switch). */
+    suspend fun stopOrBlockDevice(device: CastDevice, blockMedia: CastMedia?): DlnaStopResult {
+        val renderer = synchronized(renderers) { renderers[device.id] }
+            ?: return DlnaStopResult(
+                false,
+                false,
+                false,
+                appContext.getString(R.string.error_cast_not_on_network, device.name),
+            )
+        val info = soap(renderer.controlUrl, "GetTransportInfo", DlnaSoap.getTransportInfo())
+        val transport = DlnaSoapParser.transportState(info)
+        val hadActive = transport != null && transport != "STOPPED" && transport != "NO_MEDIA_PRESENT"
+        val stopped = soap(renderer.controlUrl, "Stop", DlnaSoap.stop()) != null
+        if (blockMedia == null) {
+            return if (stopped) {
+                DlnaStopResult(true, hadActive, false, null)
+            } else {
+                DlnaStopResult(false, hadActive, false, appContext.getString(R.string.error_display_no_response))
+            }
+        }
+        val set = soap(
+            renderer.controlUrl,
+            "SetAVTransportURI",
+            DlnaSoap.setAvTransportUri(blockMedia.url, blockMedia.title, blockMedia.mimeType),
+        )
+        if (set == null) {
+            return DlnaStopResult(false, hadActive, false, appContext.getString(R.string.error_display_block_failed))
+        }
+        val play = soap(renderer.controlUrl, "Play", DlnaSoap.play())
+        return if (play != null) {
+            DlnaStopResult(true, hadActive, true, null)
+        } else {
+            DlnaStopResult(false, hadActive, false, appContext.getString(R.string.error_display_block_failed))
+        }
+    }
+
+    /** Drops session tracking and stops polling without sending Stop (send and disconnect). */
+    fun detachAll() {
+        scope.launch {
+            castMutex.withLock {
+                val removed: List<DlnaSession>
+                synchronized(sessionLock) {
+                    removed = sessions.values.toList()
+                    sessions.clear()
+                    publishLocked()
+                }
+                if (removed.isNotEmpty()) {
+                    AppLog.i("DLNA", "detach (${removed.size}) without stop")
+                }
+                for (session in removed) session.pollJob?.cancel()
+                _errors.value = null
+            }
+        }
+    }
+
     override fun stop() {
         stopAll()
     }
@@ -453,3 +508,10 @@ class DlnaBackend(context: Context) : CastBackend {
         private val XML_MEDIA_TYPE = "text/xml; charset=utf-8".toMediaType()
     }
 }
+
+data class DlnaStopResult(
+    val ok: Boolean,
+    val hadActiveCast: Boolean,
+    val blocked: Boolean,
+    val error: String?,
+)

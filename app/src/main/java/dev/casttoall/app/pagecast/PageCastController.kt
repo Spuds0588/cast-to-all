@@ -138,8 +138,8 @@ class PageCastController(private val app: CastToAllApp) {
     }
 
     /** Stops the current session (page preview Stop / Cancel while casting, or cast ended). */
-    fun stop() {
-        finishInternal(null, null)
+    fun stop(keepImageMs: Long = 0) {
+        finishInternal(null, null, keepImageMs)
     }
 
     private fun startWatchdog(startEpoch: Int, targets: List<CastDestination>, title: String) {
@@ -193,7 +193,7 @@ class PageCastController(private val app: CastToAllApp) {
 
     private fun isCurrent(startEpoch: Int): Boolean = sessionActive && epoch == startEpoch
 
-    private fun finishInternal(message: String?, expectedEpoch: Int?) {
+    private fun finishInternal(message: String?, expectedEpoch: Int?, keepImageMs: Long = 0) {
         if (!sessionActive) return
         if (expectedEpoch != null && expectedEpoch != epoch) return
         sessionActive = false
@@ -210,7 +210,18 @@ class PageCastController(private val app: CastToAllApp) {
         watchdog = null
         _running.value = false
         AppLog.i("PageCast", "${stoppedMode.stoppedLabel} stopped (${message ?: "stopped"})")
-        image?.let { app.localHttpProxy.removeImageChannel(it.id) }
+        image?.let { channel ->
+            if (keepImageMs > 0) {
+                // Receivers can request the image once more right after the load status arrives;
+                // keep it served briefly after the connection is detached.
+                app.appScope.launch {
+                    delay(keepImageMs)
+                    app.localHttpProxy.removeImageChannel(channel.id)
+                }
+            } else {
+                app.localHttpProxy.removeImageChannel(channel.id)
+            }
+        }
         if (!sessionActive) onEnded?.invoke(message)
     }
 

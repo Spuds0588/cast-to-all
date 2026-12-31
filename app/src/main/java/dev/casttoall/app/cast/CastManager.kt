@@ -1,7 +1,12 @@
 package dev.casttoall.app.cast
 
 import dev.casttoall.app.CastToAllApp
+import dev.casttoall.app.R
 import dev.casttoall.app.util.AppLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -225,6 +230,90 @@ class CastManager(private val app: CastToAllApp) {
         if (castV2Pool.actives.value.isNotEmpty()) castV2Pool.stopAll()
         if (airPlayBackend.state.value.activeDevice != null) airPlayBackend.stop()
         if (dlnaBackend.actives.value.isNotEmpty()) dlnaBackend.stopAll()
+    }
+
+    /**
+     * Closes our connections to [destinations] without sending STOP so loaded images stay on
+     * screen while the phone leaves the network. Chromecast and DLNA support this; AirPlay
+     * connections stay open because disconnecting AirPlay stops its playback.
+     * Returns true when every destination was detached.
+     */
+    fun detach(destinations: List<CastDestination>): Boolean {
+        val google = destinations.filter { it.protocol == CastProtocol.GOOGLE_CAST }
+            .map { it.device }.distinctBy { it.id }
+        if (google.isNotEmpty()) castV2Pool.detach(google)
+        if (destinations.any { it.protocol == CastProtocol.DLNA }) dlnaBackend.detachAll()
+        val airplay = destinations.any { it.protocol == CastProtocol.AIRPLAY }
+        if (airplay) {
+            AppLog.w("Cast", "send-and-disconnect: AirPlay not supported; connection kept")
+        }
+        return !airplay
+    }
+
+    /**
+     * Kill switch: connects to every discovered display once, stops all running casts, and (when
+     * [blockMedia] is set) shows the blocked image on Chromecast and DLNA displays. Connections
+     * are closed without STOP afterwards so no session is maintained. AirPlay is not supported.
+     */
+    suspend fun stopOrBlockAll(
+        destinations: List<CastDestination>,
+        blockMedia: CastMedia?,
+    ): List<DisplayStopResult> = coroutineScope {
+        destinations
+            .distinctBy { "${it.protocol.name}:${it.device.id.ifBlank { it.device.name }}" }
+            .map { destination ->
+                async(Dispatchers.IO) {
+                    when (destination.protocol) {
+                        CastProtocol.GOOGLE_CAST -> {
+                            val found = castV2Discovery.find(destination.device)
+                            if (found == null) {
+                                DisplayStopResult(
+                                    destination,
+                                    ok = false,
+                                    hadActiveCast = false,
+                                    blocked = false,
+                                    error = app.getString(
+                                        R.string.error_cast_not_on_network,
+                                        destination.device.name,
+                                    ),
+                                )
+                            } else {
+                                val outcome = CastV2KillSwitch.run(
+                                    app,
+                                    found.host,
+                                    found.port,
+                                    blockMedia,
+                                )
+                                DisplayStopResult(
+                                    destination,
+                                    ok = outcome.ok,
+                                    hadActiveCast = outcome.hadActiveCast,
+                                    blocked = outcome.blocked,
+                                    error = outcome.error,
+                                )
+                            }
+                        }
+                        CastProtocol.DLNA -> {
+                            val outcome = dlnaBackend.stopOrBlockDevice(destination.device, blockMedia)
+                            DisplayStopResult(
+                                destination,
+                                ok = outcome.ok,
+                                hadActiveCast = outcome.hadActiveCast,
+                                blocked = outcome.blocked,
+                                error = outcome.error,
+                            )
+                        }
+                        CastProtocol.AIRPLAY -> DisplayStopResult(
+                            destination,
+                            ok = false,
+                            hadActiveCast = false,
+                            blocked = false,
+                            error = app.getString(R.string.error_kill_airplay_unsupported),
+                        )
+                    }
+                }
+            }
+            .awaitAll()
     }
 
     fun seekTo(positionMs: Long) {

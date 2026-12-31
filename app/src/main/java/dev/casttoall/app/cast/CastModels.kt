@@ -96,3 +96,12 @@ data class ActiveCast(
     val prompt: SecretPrompt?,
     val error: String?,
 )
+
+/** Outcome of a one-shot stop or blocked-image command sent to one display. */
+data class DisplayStopResult(
+    val destination: CastDestination,
+    val ok: Boolean,
+    val hadActiveCast: Boolean,
+    val blocked: Boolean,
+    val error: String? = null,
+)

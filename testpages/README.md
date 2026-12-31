@@ -204,11 +204,28 @@ start screen shows `No castable displays found on this network.` when no display
    display selected for tests, do not tap these buttons unless the other listed displays are
    meant to receive the image. The logs show `Cast: cast request displays=N` and one `castv2
    connect` per Chromecast.
-6. Tap **Stop casting** in the bottom panel. Expected logs: `PageCast: warning image stopped
-   (stopped)` or `test image stopped (stopped)`, `Proxy: image channel removed`, `Cast: castv2
-   stop all (N)`, `CastV2: stop requested <ip>`; the UI shows `Warning image stopped.` (or
-   `Test image stopped.`) and no Cast to All notification remains.
-7. Optional failure check: if no displays appear, the panel explains that the phone and display
+6. **Disconnect after sending:** tap the toggle before a Test image / Warning send (single or
+   to all). After every target confirms, logs show `PageCast: ... send-and-disconnect
+   confirmed=N failed=N` and `Cast: castv2 detach (N) without stop`; the image channel is
+   removed 5 s later. UI shows `Sent to <name> and disconnected. The image stays on screen until
+   replaced or restarted.` The receiver stays on the image (`PAUSED` in a CASTV2 status probe)
+   after the phone disconnects or the app is killed.
+7. **Stop all casts / Block all displays:** these buttons affect every display in the list.
+   Only use them when every listed display is meant to be stopped/replaced; for Guest Room TV
+   or other displays, ask the user first. Both show a confirmation dialog. Stop all casts logs
+   `Cast: kill switch request mode=stop displays=N`, `CastV2: kill switch stop <ip> apps=N
+   cleared=true` (or `apps=0`), and `Cast: kill switch done mode=stop ok=N failed=N`. Block all
+   displays renders a 1280x720 `CAST BLOCKED` PNG (about 53 KB), serves it to each display
+   (`Proxy: image served ... len=53106` twice per Chromecast), and logs `CastV2: kill switch
+   block <ip> apps=N blocked=true`; both TVs should show the blocked message and report
+   `PAUSED` with that image as contentId. AirPlay targets report `AirPlay displays are not
+   supported by Stop all casts.`
+8. Tap **Stop casting** in the bottom panel for a normal send. Expected logs: `PageCast:
+   warning image stopped (stopped)` or `test image stopped (stopped)`, `Proxy: image channel
+   removed`, `Cast: castv2 stop all (N)`, `CastV2: stop requested <ip>`; the UI shows `Warning
+   image stopped.` (or `Test image stopped.`). With Disconnect after sending, the status says it
+   was sent and disconnected instead; Stop all casts can clear the displays later.
+9. Optional failure check: if no displays appear, the panel explains that the phone and display
    must share Wi-Fi and that guest/hotel/conference Wi-Fi or a VPN can block discovery.
 
 ## Multi-display casting (phone)

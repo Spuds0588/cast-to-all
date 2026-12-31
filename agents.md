@@ -972,6 +972,94 @@
   fetched from a live page (parser unit test only); page fetch on sites that block non-browser
   User-Agent (fallback headphones expected).
 
+## 3l. Send-and-Disconnect + All-Display Kill Switch (Session 24, verified)
+
+- **Send-and-disconnect (`MainActivity`, `PageCastController`, `CastManager.detach`,
+  `CastV2Pool.detach`, `DlnaBackend.detachAll`):** Check this network has a toggle button
+  `Disconnect after sending` (outlined small style toggled with `styleToggle`; applies to Test
+  image / Warning sends to one display or to all). `sendNetworkImage` captures the toggle as
+  `networkSendDisconnect`. When every target is confirmed (PAUSED/PLAYING) or failed
+  (`updateNetworkSendStatusFromActives`), `MainActivity` calls `castManager.detach(targets)`:
+  Chromecast sessions are removed from `CastV2Pool` and their `CastV2Client.close()` closes the
+  socket **without sending STOP**; DLNA sessions are cleared and poll jobs cancelled without
+  Stop; AirPlay is not detached (disconnect stops playback) and the status line says AirPlay
+  stays connected. Then `PageCastController.stop(keepImageMs = 5000)` ends the local session
+  and removes the image channel 5 s later so receivers can finish their second image fetch
+  (without the delay the second request 404s). Status messages: `Sent to <name> and
+  disconnected. The image stays on screen until replaced or restarted.` (single/many/partial);
+  logs: `PageCast: warning image send-and-disconnect confirmed=N failed=N airplayKept=false`,
+  `Cast: castv2 detach (N) without stop`. A cast-stop flag suppresses the generic `Cast
+  stopped.` status. **Verified (Basement TV):** warning to Basement TV with the toggle on:
+  image served twice (200), `castv2 detach (1) without stop`, channel removed 5 s later, UI
+  showed the sent-and-disconnected message; receiver probe showed Default Media Receiver
+  `PAUSED` with the image contentId after detach and after force-stopping the app. Separate
+  probe test: image stayed `PAUSED` 35 s after `am force-stop`. **Not verified:** hours/days of
+  persistence (receiver restart/idle or URL reload will fail once the phone leaves the
+  network); AirPlay detach (unsupported, kept connected); DLNA detach on real hardware.
+- **Blocked image (`pagecast/BlockedImage.kt`, new strings):** 1280x720 PNG (53,106 bytes)
+  built like WarningImage: thin frame, outlined heading box with `ic_warning` + `CAST BLOCKED`,
+  body `The previous content on this display has been stopped. This cast blocks it while the
+  system administrator regains control of the network and devices.` / `Do not restart the
+  previous cast on this display.` / `Turn off or unplug this display until the administrator
+  can secure the device.` No network name, no footer. Served through a proxy image channel and
+  removed 5 s after the kill switch finishes (`BLOCK_IMAGE_KEEP_MS = 5000`).
+- **One-shot Chromecast control (`cast/CastV2KillSwitch.kt`):** fresh TLS CASTV2 connection to
+  a discovered Chromecast, device-auth challenge, CONNECT + receiver GET_STATUS, then receiver
+  `STOP` for every running app session and wait for RECEIVER_STATUS with no apps (4 s).
+  Stop-only returns success with `hadActiveCast=false` when no app was running. Block mode then
+  sends receiver `LAUNCH` for `CC1AD845`, waits for its `transportId`, CONNECTs, sends media
+  `LOAD` (`contentId` image URL, `contentType=image/png`, `streamType=NONE`), waits for
+  MEDIA_STATUS `PLAYING`/`PAUSED` (6 s), then closes the socket **without STOP**. Logs
+  `CastV2: kill switch stop <host> apps=N cleared=true` / `apps=0`, `CastV2: kill switch block
+  <host> apps=N blocked=true`, `Cast: kill switch done mode=stop|block ok=N failed=N`. Uses
+  `CastV2ReceiverStatus.apps()` JSON parser (org.json; unit test is not possible with the
+  Android stub, so verified on device).
+- **DLNA (`DlnaBackend.stopOrBlockDevice`):** one-shot SOAP GetTransportInfo (to report
+  `hadActiveCast`), Stop, and for block mode SetAVTransportURI + Play on the renderer's
+  AVTransport control URL; returns `DlnaStopResult`. `detachAll()` clears sessions without
+  Stop. Untested on a real DLNA renderer (none on the LAN).
+- **CastManager (`stopOrBlockAll`, `detach`):** resolves each Chromecast via
+  `castV2Discovery.find`, runs all targets in parallel on `Dispatchers.IO`, reports
+  `DisplayStopResult(destination, ok, hadActiveCast, blocked, error)`; AirPlay returns failure
+  `AirPlay displays are not supported by Stop all casts.` `detach(destinations)` returns false
+  when AirPlay targets are kept.
+- **UI (`MainActivity`, `activity_main.xml`):** Check this network adds
+  `networkDisconnectButton` (toggle), `networkEmergencyRow` with `networkStopAllButton` (Stop
+  all casts) and `networkBlockAllButton` (Block all displays); hidden when no displays. Both
+  kill-switch buttons show an AlertDialog confirmation with the device count
+  (`action_cancel` / `Stop all` / `Block all`). `runKillSwitch` first stops local page cast /
+  active casts, suppresses the generic cast-stopped status, renders BlockedImage, creates the
+  proxy image channel, runs `stopOrBlockAll`, sets a result message, and schedules channel
+  removal after 5 s; buttons are disabled while running (`networkKillRunning`). Layout now
+  exceeds 80 views (lint `TooManyViews` warning).
+- **Verified (S7 edge, Session 24; one-time user permission for both TVs during the
+  stop/block test round):**
+  - Stop all casts (Basement TV had a detached warning image; Guest Room TV idle): `kill
+    switch stop <ip> apps=1 cleared=true` (Basement TV), `kill switch stop <ip> apps=0`
+    (Guest Room TV), `kill switch done mode=stop ok=2 failed=0`; probes showed apps empty on
+    both; UI `Stopped active casts on 1 display(s).`
+  - Block all displays: `kill switch block image bytes=53106 gen=1`, image served twice for
+    each TV (four `image served` lines, 53106 bytes), `kill switch block <ip> apps=0
+    blocked=true` on both TVs, `done mode=block ok=2 failed=0`; both probes showed Default
+    Media Receiver `PAUSED` with contentId of the blocked PNG; fetched PNG viewed (frame, icon
+    + CAST BLOCKED, all three paragraphs, no clipping); channel removed after the 5 s keep
+    window.
+  - Force-stopped the app and re-probed 5 s later: both TVs still PAUSED with the blocked image
+    contentId. Relaunched the final APK and ran Stop all casts: `apps=1 cleared=true` on both,
+    `done mode=stop ok=2 failed=0`, both probes apps empty, UI `Stopped active casts on 2
+    display(s).`; a second Stop all casts logged `apps=0` on both and showed `No active casts
+    were found on 2 display(s).`
+  - Cleanup: app force-stopped, `stay_on_while_plugged_in=0`, `user_rotation=0`, no `adb
+    reverse`, temp files removed, Emby server pid 6477 still running.
+- **Checks:** 81 unit tests pass; `assembleDebug` OK; lint 0 errors / 23 warnings (new
+  `TooManyViews` warning for >80 views in `activity_main.xml`).
+- **Not verified:** AirPlay stop/block/detach (unsupported; reported failure); DLNA stop/block
+  on a real renderer; Chromecast receiver apps other than Default Media Receiver (for example
+  YouTube/Netflix) stopped via receiver STOP; phone physically off the network for hours/days
+  (sender disconnect simulated by detach, app force-stop, and receiver status probes;
+  receiver reload after the 5 s image keep window would fail); actual TV picture (webcam
+  frames were black; verified via receiver status/contentId and the fetched blocked PNG).
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,

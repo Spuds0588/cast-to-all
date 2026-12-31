@@ -371,6 +371,45 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 12 — Send-and-disconnect + all-display stop/block kill switch (done, Session 24)
+
+- [x] **Cast and bail (`Disconnect after sending`):** toggle button in Check this network for
+      Test image / Warning sends (single display or to all). After every target confirms
+      loaded or fails, detach closes Chromecast CASTV2 sockets without STOP (`CastV2Pool.detach`)
+      and drops DLNA sessions without Stop (`DlnaBackend.detachAll`); AirPlay stays connected
+      (disconnect stops playback) and the status says so. `PageCastController.stop(keepImageMs)`
+      keeps serving the image 5 s so receivers can finish their second fetch. Local status
+      messages for single/many/partial; logs `send-and-disconnect` and `castv2 detach (N)
+      without stop`.
+- [x] **Stop all casts / Block all displays:** confirmation dialogs; fresh one-shot CASTV2
+      control (`CastV2KillSwitch`) stops every receiver app session and, for block mode,
+      launches Default Media Receiver and loads a 1280x720 PNG (`BlockedImage`, 53,106 bytes)
+      with heading CAST BLOCKED, explanation that prior content is blocked while the admin
+      regains control, do-not-restart advice, and turn-off/unplug recommendation. Closes socket
+      without STOP so no session is maintained. DLNA one-shot GetTransportInfo/Stop/SetURI/Play
+      helper; AirPlay reported unsupported. `MainActivity.runKillSwitch` stops local casts first,
+      renders image, creates a proxy image channel kept 5 s after completion, sets result
+      messages, disables buttons while running.
+- [x] **Verified on S7 edge (Session 24):**
+  - Basement TV only: warning to Basement with Disconnect after sending -> image served twice,
+    `castv2 detach (1) without stop`, channel removed after 5 s, receiver PAUSED with image
+    contentId after detach and after force-stop; UI `Sent to Basement TV and disconnected...`.
+  - One-time user permission for both TVs for the stop/block test round: Stop all casts cleared
+    Basement TV warning (`apps=1 cleared=true`) and confirmed Guest Room TV idle (`apps=0`),
+    both probes apps empty. Block all displays loaded 53,106-byte blocked PNG on both TVs
+    (served twice each), both PAUSED with blocked contentId; fetched PNG viewed (layout/text
+    OK). App force-stop: both still PAUSED with blocked contentId. Final APK Stop all casts
+    cleared both (`apps=1 cleared=true` on both), UI `Stopped active casts on 2 display(s).`;
+    second Stop all casts showed `No active casts were found on 2 display(s).` Probes empty.
+  - Cleanup: app stopped, stay_on 0, rotation 0, no adb reverse, temp files removed, Emby alive.
+- [x] **Checks:** 81 unit tests pass, `assembleDebug` OK, lint 0 errors / 23 warnings (new
+      `TooManyViews`).
+- [ ] **Not verified:** AirPlay stop/block/detach (unsupported); DLNA on a real renderer;
+      custom Chromecast receiver apps (YouTube/Netflix etc.) stopped via receiver STOP (only
+      Default Media Receiver tested); phone physically off-network for hours/days (receiver
+      kept image across detach/force-stop; restart/reload after the 5 s keep window would fail);
+      TV screen picture by eye (webcam black; receiver status/contentId + fetched PNG used).
+
 ## Phase 11 — Source favicon/social logo artwork for web audio (done, Session 23)
 
 - [x] **Page icon parser (`util/PageIcons.kt`, `PageIconsTest.kt`):** extracts `apple-touch-icon*`

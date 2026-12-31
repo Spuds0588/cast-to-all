@@ -491,6 +491,38 @@
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/networkDisconnectButton"
+                    style="@style/Widget.CastToAll.Button.Outlined.Small"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/network_disconnect_after_send" />
+
+                <LinearLayout
+                    android:id="@+id/networkEmergencyRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkStopAllButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/network_stop_all" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkBlockAllButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/network_block_all" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/networkRescanButton"
                     style="@style/Widget.CastToAll.Button.Outlined.Small"
                     android:layout_width="wrap_content"
