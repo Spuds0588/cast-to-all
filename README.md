@@ -32,8 +32,9 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   good for slide decks and web pages shown as slides. Change slides on
   the phone and the TV follows. While casting, the preview bar and phone status bar are hidden
   so only the page is on screen; press Back or use **Stop** in the Cast notification to end the
-  cast and return to the portrait main screen. Page cast is Chromecast-only; for AirPlay or DLNA
-  use Share screen.
+  cast and return to the portrait main screen. Real web pages work: the preview loads the page
+  in the app's WebView, casts it as a 1280x720 image, and sends a new image when you scroll or
+  change slides. Page cast is Chromecast-only; for AirPlay or DLNA use Share screen.
 - **Share screen (live)** — The catch-all cast when no stream or page cast works. Tap the screen
   icon in the top bar, pick a device, allow audio access, and accept the screen-capture prompt.
   The app mirrors the whole screen with `MediaProjection` and streams video + audio as live HLS
@@ -115,12 +116,15 @@ or other supported audio file.
   slide deck or PDF shown by a web viewer.
 - **Screen share** streams the whole display (including system and app UI) over live HLS with a
   rolling window of 16 segments (2 s each, ~30 s) and a few seconds of startup latency. The
-  stream keeps the screen size and orientation it started with; rotating the phone during a
-  share is not supported (stop and start again). Audio: Android 10+ captures device playback
-  (DRM-protected sound and apps that opt out of capture stay silent); Android 8–9 records the
-  microphone, so the phone and TV can pick up room sound. Screen share works on Chromecast
-  (verified with logs); AirPlay and DLNA screen share are untested. The phone's status bar shows
-  the sharing notification; stop from there while another app is on screen.
+  stream starts in the phone's current orientation and follows rotation: when the phone display
+  turns between portrait and landscape while sharing, the app restarts the stream in the new
+  orientation in the same cast session (no new prompts) and the TV reloads it in about 10
+  seconds. If the phone screen does not rotate (auto-rotate off, or an app that stays in
+  portrait), the stream keeps its current orientation. Audio: Android 10+ captures device
+  playback (DRM-protected sound and apps that opt out of capture stay silent); Android 8–9
+  records the microphone, so the phone and TV can pick up room sound. Screen share works on
+  Chromecast (verified with logs); AirPlay and DLNA screen share are untested. The phone's status
+  bar shows the sharing notification; stop from there while another app is on screen.
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
   for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the

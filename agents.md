@@ -284,6 +284,12 @@
   - **Watchdog:** `PageCastController` (500 ms ticks, 25 s start timeout) matches the active
     cast by protocol + device id OR name + title (route id from the picker differs from Cast
     SDK device id).
+  - **Real-site check (Session 15):** example.com, Wikipedia, Hacker News, GitHub repo, BBC
+    News and timeanddate loaded in the sniffer and preview and cast as 1280x720 PNGs (79–757
+    KB; `slide sent gen=1`, image served twice, state 5 -> 3; viewed PNGs matched the phone
+    page). Scrolling Wikipedia in the preview while casting sent gen=2..4 and the TV image
+    followed. Only the top viewport is shown until scrolled; animations/videos still need
+    Share screen. timeanddate's ad video was also listed by the sniffer (noise).
 - **Live screen share (whole screen + audio, >=27 fps, Session 14):** top-bar `Share screen`
   (`screenShareButton`, `ic_screen_share`) -> `DevicePickerSheet` ("Screen share") ->
   `RECORD_AUDIO` runtime permission if not granted -> MediaProjection consent ->
@@ -345,15 +351,38 @@
     launcher static, app switch): `frames=61..78` (`fps=30..39`, none < 27), `audio=76..97`,
     0 misses/warnings, receiver progress rate 1.0 state 2, 0 notifications after stop, Emby pid
     alive.
+  - **Mid-share rotation (Session 15):** a fixed `VirtualDisplay` keeps its created size: after
+    rotating, the new display orientation is scaled down and letterboxed in the centre of the
+    old frame (verified: landscape screen shrunk inside a 720x1280 stream). Fix: a
+    `DisplayManager.DisplayListener` on `Display.DEFAULT_DISPLAY` reads `getRealMetrics()`;
+    when the even-rounded size differs from `frameWidth/frameHeight`, `reconfigure()` keeps the
+    MediaProjection and restarts the pipeline: stop old audio/MirrorRenderer/segmenter/encoder,
+    new `LiveHlsChannel` + encoder + MirrorRenderer at the new size,
+    `virtualDisplay.resize(w, h, dpi)` + `setSurface(new mirror surface)`, new audio capture,
+    `castManager.cast(new live URL)` (Cast reuses the connected session, replace LOAD), then
+    remove the old channel. Watchdog skips checks while `reconfiguring`; a rotation during the
+    restart is stored in `pendingDims` for the rebuild; `registerDisplayListener` also calls
+    `maybeReconfigureForDisplay` once at start; `finishInternal` unregisters the listener and
+    resets the fields. Logs: `display changed WxH -> WxH; restarting stream`, `encoder
+    restarted`, `mirror renderer restarted`, `screen share restarted WxH url=...`. Verified on
+    Basement TV by decoded frames from the proxy TS: portrait 720x1280 full screen -> rotate ->
+    1280x720 full screen (segments fps 32–40, audio 78–96, receiver PLAYING rate 1.0) -> rotate
+    back -> 720x1280 full screen. Timeline: rotation -> new URL in 0.5 s -> seg0 at 2.8 s ->
+    load accepted at 7.2 s -> PLAYING rate 1.0 at 9.6 s (about 10 s pause on TV; fresh channel
+    waits for 3 segments before the first playlist). A button cannot rotate other apps'
+    screens and a forced stream-shape toggle would only letterbox, so auto-detect is used;
+    rotation depends on the system display actually rotating (auto-rotate on or app requests
+    landscape) — if the phone stays portrait the stream stays portrait.
   - **Not verified:** TV picture/audio by ear (camera off); `AudioPlaybackCapture` on Android
-    10+ hardware (phone is API 26, mic path only); TV audio decode; AirPlay/DLNA screen share;
-    screen rotation during share (fixed capture size/orientation at start); runs > ~2 min.
+    10+ hardware (phone is API 26, mic path only) including its restart on rotation; TV audio
+    decode; AirPlay/DLNA screen share; runs > ~2 min.
 - **Slides image channel:** `ImageCastChannel` keeps only the newest PNG; `/<token>/img/<id>/
   <gen>.png` returns it only for the current generation (`Cache-Control: no-store`), older
   generations 404, unknown channels 404. Logs: `image channel created/removed`, `slide cast
   requested`, `slide cast channel ready`, `slide sent gen=N bytes=B`, `load media ...
   image=true`, proxy `image served id=.. gen=N len=B` / `image miss ...`. No screen capture in
-  this mode; PNG is 1280x720 (window size), ~20–30 KB for a slide page.
+  this mode; PNG is 1280x720 (window size), ~20–30 KB for the slide test page and 79–757 KB
+  for the real sites tested in Session 15.
 - **Live HLS constraints (found on Basement TV, Chromecast Default Media Receiver = Shaka):**
   - Shaka anchors its live edge on the newest segment of the **first** playlist it parses and
     moves it with wall-clock time; with a 1-segment first answer it stalls after 1–2 segments

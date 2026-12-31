@@ -3,6 +3,83 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 15: Real web pages on page cast; screen-share auto-rotation
+
+**User questions:** (1) does screen share detect horizontal mode and adjust the display, or is a
+"rotate display" button easier/more powerful? (2) test the web page feature with real web
+pages and check that they load and look right.
+
+**Real web pages (page cast slides, S7 edge, Basement TV only, logs + served PNGs viewed):**
+- Tested `https://example.com` (107,878 B), `https://en.wikipedia.org/wiki/Screen_mirroring`
+  (101,835 B), `https://news.ycombinator.com/` (175,592 B),
+  `https://github.com/Spuds0588/cast-to-all` (79,261 B), `https://www.bbc.com/news`
+  (757,072 B), `https://www.timeanddate.com/worldclock/` (90,224 B).
+- Every page: hidden sniffer loaded it (`Page loaded. Looking for streams…`; timeanddate also
+  listed one ad video as a stream), preview overlay opened landscape (`Page · <host>`, title +
+  Cancel + Cast only), Cast -> picker -> Basement TV -> `slide cast requested`,
+  `slide sent gen=1`, `image served` twice, `load accepted by receiver`, media status 5 -> 3.
+  The exact PNG served by the proxy (`/<token>/img/<id>/1.png`, 1280x720) was fetched from the
+  PC with curl and viewed: each matched the phone page (Wikipedia article layout with images
+  and fundraising banner; Hacker News text list, crisp; GitHub dark repo page; BBC News with
+  large images; timeanddate ad/header; example.com). No page failed to load or render.
+- Scroll test on Wikipedia while casting: two swipes in the preview sent `slide sent gen=2`,
+  `gen=3`, `gen=4` (147,378 B); gen=4 was served and load-accepted; the viewed PNG showed the
+  scrolled article (citation banner, projection screen text, donation popup). So real pages
+  update on scroll/settle like the local slides page. Only the top viewport is shown until
+  the user scrolls; animations/video still do not play in slides (use Share screen).
+- Back after each page: `page cast stopped`, `image channel removed ... gen=N`, `page preview
+  closed`, `stop casting`, `session ended error=2161`, portrait UI, 0 notifications. Noted:
+  after force-stopping the app Samsung's persisted `user_rotation=1` from the forced-landscape
+  preview put the launcher in landscape until it was reset to 0 (test-only quirk, not changed).
+
+**Screen-share rotation:**
+- Current build tested first: share started in portrait (720x1280); rotating the phone to
+  landscape mid-share kept the 720x1280 stream and the landscape screen was scaled down and
+  letterboxed in the centre (decoded frame pulled from the live TS through the proxy). The
+  fixed `VirtualDisplay` size causes this.
+- Decision: auto-detect rotation, no rotate button. A button cannot rotate other apps' screens
+  (normal apps may not change other apps' orientation), and forcing the stream shape without
+  rotating the display would only letterbox the content. Auto-rotation follows whatever the
+  phone display does (auto-rotate on, or an app that requests landscape).
+- Implemented in `screenshare/ScreenShareController.kt`: `DisplayManager.DisplayListener` on
+  `Display.DEFAULT_DISPLAY` -> `getRealMetrics` size (even-rounded). When the size differs from
+  the current stream frame, `reconfigure()` keeps the `MediaProjection` and: stops old audio,
+  MirrorRenderer, segmenter and encoder; creates a new `LiveHlsChannel` and H.264 encoder +
+  MirrorRenderer for the new size; applies `virtualDisplay.resize(w, h, dpi)` and
+  `setSurface(new MirrorRenderer surface)`; restarts audio capture into the new segmenter;
+  calls `castManager.cast` with the new live URL (Cast reuses the connected session and does a
+  replace LOAD); removes the old channel after the new cast is issued. The watchdog skips its
+  checks while `reconfiguring`; a rotation that arrives during the restart is kept in
+  `pendingDims` and used for the rebuild; the display listener is unregistered in
+  `finishInternal`. Logs: `display changed WxH -> WxH; restarting stream`, `encoder restarted`,
+  `mirror renderer restarted`, `screen share restarted WxH url=...`.
+- Verified on Basement TV (S7 edge API 26, logs only + decoded frames from proxy TS):
+  - Portrait start: decoded frame 720x1280 full phone screen; segments fps 30–39, audio 78–97.
+  - Rotate to landscape (`user_rotation 1`): `display changed 720x1280 -> 1280x720; restarting
+    stream`, old pipeline stopped (`audio capture stopped`, `mirror renderer stopped`,
+    `segmenter finished ... dropped=0`), `encoder restarted 1280x720`, `mirror renderer
+    restarted 1280x720`, `screen share restarted 1280x720`, `Cast: reusing connected session`,
+    `load accepted by receiver`; new TS is 1280x720 (viewed frame = full phone landscape UI,
+    no letterboxing); segments fps 32–40, audio 78–96; receiver PLAYING rate 1.0 state 2.
+    Timeline: 09:18:44.985 rotation -> 45.451 new URL cast -> 47.817 seg0 -> 52.167 load
+    accepted -> 54.603 rate 1.0 state 2: about 10 s pause on the TV while the new stream
+    primes (3 segments before first playlist) and the receiver reloads.
+  - Rotate back to portrait: `display changed 1280x720 -> 720x1280`, restarted 720x1280,
+    decoded frame = full portrait phone screen, PLAYING rate 1.0, fps 32–36, audio 83–88.
+  - In-app Stop casting after rotation: `cast session ended; stopping screen share`, `screen
+    share stopped`, `audio capture stopped`, `mirror renderer stopped frames=1797`, `segmenter
+    finished segments=16 dropped=0 audioFrames=2566 droppedAudio=0`, `live channel removed`,
+    0 notifications, Emby pid 6477 alive. Earlier portrait shares in the same build stopped
+    cleanly too (notification/in-app paths tested before).
+- Not verified: `AudioPlaybackCapture` restart on rotation on Android 10+ hardware (API 26 mic
+  path tested); TV visual by eye (camera off; decoded frames used instead); AirPlay/DLNA
+  screen share; rotation in an app that keeps portrait (stream correctly stays portrait).
+
+**Checks:** 75 unit tests pass, `assembleDebug` OK, `lintDebug` 0 errors / 21 warnings.
+
+**Cleanup:** cast stopped, app force-stopped, `stay_on_while_plugged_in` -> 0,
+`user_rotation` -> 0, test helper/temp files removed, Emby pid 6477 alive, no test server used.
+
 ## 2026-12-31 — Session 14: Drop page-cast video mode; live screen share (whole screen + audio, ≥27 fps)
 
 **User direction:** drop the page-cast video mode (it did not serve its purpose) and build the

@@ -150,5 +150,16 @@ phone (Android 8) records the microphone because system audio capture needs Andr
    stopped`, `mirror renderer stopped frames=...`, `segmenter finished ... dropped=0
    audioFrames=... droppedAudio=0`, `live channel removed`. No Cast to All notifications
    remain.
-6. Rotating the phone during a share is not supported: the stream keeps the size and
-   orientation it started with.
+6. Rotation test: while sharing, turn the phone display between portrait and landscape
+   (quick settings auto-rotate, or `adb shell settings put system user_rotation 1` / `0`).
+   Expected logs: `display changed 720x1280 -> 1280x720; restarting stream`, old pipeline
+   stop lines (`audio capture stopped`, `mirror renderer stopped ...`, `segmenter finished
+   ... dropped=0`), `encoder restarted 1280x720`, `mirror renderer restarted 1280x720`,
+   `screen share restarted 1280x720 url=...`, `Cast: reusing connected session`, `load
+   accepted by receiver`; the new segments are 1280x720 (or 720x1280) and `fps` stays 27 or
+   higher. The TV shows a pause of about 10 s while the new stream primes, then plays the new
+   orientation in the same cast session. If the phone screen stays portrait, the stream stays
+   portrait too.
+7. Real web pages: share any normal site (for example `https://en.wikipedia.org/wiki/Screen_mirroring`
+   or `https://news.ycombinator.com/`), tap **Cast page**, cast to a Chromecast, then scroll
+   the preview: the TV updates with each new image (`slide sent gen=2...`).

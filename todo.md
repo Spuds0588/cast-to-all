@@ -341,12 +341,33 @@
       sr=24000`), PLAYING `dur=-1` `pos=6071`, clean stop (`session ended error=2161`). TV
       picture not visually confirmed (no camera); same wrapper was camera-verified on local
       audio-only HLS.
+- [x] **Real web page check (Session 15, logs + served PNGs viewed):** example.com,
+      Wikipedia `Screen_mirroring`, Hacker News, GitHub repo, BBC News and timeanddate loaded in
+      the sniffer/preview and cast to Basement TV as 1280x720 PNGs (79–757 KB; `slide sent
+      gen=1`, image served twice, state 5→3; viewed PNGs matched the phone page). Scrolling
+      Wikipedia while casting sent gen=2..4 and the TV image followed. Back stop clean for each
+      (0 notifications, portrait). No page failed to load; animations/video still belong to
+      Share screen; timeanddate's ad video appeared as a stream candidate (sniffer noise).
+- [x] **Screen-share auto-rotation (Session 15):** `DisplayManager.DisplayListener` on the
+      default display compares even-rounded `getRealMetrics()` size with the stream frame;
+      on change `ScreenShareController.reconfigure()` restarts the pipeline in the same cast
+      session: stops old audio/renderer/segmenter/encoder, new live channel + encoder +
+      `MirrorRenderer` at the new size, `virtualDisplay.resize(w,h,dpi)` + `setSurface`,
+      restarts audio, `castManager.cast` new URL (session reused, replace LOAD), removes the
+      old channel; watchdog paused during the restart; `pendingDims` handles a rotation during
+      the restart. Verified on Basement TV via frames decoded from the proxy TS: 720x1280 full
+      screen → rotate → 1280x720 full screen (`display changed 720x1280 -> 1280x720; restarting
+      stream`, `Cast: reusing connected session`, `load accepted`, PLAYING rate 1.0, segments
+      fps 32–40, audio 78–96) → rotate back → 720x1280 full screen (fps 32–36); in-app Stop
+      clean (`live channel removed`, 0 notifications, Emby alive). TV shows a pause of about
+      10 s per rotation while the fresh channel primes (3 segments) and the receiver reloads.
+      No rotate button: apps cannot rotate other apps' screens; if the phone display stays
+      portrait the stream stays portrait.
 - [ ] Not verified: TV picture and audio by ear for slide cast and screen share (logs only,
       camera off); slide cast over AirPlay/DLNA (Chromecast only); screen share over
       AirPlay/DLNA; `AudioPlaybackCapture` on Android 10+ hardware (test phone is API 26,
-      microphone path only); TV audio decode beyond TS audio-frame counts + unit tests; screen
-      rotation during a share (capture size/orientation fixed at start); screen share runs
-      longer than ~2 min.
+      microphone path only), including its restart on rotation; TV audio decode beyond TS
+      audio-frame counts + unit tests; screen share runs longer than ~2 min.
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
@@ -386,9 +407,11 @@ third-party dependencies where possible.
   per slide (no animation; use Share screen for motion); screen share records the microphone on
   Android 8–9 (no playback-capture API) and uses `AudioPlaybackCapture` on Android 10+ (untested
   on hardware; DRM sound and apps that opt out stay silent); AirPlay/DLNA untested for screen
-  share and the audio-only HLS wrapper; screen rotation during a share is not supported; screen
-  share TV picture/audio not heard or seen (camera off, logs only); NPR live audio-only HLS
-  wrapper verified by logs only (camera was off); slide cast TV picture not visually confirmed;
+  share and the audio-only HLS wrapper; screen share rotation restarts the stream in the same
+  cast session with an ~10 s TV pause and follows the phone display (auto-rotate on or an app
+  that requests landscape); screen share TV picture/audio not heard or seen (camera off, logs
+  only; decoded frames checked); NPR live audio-only HLS wrapper verified by logs only (camera
+  was off); slide cast TV picture not visually confirmed;
   bare/local PDF files are not rendered (WebView has no PDF viewer) — a PDF slide mode with
   `PdfRenderer` is a possible follow-up; an off-screen renderer is a possible follow-up for
   animation without the phone staying on the page.
