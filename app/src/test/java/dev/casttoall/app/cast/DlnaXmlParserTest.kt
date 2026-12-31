@@ -1,7 +1,9 @@
 package dev.casttoall.app.cast
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DlnaXmlParserTest {
@@ -36,6 +38,49 @@ class DlnaXmlParserTest {
         assertEquals("SmartView 4K", info?.modelName)
         assertEquals("uuid:renderer-1234", info?.udn)
         assertEquals("http://192.168.1.50:1400/upnp/control/AVTransport1", info?.controlUrl)
+        assertFalse(info?.isSonos ?: true)
+    }
+
+    @Test
+    fun parsesSonosZonePlayerWithEmbeddedMediaRenderer() {
+        val xml = """
+            <root xmlns="urn:schemas-upnp-org:device-1-0">
+              <device>
+                <deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType>
+                <friendlyName>Kitchen</friendlyName>
+                <manufacturer>Sonos, Inc.</manufacturer>
+                <modelName>Sonos One</modelName>
+                <UDN>uuid:RINCON_00000000000001400</UDN>
+                <deviceList>
+                  <device>
+                    <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+                    <friendlyName>Kitchen</friendlyName>
+                    <manufacturer>Sonos, Inc.</manufacturer>
+                    <modelName>Sonos One</modelName>
+                    <UDN>uuid:RINCON_00000000000001400</UDN>
+                    <serviceList>
+                      <service>
+                        <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+                        <controlURL>/MediaRenderer/AVTransport/Control</controlURL>
+                      </service>
+                    </serviceList>
+                  </device>
+                </deviceList>
+              </device>
+            </root>
+        """.trimIndent()
+        val info = DlnaXmlParser.parseDeviceDescription(
+            xml,
+            "http://192.168.1.80:1400/xml/device_description.xml",
+        )
+        assertEquals("Kitchen", info?.friendlyName)
+        assertEquals("Sonos One", info?.modelName)
+        assertEquals("Sonos, Inc.", info?.manufacturer)
+        assertTrue(info?.isSonos ?: false)
+        assertEquals(
+            "http://192.168.1.80:1400/MediaRenderer/AVTransport/Control",
+            info?.controlUrl,
+        )
     }
 
     @Test

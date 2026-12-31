@@ -35,13 +35,19 @@ object SsdpResponseParser {
     }
 }
 
-/** Parsed UPnP MediaRenderer with an AVTransport control URL. */
+/** Parsed UPnP MediaRenderer (or Sonos ZonePlayer) with an AVTransport control URL. */
 data class DlnaDeviceInfo(
     val friendlyName: String,
     val modelName: String?,
     val udn: String?,
     val controlUrl: String,
-)
+    val manufacturer: String? = null,
+    val deviceType: String? = null,
+) {
+    val isSonos: Boolean
+        get() = manufacturer?.contains("Sonos", ignoreCase = true) == true ||
+            deviceType?.contains("ZonePlayer", ignoreCase = true) == true
+}
 
 object DlnaXmlParser {
     /** Parses a UPnP device description; returns null when it has no AVTransport service. */
@@ -54,6 +60,8 @@ object DlnaXmlParser {
         val root = doc.documentElement ?: return null
         val friendlyName = firstText(root, "friendlyName")?.trim()?.takeIf { it.isNotEmpty() } ?: "DLNA device"
         val modelName = firstText(root, "modelName")?.trim()?.takeIf { it.isNotEmpty() }
+        val manufacturer = firstText(root, "manufacturer")?.trim()?.takeIf { it.isNotEmpty() }
+        val deviceType = firstText(root, "deviceType")?.trim()?.takeIf { it.isNotEmpty() }
         val udn = firstText(root, "UDN")?.trim()?.takeIf { it.isNotEmpty() }
         val urlBase = firstText(root, "URLBase")?.trim()?.takeIf { it.isNotEmpty() }
         val services = root.getElementsByTagName("service")
@@ -64,7 +72,14 @@ object DlnaXmlParser {
             val control = childText(service, "controlURL")?.trim()
             if (control.isNullOrEmpty()) continue
             val resolved = resolveUrl(locationUrl, urlBase, control) ?: continue
-            return DlnaDeviceInfo(friendlyName, modelName, udn, resolved)
+            return DlnaDeviceInfo(
+                friendlyName = friendlyName,
+                modelName = modelName,
+                udn = udn,
+                controlUrl = resolved,
+                manufacturer = manufacturer,
+                deviceType = deviceType,
+            )
         }
         return null
     }
@@ -202,6 +217,7 @@ object DlnaSoapParser {
     private val DURATION = Regex("<TrackDuration>([^<]*)</TrackDuration>", RegexOption.IGNORE_CASE)
     private val REL_TIME = Regex("<RelTime>([^<]*)</RelTime>", RegexOption.IGNORE_CASE)
     private val CURRENT_URI = Regex("<CurrentURI>([^<]*)</CurrentURI>", RegexOption.IGNORE_CASE)
+    private val MEDIA_TITLE = Regex("<dc:title[^>]*>([^<]*)</dc:title>", RegexOption.IGNORE_CASE)
 
     fun transportState(xml: String?): String? =
         xml?.let { STATE.find(it)?.groupValues?.get(1)?.trim() }?.takeIf { it.isNotEmpty() }
@@ -210,6 +226,17 @@ object DlnaSoapParser {
         xml?.let { CURRENT_URI.find(it)?.groupValues?.get(1)?.trim() }
             ?.takeIf { it.isNotEmpty() }
             ?.let { unescapeXml(it) }
+
+    /** Reads dc:title from GetMediaInfo metadata, including escaped DIDL-Lite markup. */
+    fun mediaTitle(xml: String?): String? {
+        if (xml == null) return null
+        val direct = MEDIA_TITLE.find(xml)?.groupValues?.get(1)?.trim()
+        if (!direct.isNullOrEmpty()) return unescapeXml(direct)
+        val decoded = unescapeXml(xml)
+        return MEDIA_TITLE.find(decoded)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { unescapeXml(it) }
+    }
 
     private fun unescapeXml(value: String): String = value
         .replace("&lt;", "<")

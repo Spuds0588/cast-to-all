@@ -366,3 +366,42 @@ phone (Android 8) records the microphone because system audio capture needs Andr
    example `https://en.wikipedia.org/wiki/Screen_mirroring` or
    `https://news.ycombinator.com/`), tap the go arrow, cast to a Chromecast, then scroll the
    preview: the TV updates with each new image (`slide sent gen=2...`).
+
+## Display audit test (phone)
+
+1. On **Check this network**, the **All displays** card has **Audit displays** above the
+   divider. Only displays that are meant to be checked should be on the LAN; the audit sends
+   read-only status requests to every listed display (Chromecast CASTV2 receiver/media
+   GET_STATUS; DLNA/Sonos AVTransport GetTransportInfo/GetMediaInfo; AirPlay is not probed).
+   It never sends cast, stop, block, or load commands.
+2. Tap **Audit displays**. Logs show `Audit: display audit opened devices=N` and one
+   `Audit: <name>: Idle` (or the current state) per display. The dialog shows `CURRENT STATES`,
+   `ACTIVITY LOG`, **Pause watching**, **Close**, and **Save log**. With no active cast, each
+   display usually shows `Idle`.
+3. Cast audio to the designated test display only: share/open
+   `http://127.0.0.1:8099/media/audio.m4a` (test server + `adb reverse tcp:8099 tcp:8099`, or
+   `am start -a android.intent.action.VIEW -d http://127.0.0.1:8099/media/audio.m4a -t audio/mp4
+   -n dev.casttoall.app/.MainActivity`), select only the test Chromecast, tap **Cast to 1
+   display**. Logs include `CastV2: load media ... image=false mime=audio/mp4` and `status=PLAYING`.
+   Open **Audit displays** again: the playing display shows `Playing · Default Media Receiver ·
+   "audio.m4a" · audio/mp4 · http://<host>/<token>/proxy` (the local proxy token is shown as
+   `<token>` in the dialog and saved log; query strings and fragments are removed). When the
+   90 s clip ends, the log adds `<name> changed: Idle · Default Media Receiver`.
+4. Tap **Pause watching**: status says `Paused. Tap Watch displays to check again.`, button
+   becomes **Watch displays**, log `Audit: display audit paused`. Tap **Watch displays**: status
+   returns to watching, log `Audit: display audit watching`, and checks resume every 4 s.
+5. Tap **Save log**: the Android document picker opens with a default name
+   `cast-audit-YYYYMMDD-HHMMSS.txt`. Tap **SAVE**; log `Audit: display audit log saved bytes=N`.
+   The saved text has `Cast to All - Display activity log`, `Generated`, `Displays`, the note
+   that URLs omit query/fragment and no cookies/tokens are included, `CURRENT STATES`,
+   and `ACTIVITY LOG`. Check the file has no `?` query string and no raw local proxy token.
+6. Tap **Close**: log `Audit: display audit closed events=N`. Leave the dialog and use **Stop
+   casting** in the bottom panel to end the test cast (`Cast: castv2 stop all (N)`,
+   `CastV2: stop requested <host>`).
+7. Sonos/other audio-only receivers: no physical Sonos, DLNA, or AirPlay receiver was on the
+   test LAN. Unit tests cover the Sonos `ZonePlayer` device description with embedded
+   MediaRenderer AVTransport control URL, the `Sonos · <model>` label, and DLNA GetMediaInfo
+   title parsing. With a real Sonos, expect a DLNA row labelled `Sonos · <model>`, regular
+   DLNA cast/control/guard logs, and audit lines with the renderer's transport state and title
+   when it reports `GetMediaInfo`. Audio-only Google Cast speakers use the same `CC1AD845`
+   Default Media Receiver path as Chromecast (untested on audio-only Cast hardware).

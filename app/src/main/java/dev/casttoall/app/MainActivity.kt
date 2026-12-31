@@ -73,10 +73,12 @@ import dev.casttoall.app.cast.CastGuardService
 import dev.casttoall.app.cast.CastGuardState
 import dev.casttoall.app.cast.CastMedia
 import dev.casttoall.app.cast.CastProtocol
+import dev.casttoall.app.cast.DisplayAuditSnapshot
 import dev.casttoall.app.cast.DiscoveryUiState
 import dev.casttoall.app.cast.PlaybackStatus
 import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
+import dev.casttoall.app.databinding.DialogDisplayAuditBinding
 import dev.casttoall.app.databinding.DialogSignInBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.databinding.ItemDeviceBinding
@@ -100,11 +102,15 @@ import dev.casttoall.app.util.SourceArtwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.net.URI
+import java.text.SimpleDateFormat
+import java.util.ArrayDeque
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
@@ -184,6 +190,16 @@ class MainActivity : AppCompatActivity() {
     private var snapshotInFlight = false
     private var imageEncoding = false
     private var pendingSlide: Bitmap? = null
+    private var auditDialog: AlertDialog? = null
+    private var auditBinding: DialogDisplayAuditBinding? = null
+    private var auditJob: Job? = null
+    private var auditWatching = false
+    private var auditPausedByBackground = false
+    private var auditDevices: List<CastDevice> = emptyList()
+    private val auditSnapshots = LinkedHashMap<String, DisplayAuditSnapshot>()
+    private val auditLastSignatures = LinkedHashMap<String, String>()
+    private val auditEvents = ArrayDeque<String>()
+    private var auditPendingSaveText: String? = null
     private val rehideBarsRunnable = object : Runnable {
         override fun run() {
             if (binding.pageCastOverlay.visibility != View.VISIBLE) return
@@ -217,6 +233,11 @@ class MainActivity : AppCompatActivity() {
     private val audioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             handleAudioPermission(granted)
+        }
+
+    private val auditSaveLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            handleAuditSaveResult(uri)
         }
 
     private val wizardBackCallback = object : OnBackPressedCallback(false) {
@@ -320,6 +341,10 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         app.castManager.startDiscovery()
+        if (auditDialog?.isShowing == true && auditWatching && auditPausedByBackground) {
+            auditPausedByBackground = false
+            startAuditPolling()
+        }
         if (freshLaunch && !startupCheckStarted) {
             startupCheckStarted = true
             startStartupNetworkCheck()
@@ -331,6 +356,13 @@ class MainActivity : AppCompatActivity() {
             startupCheckJob?.cancel()
             startupCheckJob = null
             startupCheckStarted = false
+        }
+        if (auditJob != null) {
+            stopAuditPolling()
+            if (auditDialog?.isShowing == true && auditWatching) {
+                auditPausedByBackground = true
+                renderDisplayAudit()
+            }
         }
         app.castManager.stopDiscovery()
         super.onStop()
@@ -371,6 +403,10 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         secretDialog?.dismiss()
         secretDialog = null
+        stopAuditPolling()
+        auditDialog?.dismiss()
+        auditDialog = null
+        auditBinding = null
         stopSlideCapture()
         docLoadToken++
         if (::binding.isInitialized) closePdfRenderer()
@@ -524,6 +560,7 @@ class MainActivity : AppCompatActivity() {
             AppLog.i("Cast", "guard turn off requested from screen")
             CastGuardService.turnOff(this)
         }
+        binding.networkAuditButton.setOnClickListener { showDisplayAuditDialog() }
     }
 
     /** Warning to all: bail after sending, or keep the connections and offer a stop button. */
@@ -2658,6 +2695,234 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- display audit
+
+    private fun auditDeviceKey(device: CastDevice): String =
+        "${device.protocol.name}:${device.id.ifBlank { device.name }}"
+
+    private fun showDisplayAuditDialog() {
+        if (auditDialog?.isShowing == true) return
+        val views = DialogDisplayAuditBinding.inflate(layoutInflater)
+        auditBinding = views
+        auditDevices = discoveryUi.devices
+        auditWatching = true
+        auditPausedByBackground = false
+        views.auditWatchButton.setOnClickListener { toggleAuditWatching() }
+        val dialog = AlertDialog.Builder(this, R.style.Theme_CastToAll_Dialog)
+            .setTitle(R.string.audit_title)
+            .setView(views.root)
+            .setPositiveButton(R.string.audit_save_button, null)
+            .setNegativeButton(R.string.action_close, null)
+            .create()
+        auditDialog = dialog
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                saveDisplayAuditLog()
+            }
+        }
+        dialog.setOnDismissListener {
+            stopAuditPolling()
+            auditDialog = null
+            auditBinding = null
+            auditWatching = false
+            auditPausedByBackground = false
+            AppLog.i("Audit", "display audit closed events=${auditEvents.size}")
+        }
+        dialog.show()
+        renderDisplayAudit()
+        AppLog.i("Audit", "display audit opened devices=${auditDevices.size}")
+        startAuditPolling()
+    }
+
+    private fun startAuditPolling() {
+        stopAuditPolling()
+        if (auditDialog?.isShowing != true || !auditWatching) return
+        renderDisplayAudit()
+        auditJob = lifecycleScope.launch {
+            while (isActive) {
+                val devices = discoveryUi.devices
+                auditDevices = devices
+                val snapshots = if (devices.isEmpty()) {
+                    emptyList()
+                } else {
+                    app.castManager.auditDevices(devices)
+                }
+                if (!isActive) break
+                applyAuditSnapshots(devices, snapshots)
+                renderDisplayAudit()
+                delay(AUDIT_POLL_MS)
+            }
+        }
+    }
+
+    private fun stopAuditPolling() {
+        auditJob?.cancel()
+        auditJob = null
+    }
+
+    private fun toggleAuditWatching() {
+        if (auditDialog?.isShowing != true) return
+        auditWatching = !auditWatching
+        if (auditWatching) {
+            auditPausedByBackground = false
+            AppLog.i("Audit", "display audit watching")
+            startAuditPolling()
+        } else {
+            stopAuditPolling()
+            renderDisplayAudit()
+            AppLog.i("Audit", "display audit paused")
+        }
+    }
+
+    private fun applyAuditSnapshots(
+        devices: List<CastDevice>,
+        snapshots: List<DisplayAuditSnapshot>,
+    ) {
+        val clock = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val byKey = snapshots.associateBy { auditDeviceKey(it.device) }
+        val currentKeys = devices.map { auditDeviceKey(it) }.toSet()
+        for (key in auditLastSignatures.keys.toList()) {
+            if (key in currentKeys) continue
+            val name = auditSnapshots[key]?.device?.name ?: key
+            addAuditEvent("$clock  $name: left the network")
+            AppLog.i("Audit", "$name left the network")
+            auditLastSignatures.remove(key)
+            auditSnapshots.remove(key)
+        }
+        for (device in devices) {
+            val key = auditDeviceKey(device)
+            val snapshot = byKey[key] ?: DisplayAuditSnapshot(
+                device = device,
+                ok = false,
+                state = "error",
+                error = getString(R.string.error_display_no_response),
+            )
+            val summary = snapshot.summary()
+            val signature = snapshot.signature()
+            val previous = auditLastSignatures[key]
+            auditSnapshots[key] = snapshot
+            if (previous == null) {
+                addAuditEvent("$clock  ${device.name}: $summary")
+                AppLog.i("Audit", "${device.name}: $summary")
+                auditLastSignatures[key] = signature
+            } else if (previous != signature) {
+                addAuditEvent("$clock  ${device.name} changed: $summary")
+                AppLog.i("Audit", "${device.name} changed: $summary")
+                auditLastSignatures[key] = signature
+            }
+        }
+    }
+
+    private fun addAuditEvent(line: String) {
+        while (auditEvents.size >= AUDIT_MAX_EVENTS) auditEvents.removeFirst()
+        auditEvents.addLast(line)
+    }
+
+    private fun renderDisplayAudit() {
+        val views = auditBinding ?: return
+        views.auditWatchButton.setText(
+            if (auditWatching) R.string.audit_pause_button else R.string.audit_watch_button,
+        )
+        views.auditStatusText.text = when {
+            !auditWatching -> getString(R.string.audit_status_paused)
+            auditPausedByBackground -> getString(R.string.audit_status_background)
+            auditDevices.isEmpty() -> getString(R.string.audit_status_no_devices)
+            else -> getString(R.string.audit_status_watching, auditDevices.size.toString())
+        }
+        views.auditText.text = buildAuditBody()
+    }
+
+    private fun buildAuditBody(): String {
+        val current = if (auditSnapshots.isEmpty()) {
+            getString(
+                if (auditDevices.isEmpty()) R.string.audit_status_no_devices
+                else R.string.audit_checking,
+            )
+        } else {
+            auditDevices.joinToString("\n") { device ->
+                val snapshot = auditSnapshots[auditDeviceKey(device)]
+                snapshot?.reportBlock() ?: "${device.name}: ${getString(R.string.audit_checking)}"
+            }
+        }
+        val log = if (auditEvents.isEmpty()) {
+            getString(R.string.audit_log_empty)
+        } else {
+            auditEvents.joinToString("\n")
+        }
+        return getString(R.string.audit_section_current) + "\n" + current +
+            "\n\n" + getString(R.string.audit_section_log) + "\n" + log
+    }
+
+    private fun buildDisplayAuditReport(): String {
+        val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+        return buildString {
+            appendLine(getString(R.string.audit_report_title))
+            appendLine(getString(R.string.audit_report_generated, now))
+            appendLine(getString(R.string.audit_report_displays, auditDevices.size.toString()))
+            appendLine(getString(R.string.audit_report_note))
+            appendLine()
+            appendLine(getString(R.string.audit_section_current))
+            if (auditSnapshots.isEmpty()) {
+                appendLine(
+                    getString(
+                        if (auditDevices.isEmpty()) R.string.audit_status_no_devices
+                        else R.string.audit_checking,
+                    ),
+                )
+            } else {
+                for (device in auditDevices) {
+                    auditSnapshots[auditDeviceKey(device)]?.let { appendLine(it.reportBlock()) }
+                }
+            }
+            appendLine()
+            appendLine(getString(R.string.audit_section_log))
+            if (auditEvents.isEmpty()) {
+                appendLine(getString(R.string.audit_log_empty))
+            } else {
+                for (event in auditEvents) appendLine(event)
+            }
+        }
+    }
+
+    private fun saveDisplayAuditLog() {
+        val text = buildDisplayAuditReport()
+        if (auditSnapshots.isEmpty() && auditEvents.isEmpty()) {
+            Toast.makeText(this, R.string.audit_checking, Toast.LENGTH_SHORT).show()
+            return
+        }
+        auditPendingSaveText = text
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        runCatching { auditSaveLauncher.launch("cast-audit-$stamp.txt") }
+            .onFailure {
+                auditPendingSaveText = null
+                AppLog.w("Audit", "display audit save picker failed")
+                Toast.makeText(this, R.string.audit_save_failed, Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    private fun handleAuditSaveResult(uri: Uri?) {
+        val text = auditPendingSaveText
+        auditPendingSaveText = null
+        if (uri == null || text == null) return
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = contentResolver.openOutputStream(uri, "w")
+                        ?: error("no output stream")
+                    stream.use { it.write(bytes) }
+                }.isSuccess
+            }
+            if (saved) {
+                AppLog.i("Audit", "display audit log saved bytes=${bytes.size}")
+                Toast.makeText(this@MainActivity, R.string.audit_saved, Toast.LENGTH_SHORT).show()
+            } else {
+                AppLog.w("Audit", "display audit log save failed")
+                Toast.makeText(this@MainActivity, R.string.audit_save_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- logs & helpers
 
     private fun showLogsDialog() {
@@ -2737,6 +3002,8 @@ class MainActivity : AppCompatActivity() {
         private const val STARTUP_NETWORK_POLL_MS = 200L
         private const val IMMERSIVE_REHIDE_MS = 750L
         private const val SLIDES_POLL_MS = 500L
+        private const val AUDIT_POLL_MS = 4000L
+        private const val AUDIT_MAX_EVENTS = 300
         private const val SLIDES_FIRST_DELAY_MS = 300L
         private const val SWIPE_MIN_PX = 60f
         private const val PDF_RENDER_MAX_DIM = 1600

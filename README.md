@@ -47,7 +47,11 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   falls back to the same black square with the white headphones icon at `/<token>/art`.
   For **audio-only HLS** (which Chromecast would show as a black screen), the proxy wraps each
   segment in a video track with the source logo (or the headphones fallback), so the TV shows
-  it while the audio plays.
+  it while the audio plays. Audio-only Google Cast speakers use the same Default Media
+  Receiver (`CC1AD845`) path as Chromecast. Sonos speakers are discovered through UPnP
+  (SSDP `ZonePlayer` search plus the embedded MediaRenderer AVTransport service) and appear
+  in the DLNA list as `Sonos · <model>`; casting, playback control, and the stop/block guard
+  reuse the DLNA backend, with no Sonos account, cloud API, or extra library.
 - **Cast to several displays at once** — On **Cast options**, tap any number of Chromecast and
   DLNA displays (the list shows check marks and a **Cast to N displays** button), then cast one
   stream to all of them. **Whole web page** and **Slides or PDF** pickers also accept several
@@ -107,9 +111,22 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   1280x720 black image with the white broadcast-tower logo, "Cast to All", "Test image", and
   "If you can see this, casting works."; the warning image is a 1280x720 black image with an
   outlined box, exclamation icon, **WARNING**, and the warning text naming the Wi-Fi network.
-  Below the card are the scan status, the display rows (each with icon **Test image** and
-  **Warning** buttons), and **Scan again**. Chromecast paths are verified; the same image path
-  is attempted for AirPlay and DLNA (untested).
+  **Audit displays** in the card opens the read-only display audit dialog (see **Display
+  audit**). Below the card are the scan status, the display rows (each with icon **Test
+  image** and **Warning** buttons), and **Scan again**. Chromecast paths are verified; the
+  same image path is attempted for AirPlay and DLNA (untested).
+- **Display audit (read-only)** — On **Check this network**, tap **Audit displays** to open a
+  dialog that checks every listed display now and every 4 seconds while the dialog is open
+  and the app is in the foreground. It shows each display's current state (Idle, Playing,
+  Paused, Loading, App running, error, or unavailable) with the receiver app, title, content
+  type, and URL without query string or fragment, plus a timestamped change log (up to 300
+  events). Chromecast uses a short CASTV2 read-only status probe (never STOP, LAUNCH, or
+  LOAD); DLNA and Sonos use AVTransport `GetTransportInfo` and `GetMediaInfo`; AirPlay shows
+  status as unavailable unless this app is casting to it. **Pause watching** / **Watch
+  displays** stops or resumes checks, and **Save log** writes a `cast-audit-YYYYMMDD-HHMMSS.txt`
+  report through the system document picker. Polling stops when the app goes to the
+  background and resumes on return. Logs omit query strings, fragments, cookies, PINs, and
+  media data; local proxy path tokens are shown only as `<token>`.
 - **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
   `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
   icon, top bar, and test image. The main screen footer shows "Logo: Denali Design · MIT · via
@@ -196,6 +213,17 @@ stops and posts a **Cast service failed** notification. Turning the service off 
 the displays once with stop commands and shows any displays it could not clear. AirPlay
 displays are not supported by these actions and are reported as failed. The service guards only
 the displays captured at start; displays that appear later are not added.
+
+To audit what is on each display, tap **Audit displays** in the **All displays** card. The
+**Display audit** dialog checks every listed display once now and then every 4 seconds while
+it is open in the foreground. It shows **CURRENT STATES** with each display's state, receiver
+app, title, MIME type, and URL (without query or fragment), and an **ACTIVITY LOG** with a
+timestamped line for the first check and each change (for example a display starting or
+stopping playback). Tap **Pause watching** to stop checks and **Watch displays** to resume.
+Tap **Save log** to save `cast-audit-YYYYMMDD-HHMMSS.txt` through the Android document picker.
+The audit never sends stop, launch, load, or other change commands. Leave the dialog with
+**Close**; polling also pauses while the app is in the background and resumes when you
+return.
 
 ## Known limitations
 
@@ -306,6 +334,28 @@ the displays captured at start; displays that appear later are not added.
   in device testing; the in-app turn-off button was. DLNA and AirPlay guard paths are untested
   on real receivers, and the wrong-app STOP branch in block mode was not observed on the test
   TV (its app launches were cancelled or stopped and the blocked image was restored).
+- **Display audit:** read-only and best effort. It sees only displays that normal discovery
+  finds (Chromecast via Google Play Services/mDNS, AirPlay and DLNA via airkast/SSDP).
+  Chromecast detail comes from a short CASTV2 probe: the Default Media Receiver reports
+  player state, title, MIME type, and content URL; other receiver apps show the app name and
+  receiver-supplied status text only. DLNA/Sonos title and URL depend on the renderer's
+  `GetMediaInfo` reply (some renderers omit it). AirPlay is bound to the sender's encrypted
+  session, so other senders' AirPlay content is reported as status unavailable; the app only
+  reports its own active AirPlay cast. Each open audit dialog adds a read-only status request
+  to every listed display every 4 seconds; pause or close it when not needed. The saved log
+  lists current states plus changed states (not every unchanged poll) and keeps at most 300
+  log events. Chromecast audit was verified on two Chromecast TVs; the DLNA/Sonos and AirPlay
+  audit paths are untested on real receivers.
+- **Sonos and other audio-only receivers:** Sonos support uses local UPnP discovery
+  (`urn:schemas-upnp-org:device:ZonePlayer:1`, port 1400) and the existing DLNA AVTransport
+  controls; it does not use a Sonos account, cloud API, queue/group management, or Sonos
+  pairing. SSDP must pass on the LAN (guest Wi-Fi, client isolation, or VPNs can block it).
+  Sonos discovery and casting are covered by unit tests with a sample ZonePlayer device
+  description only; no Sonos hardware, DLNA renderer, or audio-only Google Cast speaker was
+  on the test LAN, so those playback paths are untested on real hardware. Google Cast
+  audio-only speakers use the same Default Media Receiver (`CC1AD845`) path as Chromecast;
+  modern Sonos models that advertise AirPlay 2 can also appear through the existing AirPlay
+  discovery path (untested).
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3) showing the headphones artwork, and on Basement TV
   for source favicon artwork (page icon, `favicon.ico`, and audio-only HLS wrapper frames;

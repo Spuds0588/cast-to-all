@@ -257,6 +257,95 @@ class CastManager(private val app: CastToAllApp) {
     suspend fun guardDlnaDevice(device: CastDevice, blockMedia: CastMedia?): DlnaGuardResult =
         dlnaBackend.guardOnce(device, blockMedia)
 
+    /** Read-only audit of what each discovered display is showing. */
+    suspend fun auditDevices(devices: List<CastDevice>): List<DisplayAuditSnapshot> =
+        coroutineScope {
+            devices.map { device ->
+                async(Dispatchers.IO) { auditDevice(device) }
+            }.awaitAll()
+        }
+
+    private suspend fun auditDevice(device: CastDevice): DisplayAuditSnapshot =
+        when (device.protocol) {
+            CastProtocol.GOOGLE_CAST -> {
+                val found = castV2Discovery.find(device)
+                if (found == null) {
+                    DisplayAuditSnapshot(
+                        device = device,
+                        ok = false,
+                        state = "error",
+                        error = app.getString(
+                            R.string.error_cast_not_on_network,
+                            device.name,
+                        ),
+                    )
+                } else {
+                    castV2AuditSnapshot(app, device, found.host, found.port)()
+                }
+            }
+            CastProtocol.DLNA -> {
+                val result = dlnaBackend.inspectDevice(device)
+                if (!result.ok) {
+                    DisplayAuditSnapshot(
+                        device = device,
+                        ok = false,
+                        state = "error",
+                        error = result.error
+                            ?: app.getString(R.string.error_display_no_response),
+                    )
+                } else {
+                    val state = when (result.transportState) {
+                        "PLAYING" -> "playing"
+                        "PAUSED_PLAYBACK", "PAUSED" -> "paused"
+                        "TRANSITIONING" -> "loading"
+                        else -> "idle"
+                    }
+                    DisplayAuditSnapshot(
+                        device = device,
+                        ok = true,
+                        state = state,
+                        title = AuditFormat.cleanText(result.title),
+                        url = AuditFormat.safeUrl(result.uri),
+                        note = if (result.mediaInfoAvailable) {
+                            null
+                        } else {
+                            app.getString(R.string.audit_media_unavailable)
+                        },
+                    )
+                }
+            }
+            CastProtocol.AIRPLAY -> {
+                val active = actives.value.firstOrNull { activeCast ->
+                    activeCast.protocol == CastProtocol.AIRPLAY &&
+                        ((device.id.isNotBlank() && activeCast.device.id == device.id) ||
+                            activeCast.device.name == device.name)
+                }
+                if (active == null) {
+                    DisplayAuditSnapshot(
+                        device = device,
+                        ok = true,
+                        state = "unknown",
+                        note = app.getString(R.string.audit_airplay_unknown),
+                    )
+                } else {
+                    DisplayAuditSnapshot(
+                        device = device,
+                        ok = active.status != PlaybackStatus.ERROR,
+                        state = when (active.status) {
+                            PlaybackStatus.PLAYING -> "playing"
+                            PlaybackStatus.PAUSED -> "paused"
+                            PlaybackStatus.CONNECTING, PlaybackStatus.LOADING -> "loading"
+                            PlaybackStatus.ERROR -> "error"
+                            PlaybackStatus.IDLE -> "idle"
+                        },
+                        title = AuditFormat.cleanText(active.mediaTitle),
+                        note = app.getString(R.string.audit_airplay_active),
+                        error = active.error,
+                    )
+                }
+            }
+        }
+
     /**
      * One-shot stop or block pass over [destinations]. Used to clear displays when the user turns
      * off the cast guard service; it is not the persistent guard itself.

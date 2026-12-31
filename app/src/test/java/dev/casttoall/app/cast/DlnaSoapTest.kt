@@ -78,6 +78,16 @@ class DlnaSoapTest {
         val xml = "<CurrentURI>http://192.168.1.2:8080/img?a=1&amp;b=2</CurrentURI>"
         assertEquals("http://192.168.1.2:8080/img?a=1&b=2", DlnaSoapParser.mediaUri(xml))
         assertNull(DlnaSoapParser.mediaUri("<xml/>"))
+    }
+
+    @Test
+    fun parsesMediaTitleFromPlainAndEscapedDidl() {
+        val plain = "<CurrentURIMetaData><DIDL-Lite><dc:title>Test song</dc:title></DIDL-Lite></CurrentURIMetaData>"
+        assertEquals("Test song", DlnaSoapParser.mediaTitle(plain))
+        val escaped = "<CurrentURIMetaData>&lt;DIDL-Lite&gt;&lt;dc:title&gt;Tom &amp;amp; Jerry&lt;/dc:title&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>"
+        assertEquals("Tom & Jerry", DlnaSoapParser.mediaTitle(escaped))
+        assertNull(DlnaSoapParser.mediaTitle("<xml/>"))
+        assertNull(DlnaSoapParser.mediaTitle(null))
         assertNull(DlnaSoapParser.mediaUri(null))
     }
 

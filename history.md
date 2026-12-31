@@ -3,6 +3,78 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 28: Display audit log + Sonos / audio-only casting support
+
+**User request:** see and generate a log of what is displayed or cast on each display on the
+network for whitehat work and security audits; also add audio-only streaming support, including
+Sonos or other libraries if easy, noting Google audio cast may already be supported.
+
+**Built:**
+- **`cast/DisplayAudit.kt` (new):** `AuditFormat.cleanText` (ISO control characters to spaces,
+  whitespace collapse, trim, length limit), `AuditFormat.safeUrl` (strip `?query`/`#fragment`,
+  replace local proxy token path segments `/<token>/(proxy|local|art|wrap|wraps|live|img)` with
+  `/<token>/`, bound to 140 chars), `DisplayAuditSnapshot` (`signature`, `summary`,
+  `reportBlock`), private read-only `CastV2Audit` (TLS device auth `0A00`, CONNECT, receiver
+  GET_STATUS; if Default Media Receiver `CC1AD845` is running, media GET_STATUS on its
+  transport; maps playback state, title/artist, content type, URL; other apps show app name and
+  status text; never sends STOP/LAUNCH/LOAD and never fetches media/artwork), and
+  `castV2AuditSnapshot` helper.
+- **Parsers/backends:** `CastV2KillSwitch.kt` parser gained app `displayName`/`statusText` and
+  media `contentType`/`title`/`artist`; `DlnaDeviceInfo` gained `manufacturer`, `deviceType`,
+  `isSonos`; `DlnaSoapParser.mediaTitle` reads `dc:title` from plain/escaped DIDL;
+  `DlnaBackend.inspectDevice` (AVTransport GetTransportInfo + GetMediaInfo) and
+  `DlnaInspectResult`; `CastManager.auditDevices` audits all discovered displays concurrently.
+  AirPlay audit reports only this app's active cast, otherwise unavailable with a note.
+- **UI:** new `Audit displays` button (`networkAuditButton`, `ic_log`) above the divider in the
+  All displays card; new `dialog_display_audit.xml` with status, Pause watching/Watch displays
+  button, selectable 11sp monospace text (CURRENT STATES + ACTIVITY LOG; max 300 events),
+  Close and Save log. Polls immediately and every 4 s while open/foreground; `onStop` pauses
+  polling and shows background status, `onStart` resumes if watching. Save log uses
+  `ActivityResultContracts.CreateDocument("text/plain")` named
+  `cast-audit-yyyyMMdd-HHmmss.txt`; logs AppLog module `Audit` (opened/changed/left/paused/
+  watching/closed/saved bytes) and refuses to save before the first check completes.
+- **Sonos / audio-only:** SSDP search adds `urn:schemas-upnp-org:device:ZonePlayer:1` and
+  parses manufacturer/deviceType plus the embedded MediaRenderer AVTransport control URL inside
+  the ZonePlayer description; Sonos detail is `Sonos · <model>`; casting/control/guard reuse
+  DLNA. Google Cast audio-only devices reuse Default Media Receiver `CC1AD845`. No new dependency
+  or Sonos account/cloud API (local UPnP only).
+- **Security fix during review:** the first device-run saved report showed the local proxy
+  token path in the audited URL. `AuditFormat.safeUrl` and `AppLog.safeUrl` now replace local
+  proxy path tokens with `<token>`; unit tests cover both.
+
+**Verified (S7 edge, API 26, debug APK, Session 28; casts Basement TV only; Guest Room TV
+received only read-only audit status queries, no cast/stop/block/load):**
+- 89 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23 warnings.
+- Card screenshot shows Audit displays; dialog screenshot shows both displays Idle and initial
+  activity lines; logs `Audit: display audit opened devices=2`, `Basement TV: Idle`, `Guest
+  Room TV: Idle`.
+- Direct audio test link `http://127.0.0.1:18080/media/audio.m4a` (test server + adb reverse)
+  cast to Basement TV via local proxy: `Cast: cast requested displays=1 google=1 airplay=0
+  dlna=0 mime=audio/mp4`, `CastV2: load media ... image=false mime=audio/mp4`, `Proxy: stream
+  206 ... len=739599`, `Cast: castv2 Basement TV status=PLAYING` (audio-only casting still
+  works). Audit showed `Basement TV: Playing · Default Media Receiver · "audio.m4a" ·
+  audio/mp4 · http://<host>/<token>/proxy`; after the 90 s clip ended it logged `Basement TV
+  changed: Idle · Default Media Receiver`.
+- Pause/Watch: status and button changed; logs `display audit paused`, `display audit
+  watching`. Save log opened DocumentsUI (`com.android.documentsui/.picker.PickActivity`),
+  SAVE wrote `cast-audit-<stamp>.txt` (579 bytes) to Downloads; log `Audit: display
+  audit log saved bytes=579`; file contents verified with header, CURRENT STATES, playing and
+  Idle lines, and no `?` query. Close logged `display audit closed events=3`; stopping cast from
+  the panel logged `Cast: castv2 stop all (1)` and `CastV2: stop requested <host>`.
+- Test notes: `uiautomator dump` sometimes failed while casting and left the previous
+  `/sdcard/window.xml` (delete before each dump). To return to the home screen while a cast keeps
+  running in `CastKeepAliveService`, start the launcher intent with flags `0x10008000`
+  (NEW_TASK|CLEAR_TASK); force-stopping would end the cast.
+
+**Not verified:** real Sonos, DLNA renderer, or AirPlay receiver (none on test LAN; parser and
+SOAP unit tests only); audio-only Google Cast speaker hardware; audit background pause/resume
+UI on device; audit error/`left the network` branches on device; saving the redacted report was
+covered by unit tests but not re-run on the device after the token-redaction change.
+
+**Cleanup:** stopped cast and force-stopped debug app; restored `stay_on_while_plugged_in=0` and
+`user_rotation=0`; removed adb reverse; deleted saved audit test file, `/sdcard/window.xml`, and
+`/tmp/cta_*`; confirmed Emby pid 6477 alive and phone port 8099 closed.
+
 ## 2026-12-31 — Session 27: Running stop/block cast guard service
 
 **User request:** make stop/block casting act as a running service that keeps blocking new cast

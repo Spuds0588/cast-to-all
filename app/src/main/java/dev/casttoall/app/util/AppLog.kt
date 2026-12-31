@@ -44,11 +44,17 @@ object AppLog {
 
     fun clear() = synchronized(lock) { lines.clear() }
 
-    /** URL safe for logs: scheme://host/path only, no query or fragment, truncated. */
+    /** URL safe for logs: scheme://host/path only, no query, fragment, or local proxy token. */
     fun safeUrl(url: String): String {
         val noQuery = url.substringBefore('?').substringBefore('#')
-        return if (noQuery.length > MAX_URL_LOG) noQuery.take(MAX_URL_LOG) + "…" else noQuery
+        val redacted = PROXY_TOKEN_PATH.replace(noQuery) { match ->
+            "${match.groupValues[1]}/<token>/${match.groupValues[2]}"
+        }
+        return if (redacted.length > MAX_URL_LOG) redacted.take(MAX_URL_LOG) + "…" else redacted
     }
+
+    private val PROXY_TOKEN_PATH =
+        Regex("""^(https?://[^/]+)/[^/]+/(proxy|local|art|wrap|wraps|live|img)(?=/|$)""")
 
     /** Header summary with presence and lengths only. Never includes header values. */
     fun headerSummary(headers: Map<String, String>): String {

@@ -1331,12 +1331,90 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   displays guarded at once; partial-failure UI with real mixed displays; displaying new
   displays after start (not added by design).
 
+## 3p. Display Audit Log + Sonos / Audio-Only Casting (Session 28, verified on Chromecast)
+
+- **Audit model (`cast/DisplayAudit.kt`, new):** `AuditFormat.cleanText` (maps ISO control
+  characters to spaces, collapses whitespace, trims, length limit), `AuditFormat.safeUrl`
+  (removes `?query` and `#fragment`, replaces the local proxy token path segment
+  `/<token>/(proxy|local|art|wrap|wraps|live|img)` with `/<token>/`, truncates to 140),
+  `DisplayAuditSnapshot` (`device, ok, state, appName, appId, title, contentType, url, note,
+  error`) with `signature()`, `summary()`, `reportBlock()`. `AppLog.safeUrl` now applies the
+  same proxy-token redaction so logs never show the per-session random path token.
+- **Chromecast probe:** private `CastV2Audit` in `DisplayAudit.kt` opens TLS port 8009,
+  device auth `0A00`, CONNECT + receiver `GET_STATUS`; selects `CC1AD845` (Default Media
+  Receiver) or the first app; other apps return state `app` with displayName/statusText;
+  for DMR connects to `transportId ?: sessionId` and sends media `GET_STATUS`; maps
+  PLAYING/PAUSED/BUFFERING/LOADING/IDLE to playing/paused/buffering/loading/idle; title from
+  metadata title/artist else app statusText; contentType and contentId sanitized; timeouts
+  2.5 s auth, 3 s receiver, 2.5 s media with 250 ms read slices. Read-only: never sends
+  STOP, LAUNCH or LOAD and never fetches media or artwork. `CastV2ReceiverStatus` parser
+  gained `AppSession.displayName`/`statusText` and `MediaEvent.contentType`/`title`/`artist`.
+- **DLNA/Sonos probe:** `DlnaBackend.inspectDevice` sends AVTransport `GetTransportInfo` and
+  `GetMediaInfo` (read-only), maps transport state, returns `DlnaInspectResult` with title
+  from `DlnaSoapParser.mediaTitle` (parses `dc:title` from plain or escaped DIDL, including
+  double-escaped titles). `CastManager.auditDevices` runs per-device probes concurrently on
+  IO; missing discovery answers and probe exceptions become error snapshots. AirPlay audit
+  only reads `CastManager.actives` (the app's own cast) else state `unknown` + note; it sends
+  no AirPlay probe.
+- **UI/lifecycle (`MainActivity`, `res/layout/dialog_display_audit.xml`,
+  `res/layout/activity_main.xml`, strings):** `networkAuditButton` (`Audit displays`, `ic_log`)
+  sits above the card divider. `showDisplayAuditDialog` snapshots `discoveryUi.devices`, opens
+  a `Display audit` AlertDialog with status, Pause watching / Watch displays button,
+  selectable 11sp monospace text (CURRENT STATES + ACTIVITY LOG), Close and Save log. Polls
+  immediately then every `AUDIT_POLL_MS=4000` in `lifecycleScope` while the dialog is open and
+  watched; AppLog module `Audit` records `display audit opened devices=N`, initial
+  `<name>: <summary>`, `<name> changed: <summary>`, `<name> left the network`,
+  `display audit paused|watching`, `display audit closed events=N`, and
+  `display audit log saved bytes=N`. Keeps at most `AUDIT_MAX_EVENTS=300` lines per activity
+  (not persisted across process death). `onStop` cancels polling, sets
+  `auditPausedByBackground` and shows the background status; `onStart` restarts polling when
+  watching. **Save log** uses `ActivityResultContracts.CreateDocument("text/plain")` with
+  `cast-audit-yyyyMMdd-HHmmss.txt`; the report has title, generated time, display count, note
+  (URLs omit query/fragment; no cookies or tokens), CURRENT STATES report blocks, and
+  ACTIVITY LOG lines; it refuses with the checking toast when there are no snapshots/events.
+- **Sonos:** SSDP now sends `urn:schemas-upnp-org:device:MediaRenderer:1`,
+  `urn:schemas-upnp-org:device:ZonePlayer:1`, and `ssdp:all`. `DlnaDeviceInfo` gained
+  `manufacturer`, `deviceType`, and `isSonos` (ZonePlayer deviceType or Sonos manufacturer);
+  Sonos devices are labelled `Sonos · <model>` (guard/log label `Sonos <model>`). The device
+  description parser finds the embedded MediaRenderer AVTransport service inside a ZonePlayer
+  `<deviceList>` and resolves its controlURL against the description location. Casting,
+  control, and guard reuse the existing DLNA backend; no new library, Sonos account, cloud
+  API, grouping, or queue management. Audio-only Google Cast speakers already use the same
+  `CC1AD845` Default Media Receiver path as Chromecast.
+- **Verified (S7 edge, API 26, debug APK, Session 28; casts only to Basement TV; Guest Room TV
+  received only read-only audit status requests, never cast/stop/block/load commands):**
+  89 unit tests / 0 failures (new `DisplayAuditTest`, `DlnaSoapTest.mediaTitle`, Sonos
+  ZonePlayer parser test); `assembleDebug` OK; lint 0 errors / 23 warnings. Card and dialog
+  screenshots viewed; audit idle logs `display audit opened devices=2`, `Basement TV: Idle`,
+  `Guest Room TV: Idle`. Direct audio link (`audio.m4a`, `audio/mp4`, via proxy) to Basement
+  TV logged `Cast: cast requested displays=1 ... mime=audio/mp4`, `CastV2: load media ...
+  image=false mime=audio/mp4`, `Proxy: stream 206 ...`, `Cast: castv2 Basement TV
+  status=PLAYING`; audit logged `Basement TV: Playing · Default Media Receiver · "audio.m4a"
+  · audio/mp4 · http://<host>/<token>/proxy` and then `Basement TV changed: Idle · Default
+  Media Receiver` after the 90 s clip ended. Pause/Watch toggled UI status/button and logged
+  `display audit paused` / `display audit watching`. Save log via DocumentsUI
+  (`com.android.documentsui/.picker.PickActivity`) wrote a 579-byte
+  `cast-audit-<stamp>.txt` in Downloads (`display audit log saved bytes=579`); contents
+  verified: header, current states, playing and Idle change lines, no query string. Closed
+  dialog logged `display audit closed events=3`; stopping the cast logged `Cast: castv2 stop
+  all (1)` and `CastV2: stop requested <host>`. Finding: the saved report from the pre-fix
+  device build contained the raw local proxy token path; `AuditFormat.safeUrl` and
+  `AppLog.safeUrl` now replace it with `<token>` (covered by unit tests).
+- **Not verified:** real Sonos, DLNA renderer, or AirPlay receiver (none on the test LAN;
+  Sonos/AirPlay/DLNA paths are unit-tested or sample-description-tested only); audio-only
+  Google Cast hardware; background pause/resume UI on device (`onStop`/`onStart` logic is
+  implemented but was not exercised); audit error and `left the network` branches on device;
+  save-log with the redacted token was not re-run on device after the token-redaction change.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
 - Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `CastV2`, `AirPlay`, `DLNA`, `PageCast`,
-  `ScreenShare`. Format: `CastToAll:<Module>`. Source artwork logs host names, dimensions, ids
+  `ScreenShare`, `Audit`. Format: `CastToAll:<Module>`.
+- `AppLog.safeUrl` and `AuditFormat.safeUrl` remove query strings and fragments and replace
+  local proxy token path segments with `<token>`; display audit logs/saved reports never
+  include raw proxy tokens, cookies, PINs, or media data. Source artwork logs host names, dimensions, ids
   and byte counts only (never page/icon query strings or tokens). Network check uses existing modules (`Cast` for
   rescan/status, `Ingress` for `wizard step=network`, `PageCast` for test/warning image logs);
   test/warning image logs include byte counts only, never image data or proxy tokens.

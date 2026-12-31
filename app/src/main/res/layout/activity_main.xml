@@ -591,6 +591,19 @@
                         app:iconSize="16dp"
                         app:iconTint="@color/black" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkAuditButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/network_audit_button"
+                        app:icon="@drawable/ic_log"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/white" />
+
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"

@@ -371,6 +371,44 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 16 — Display audit log + Sonos / audio-only support (done, Session 28)
+
+- [x] **Display audit model (`cast/DisplayAudit.kt`):** `AuditFormat.cleanText`,
+      `AuditFormat.safeUrl` (strip query/fragment, redact local proxy token path to
+      `<token>`), `DisplayAuditSnapshot` (`signature`, `summary`, `reportBlock`), private
+      read-only `CastV2Audit` probe (TLS auth + receiver GET_STATUS; DMR media GET_STATUS;
+      never STOP/LAUNCH/LOAD or media/artwork fetch), `castV2AuditSnapshot`. Shared redaction
+      also added to `AppLog.safeUrl`.
+- [x] **Other protocols:** `DlnaBackend.inspectDevice` uses AVTransport GetTransportInfo and
+      GetMediaInfo; `DlnaSoapParser.mediaTitle` reads `dc:title` from plain/escaped DIDL;
+      `CastManager.auditDevices` audits devices concurrently. AirPlay reports only the app's
+      own active cast, otherwise status unavailable (no probe).
+- [x] **Audit UI:** `Audit displays` button (`networkAuditButton`) in the All displays card
+      opens `Display audit` dialog (`dialog_display_audit.xml`) with CURRENT STATES,
+      timestamped ACTIVITY LOG (max 300 events), Pause watching/Watch displays, Close, and
+      Save log (SAF `CreateDocument("text/plain")`, `cast-audit-yyyyMMdd-HHmmss.txt`). Polls
+      now and every 4 s while open/foreground; stops on background and resumes on start.
+      AppLog module `Audit`.
+- [x] **Sonos / audio-only:** SSDP also searches `ZonePlayer:1`; parser reads manufacturer,
+      deviceType, embedded MediaRenderer AVTransport control URL; labels `Sonos · <model>`;
+      casting/control/guard reuse DLNA backend. Google Cast audio-only speakers reuse the
+      `CC1AD845` Default Media Receiver path. No new library, account, or cloud API.
+- [x] **Checks:** 89 unit tests / 0 failures (new DisplayAuditTest, DlnaSoap mediaTitle,
+      Sonos ZonePlayer description test); `assembleDebug` OK; lint 0 errors / 23 warnings.
+- [x] **Verified on S7 edge (debug APK, Session 28; Basement TV cast only; Guest Room TV got
+      read-only audit status requests only):** audit dialog opened for 2 displays (both Idle);
+      direct `audio.m4a` cast played on Basement TV via proxy (`audio/mp4`, `PLAYING`); audit
+      showed `Playing · Default Media Receiver · "audio.m4a" · audio/mp4 · <proxy URL>` then
+      logged change to Idle when the 90 s clip ended; Pause/Watch UI and logs verified; Save
+      log via DocumentsUI wrote a 579-byte report with current states, activity log, and no
+      query string; dialog close and cast stop logged cleanly. Saved file from pre-fix build
+      exposed the local proxy token path; redaction added to `AuditFormat.safeUrl` and
+      `AppLog.safeUrl` and unit-tested.
+- [ ] **Not verified:** real Sonos, DLNA renderer, or AirPlay receiver (none on test LAN;
+      unit/sample parser tests only); audio-only Google Cast speaker hardware; audit
+      background pause/resume UI on device; `left the network` and error branches on device;
+      save-log after token redaction was not re-run on device.
+
 ## Phase 15 — Persistent stop/block cast guard service (done, Session 27)
 
 - [x] **Running service:** **Stop all casts** / **Block all displays** now start a foreground

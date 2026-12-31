@@ -121,7 +121,7 @@ class DlnaBackend(context: Context) : CastBackend {
             }
             ssdpSocket = socket
             val group = InetAddress.getByName(SSDP_ADDRESS)
-            for (target in listOf(SEARCH_MEDIA_RENDERER, "ssdp:all")) {
+            for (target in listOf(SEARCH_MEDIA_RENDERER, SEARCH_SONOS_ZONEPLAYER, "ssdp:all")) {
                 val message = mSearch(target).toByteArray(Charsets.UTF_8)
                 runCatching { socket.send(DatagramPacket(message, message.size, group, SSDP_PORT)) }
             }
@@ -153,16 +153,26 @@ class DlnaBackend(context: Context) : CastBackend {
                 async {
                     val info = fetchDeviceInfo(location) ?: return@async
                     val id = info.udn ?: location
+                    val detail = if (info.isSonos) {
+                        listOfNotNull("Sonos", info.modelName).distinct().joinToString(" · ")
+                    } else {
+                        listOfNotNull(info.modelName, "DLNA").distinct().joinToString(" · ")
+                    }
                     val device = CastDevice(
                         id = id,
                         name = info.friendlyName,
-                        detail = listOfNotNull(info.modelName, "DLNA").distinct().joinToString(" · "),
+                        detail = detail,
                         protocol = CastProtocol.DLNA,
                     )
                     renderers[id] = Renderer(device, info.controlUrl)
+                    val modelLabel = if (info.isSonos) {
+                        listOfNotNull("Sonos", info.modelName).joinToString(" ")
+                    } else {
+                        info.modelName ?: "unknown model"
+                    }
                     AppLog.i(
                         "DLNA",
-                        "renderer found: ${info.friendlyName} (${info.modelName ?: "unknown model"}) " +
+                        "renderer found: ${info.friendlyName} ($modelLabel) " +
                             "control=${AppLog.safeUrl(info.controlUrl)}",
                     )
                 }
@@ -322,6 +332,30 @@ class DlnaBackend(context: Context) : CastBackend {
             }
         }
     }
+
+    /** Read-only transport and media check for the display audit log. */
+    suspend fun inspectDevice(device: CastDevice): DlnaInspectResult =
+        withContext(Dispatchers.IO) {
+            val renderer = synchronized(renderers) { renderers[device.id] }
+                ?: return@withContext DlnaInspectResult(
+                    ok = false,
+                    error = appContext.getString(R.string.error_cast_not_on_network, device.name),
+                )
+            val info = soap(renderer.controlUrl, "GetTransportInfo", DlnaSoap.getTransportInfo())
+            val transport = DlnaSoapParser.transportState(info)
+                ?: return@withContext DlnaInspectResult(
+                    ok = false,
+                    error = appContext.getString(R.string.error_display_no_response),
+                )
+            val mediaInfo = soap(renderer.controlUrl, "GetMediaInfo", DlnaSoap.getMediaInfo())
+            DlnaInspectResult(
+                ok = true,
+                transportState = transport,
+                title = DlnaSoapParser.mediaTitle(mediaInfo),
+                uri = DlnaSoapParser.mediaUri(mediaInfo),
+                mediaInfoAvailable = mediaInfo != null,
+            )
+        }
 
     /**
      * One guard check for a DLNA renderer: stops active playback (STOP mode) or keeps the
@@ -579,6 +613,7 @@ class DlnaBackend(context: Context) : CastBackend {
         private const val SSDP_ADDRESS = "239.255.255.250"
         private const val SSDP_PORT = 1900
         private const val SEARCH_MEDIA_RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1"
+        private const val SEARCH_SONOS_ZONEPLAYER = "urn:schemas-upnp-org:device:ZonePlayer:1"
         private const val SSDP_WAIT_MS = 3200L
         private const val SSDP_POLL_MS = 300
         private const val SCAN_INTERVAL_MS = 7000L
@@ -599,5 +634,14 @@ data class DlnaStopResult(
 data class DlnaGuardResult(
     val ok: Boolean,
     val changed: Boolean,
+    val error: String? = null,
+)
+
+data class DlnaInspectResult(
+    val ok: Boolean,
+    val transportState: String? = null,
+    val title: String? = null,
+    val uri: String? = null,
+    val mediaInfoAvailable: Boolean = false,
     val error: String? = null,
 )

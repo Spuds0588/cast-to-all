@@ -17,13 +17,22 @@ import javax.net.ssl.X509TrustManager
 
 /** Pure parsers for Chromecast RECEIVER_STATUS and MEDIA_STATUS payloads. */
 object CastV2ReceiverStatus {
-    data class AppSession(val appId: String, val sessionId: String, val transportId: String?)
+    data class AppSession(
+        val appId: String,
+        val sessionId: String,
+        val transportId: String?,
+        val displayName: String? = null,
+        val statusText: String? = null,
+    )
 
     data class MediaEvent(
         val type: String,
         val contentId: String? = null,
         val playerState: String? = null,
         val idleReason: String? = null,
+        val contentType: String? = null,
+        val title: String? = null,
+        val artist: String? = null,
     )
 
     fun apps(receiverStatusPayload: String): List<AppSession> {
@@ -38,7 +47,9 @@ object CastV2ReceiverStatus {
             val sessionId = app.optString("sessionId")
             if (sessionId.isBlank()) continue
             val transportId = app.optString("transportId").takeIf { it.isNotBlank() }
-            out.add(AppSession(appId, sessionId, transportId))
+            val displayName = app.optString("displayName").takeIf { it.isNotBlank() }
+            val statusText = app.optString("statusText").takeIf { it.isNotBlank() }
+            out.add(AppSession(appId, sessionId, transportId, displayName, statusText))
         }
         return out
     }
@@ -51,11 +62,15 @@ object CastV2ReceiverStatus {
         val first = statuses?.optJSONObject(0)
             ?: return MediaEvent(type, playerState = "IDLE", idleReason = "NO_STATUS")
         val media = first.optJSONObject("media")
+        val metadata = media?.optJSONObject("metadata")
         return MediaEvent(
             type = type,
             contentId = media?.optString("contentId")?.takeIf { it.isNotBlank() },
             playerState = first.optString("playerState").takeIf { it.isNotBlank() },
             idleReason = first.optString("idleReason").takeIf { it.isNotBlank() },
+            contentType = media?.optString("contentType")?.takeIf { it.isNotBlank() },
+            title = metadata?.optString("title")?.takeIf { it.isNotBlank() },
+            artist = metadata?.optString("artist")?.takeIf { it.isNotBlank() },
         )
     }
 }
