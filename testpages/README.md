@@ -75,7 +75,7 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 1. Start the server and run `adb reverse tcp:8099 tcp:8099`.
 2. Share `http://127.0.0.1:8099/pages/vip.html` to Cast to All. The hidden WebView is
    redirected to `/login`; no streams are found yet.
-3. Tap the **Sign in** icon in the app top bar. The sign-in overlay loads the page.
+3. Tap **Sign in to page** in the Choose a video step. The sign-in overlay loads the page.
 4. Enter `demo` / `demo123` and tap **Sign in** on the page.
 5. Tap **Done** in the overlay. The app reloads the original page with the WebView's
    session cookie, finds the protected HLS + MP4, and the proxy sends the cookie upstream.
@@ -91,8 +91,9 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 2. Cast one with **Proxy** to a Chromecast. The TV shows a black screen with a white audio
    icon: the receiver fetches artwork from `http://<phone-ip>:<port>/<token>/art`, which is
    generated on the phone (no external image). Logs show `stream 200 ... audio.m4a` (or `.mp3`).
-3. Local audio: copy `testpages/media/audio.mp3` (or `.m4a`) to the phone, use **File**, and
-   cast it. Local audio is served by the proxy with the same generated artwork.
+3. Local audio: copy `testpages/media/audio.mp3` (or `.m4a`) to the phone, choose **Local
+   file** on the start screen, pick it, and cast it from **Cast options**. Local audio is
+   served by the proxy with the same generated artwork.
 4. `audio-hls.html` tests audio-only HLS: the proxy detects it is audio-only and serves a wrapped
    playlist; each segment is the AAC audio muxed with a still H.264 video track (black screen,
    white headphones icon). Logs show `audio HLS probe audioOnly=true`, `wrapped audio HLS
@@ -106,8 +107,8 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 
 1. Share `http://127.0.0.1:8099/pages/slides.html`. The page has no media streams; it shows
    slide 1 of 5 with **Previous** / **Next** buttons.
-2. Tap **Cast page** in the top bar. A landscape preview overlay opens with the page,
-   **Cancel** and **Cast**.
+2. Tap **Cast page** in the Web page or link step (or in `Choose a video` after sharing the
+   page). A landscape preview overlay opens with the page, **Cancel** and **Cast**.
 3. Tap **Cast**, pick a Chromecast. No screen-capture consent dialog appears.
 4. After a few seconds the TV shows the page. Expected logs: `slide cast requested`,
    `image channel created`, `slide cast channel ready`, `slide sent gen=1 bytes=...`,
@@ -129,8 +130,8 @@ phone (Android 8) records the microphone because system audio capture needs Andr
 
 1. Keep a moving page ready in the phone browser: open
    `http://127.0.0.1:8099/pages/slideshow.html` in Chrome (the clock changes twice per second).
-2. In Cast to All, tap **Share screen** in the top bar. Pick a Chromecast from the sheet
-   ("Cast “Screen share”").
+2. In Cast to All, choose **Share screen** on the start screen, then tap a Chromecast under
+   **Cast to** ("Screen share" / "Whole screen with audio").
 3. Allow microphone/audio access when asked, then accept the screen-capture consent dialog.
    The status reads "Sharing the screen to <device>..." and the "Sharing screen" notification
    has a **Stop** action.

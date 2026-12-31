@@ -8,9 +8,15 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## What it does
 
+- **Three-step wizard** — Normal launch starts with your casting sources as buttons (Web page
+  or link, Local file, Share screen). After you choose a source and a stream/file, the app moves
+  on to cast options and the list of cast locations. When you share a link or file to the app,
+  the source step is skipped: a page link opens the stream picker (`Choose a video`), and a
+  direct media link or shared file goes straight to cast options and locations.
 - **Share sheet ingress** — Share a page link from Chrome, Firefox, Brave, or any app with a
   browser; Cast to All sniffs the page for streams. Share a local video or audio file directly.
-- **URL bar and file picker** — Paste a video page or stream URL, or pick a local file.
+- **URL bar and file picker** — Paste a video page or stream URL or pick a local file from the
+  Web page or link / Local file source steps.
 - **Stream sniffer** — A hidden WebView loads the page, watches network requests, and lists
   detected streams (`.m3u8`, `.mp4`, `.webm`, `.mkv`, `.mpd`, audio formats) without duplicates.
   Switch between Mobile and Desktop user agent per page.
@@ -26,7 +32,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   For **audio-only HLS** (which Chromecast would show as a black screen), the proxy wraps each
   segment in a video track with the same still headphones icon, so the TV shows the icon while
   the audio plays.
-- **Cast a web page to the TV** — Tap the page icon in the top bar to open a landscape preview
+- **Cast a web page to the TV** — In the Web page or link step (or after sharing a page link),
+  tap **Cast page** to open a landscape preview
   of the current page, then **Cast** and pick a Chromecast. The app sends a PNG image of the
   page to the TV and sends a new image whenever the page changes. No screen-capture prompt;
   good for slide decks and web pages shown as slides. Change slides on
@@ -35,8 +42,9 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   cast and return to the portrait main screen. Real web pages work: the preview loads the page
   in the app's WebView, casts it as a 1280x720 image, and sends a new image when you scroll or
   change slides. Page cast is Chromecast-only; for AirPlay or DLNA use Share screen.
-- **Share screen (live)** — The catch-all cast when no stream or page cast works. Tap the screen
-  icon in the top bar, pick a device, allow audio access, and accept the screen-capture prompt.
+- **Share screen (live)** — The catch-all cast when no stream or page cast works. Choose
+  **Share screen** on the start screen, pick a device from the Cast to list, allow audio access,
+  and accept the screen-capture prompt.
   The app mirrors the whole screen with `MediaProjection` and streams video + audio as live HLS
   through the local proxy at a steady rate (30 fps target, never under 27 fps; an on-device EGL
   renderer keeps frames flowing even when the screen is static). Android 10+ captures the
@@ -49,11 +57,13 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
     including PIN/password pairing prompts.
   - **DLNA/UPnP** — Universal fallback for older TVs, receivers, and projectors.
-- **Sign-in / session carryover** — For streams behind a login, tap the Sign in icon in the top
-  bar to open the page in a sign-in overlay, log in there, then tap Done. The page reloads with
+- **Sign-in / session carryover** — For streams behind a login, tap **Sign in to page** in the
+  Web page or link step (or shared-page view) to open the page in a sign-in overlay, log in
+  there, then tap Done. The page reloads with
   the WebView's session cookies, and the proxy sends them to the stream's host (never to other
   hosts such as CDNs).
-- **Open in another app** — One-tap handoff to VLC, MX Player, or any installed player.
+- **Open in another app** — One-tap handoff from the Cast options step to VLC, MX Player, or
+  any installed player.
 - **Background casting** — Casts keep running with a notification and Stop control while the app
   is in the background or the phone is locked.
 - **Diagnostics** — Structured logs with an in-app viewer and Copy button (cookies and secrets
@@ -67,18 +77,25 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## Usage
 
-1. Open a video page in your browser and tap **Share → Cast to All** (or paste a link / pick a
-   file in the app).
-2. Wait for the stream list to fill. Tap **Cast** on the stream you want.
-3. Pick a device from the sheet (Chromecast, AirPlay, or DLNA).
+1. Open the app normally and pick a source: **Web page or link**, **Local file**, or **Share
+   screen**. (Or share a video page or local file to Cast to All from another app: sharing a
+   page link skips straight to **Choose a video**, and a direct media link or shared file goes
+   straight to **Cast options**.)
+2. For a web page, paste the URL and tap the load button, then wait for the stream list to
+   fill and tap the stream card you want. For a local file, pick it in the file picker.
+3. On **Cast options**, check the selected item, switch **Proxy** / **Direct** if needed (or
+   **Open in another app**), then pick a location from **Cast to** (Chromecast, AirPlay, or
+   DLNA). For **Share screen**, just pick a device from **Cast to**.
 4. Control playback from the panel at the bottom. For AirPlay receivers that ask for a code,
    enter the PIN or password shown on the TV.
-5. If the page needs a login: tap the **Sign in** icon in the top bar, log in on the page, and
-   tap **Done**. The page reloads with your session and lists the protected streams.
+5. If the page needs a login: in the Web page or link step tap **Sign in to page**, log in on
+   the page, and tap **Done**. The page reloads with your session and lists the protected
+   streams.
 
-If a stream fails when proxied, try switching it to **Direct** (or the reverse).
+If a stream fails when proxied, go back to the stream and select it again to switch it to
+**Direct** (or the reverse).
 
-For audio, use the **File** button (or share an audio file to the app) to cast a local MP3, M4A,
+For audio, choose **Local file** (or share an audio file to the app) to cast a local MP3, M4A,
 or other supported audio file.
 
 ## Known limitations
@@ -95,7 +112,7 @@ or other supported audio file.
   Receiver does not play DASH: it fetches the manifest and then reports IDLE with error 4.
   HLS and MP4 streams play. AirPlay has no DASH support; DLNA DASH playback is untested.
 - Guest, hotel, and conference Wi-Fi often isolate clients (mDNS/SSDP blocked), and VPNs can block
-  local discovery. The device picker shows a hint when nothing is found.
+  local discovery. The Cast to list shows a hint when nothing is found.
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
 - **Audio-only HLS** is wrapped on the proxy: each audio segment is muxed with a still H.264
   video track (black screen, white headphones icon) and served as MPEG-TS, so Chromecast shows
@@ -179,7 +196,7 @@ limitations); the `blob:` page is not castable and lists no streams.
 ```
 app/src/main/java/dev/casttoall/app/
   CastToAllApp.kt        Process-wide airkast client/player, proxy, cast manager
-  MainActivity.kt        Ingress, sniffer UI, candidate list, now-playing panel, logs
+  MainActivity.kt        Wizard UI (source -> streams -> cast options/locations), ingress, sniffer, now-playing panel, logs
   sniffer/               Hidden WebView sniffer + MediaCandidate
   proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
   cast/                  CastManager, GoogleCastBackend, AirPlayBackend, DlnaBackend, services

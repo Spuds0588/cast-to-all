@@ -3,6 +3,127 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 16: Wizard UI (source → streams → cast options + locations; share-aware)
+
+**User direction:** refine the UI into a wizard. Normal launch shows casting source options as
+buttons; after choosing source + file, move to cast options and cast locations. When a source
+is shared to the app, hide the source-selection UI and focus on picking the video element, or
+go straight to cast locations.
+
+**Built:**
+- `activity_main.xml` rewritten: top bar is now back arrow (`navBackButton`, hidden when the
+  step has no back), dynamic `titleText` (`Cast to All` / `Web page or link` /
+  `Choose a video` / `Cast options`) and `logButton`. Removed the old top-bar `Sign in`,
+  `Cast page`, `Share screen` and `MediaRouteButton` (`castButton`). Global `statusText` sits
+  below the top bar and is hidden when blank (`setStatus("")` -> `GONE`).
+- **Step 1 SOURCE (`sourcePanel`):** heading `What do you want to cast?` + three full-width
+  source buttons `sourceWebButton` (Web page or link), `sourceFileButton` (Local file),
+  `sourceScreenButton` (Share screen); new style `Widget.CastToAll.Button.Source`.
+- **Step 2 WEB (`webPanel`):** URL row (`urlInput`, `loadUrlButton`) + UA row
+  (`uaMobileButton`/`uaDesktopButton`) hidden in share mode via `webUrlRow`/`webUaRow`;
+  `webSharedText` (`Shared page · <host>`) shown in share mode; `webActionsRow` with
+  `signInButton` (Sign in to page) + `pageCastButton` (Cast page), now Material buttons;
+  streams list. `item_candidate.xml` is now a clickable whole card (title, badge, audio icon,
+  chevron `candidateChevron` `›`, subtitle) — removed per-row Proxy/Direct/Open/Cast buttons.
+- **Step 3 CAST (`castPanel`):** selected summary card (`castSelectedTitle`,
+  `castSelectedSubtitle`, e.g. `Video · Web page · via local proxy`), **Cast options**
+  (`castProxyButton` / `castDirectButton` toggle + hint + `castOpenButton` Open in another app;
+  hidden for local files, where only Open in another app remains; hidden with the whole options
+  section for Screen share), and **Cast to** inline device list (`castDevicesContainer`,
+  `castDevicesStatus`) rendered from `castManager.discovery` with `ItemDeviceBinding` (row
+  layout copied from `DevicePickerSheet`). `DevicePickerSheet` now remains only for the
+  page-cast overlay Cast button. Screen share target shows `Screen share` / `Whole screen with
+  audio`.
+- Wizard state in `MainActivity.kt`: `WizardStep { SOURCE, WEB, CAST }`,
+  `CastTarget { Candidate(candidate), ScreenShare }`, `castBackStep`, `sharedWeb`,
+  `discoveryUi`; methods `showSourceStep()`, `showWebStep(share)`, `showCastStep(target, back)`,
+  `selectCandidate()`, `updateWizardChrome()`, `handleWizardBack()`, `renderCastTarget()`,
+  `renderCastDevices(ui)`, `onCastLocationPicked()`, `startScreenShareToDevice(device)`
+  (replaces `startScreenShareFlow` + sheet), `openSharedLocalFile()`. Back: `wizardBackCallback`
+  is registered before `pageCastBackCallback` (LIFO so the page-cast overlay wins); nav back
+  shown only when there is a previous step; CAST -> back step, WEB normal -> SOURCE, WEB shared
+  -> finish via system Back, SOURCE root -> system Back finishes.
+- **Ingress routing:** page URL share/VIEW -> `openUrl(url)` then `showWebStep(share = true)`
+  (title `Choose a video`, URL/UA rows hidden, `Shared page · <host>`, streams, no back arrow);
+  direct media URL share/VIEW -> clear candidates, `addDirectCandidate`, CAST step with
+  `back = null` (no back arrow); shared local file / VIEW content|file -> clear candidates,
+  `addLocalFile`, CAST step `back = null`; invalid shared text -> source step + invalid-link
+  status. Normal launch calls `showSourceStep()` then `handleIntent`. `openUrl` now clears all
+  candidates (was non-local only); direct hits show CAST with back = WEB. `addDirectCandidate`
+  and `addLocalFile` return the candidate; `sourceWebButton` drops any leftover local
+  candidate; `updateProxied` syncs `castTarget`; lifecycle collects `castManager.discovery`.
+- Strings: wizard labels/titles/empty/detected statuses updated (`N stream(s) detected. Tap a
+  stream to choose where to cast.`, `Stream ready. Choose where to cast.`, `Local file
+  ready.`); removed 7 unused old strings; added `ic_arrow_back.xml` and `candidate_chevron`;
+  fixed new lint HardcodedText/RtlSymmetry warnings.
+
+**Verified on S7 edge (API 26, Basement TV only; screenshots + UI dumps + logs; test server +
+`adb reverse`):**
+- **Normal launch:** source screen shows `What do you want to cast?` + 3 buttons, title
+  `Cast to All`, no back arrow, no status line. Screenshot clean/minimal.
+- **Web source:** tapping Web page or link shows title `Web page or link`, back arrow, URL/UA
+  rows, Sign in to page + Cast page, empty-streams text. Loaded
+  `http://127.0.0.1:8099/pages/multi.html` -> status `4 stream(s) detected. Tap a stream to
+  choose where to cast.`, 4 whole-card candidates (`sample.mp4`, `master.m3u8`, `audio.m4a`,
+  `index.m3u8`, badges, audio icon, chevrons, `4 found`). A Wikipedia article loaded
+  (`Page loaded. Looking for streams…`) but has no media tags, so no candidates (expected).
+- **Card -> CAST:** tapping `sample.mp4` shows `Cast options`, Selected `sample.mp4` /
+  `Video · Web page · via local proxy`, Proxy/Direct + hint + Open in another app, Cast to list
+  (`Basement TV`, `Guest Room TV`). Direct toggle updated the subtitle to
+  `Video · Web page · direct` and logged `candidate mode set: sample.mp4 proxied=false`;
+  Proxy restored `...via local proxy`/`proxied=true`.
+- **Cast stream:** first Basement TV tap hit a transient `session ended error=2156` (known
+  Cast SDK race after an earlier session); second tap connected, `load media mime=video/mp4`,
+  `load accepted by receiver`, state=2 PLAYING with advancing position; now-playing panel
+  `sample.mp4` / `Playing on Basement TV · Chromecast`, 0:08 / 0:30. Stop casting ->
+  `Cast stopped.` status, panel gone, `stop casting`, `session ended error=2161`, 0 active
+  notifications.
+- **Back navigation:** CAST back arrow -> WEB (candidates preserved, URL/UA rows visible,
+  status hidden); WEB back arrow -> SOURCE (`Cast to All`, back hidden). Logs
+  `wizard step=cast target=sample.mp4`, `step=web shared=false`, `step=source`.
+- **Page cast regression:** Web step with `slides.html`, `Cast page` opens landscape preview
+  overlay (`Page · 127.0.0.1`, Cancel / Cast); overlay Cast still opens `DevicePickerSheet`
+  (`Cast “Page · 127.0.0.1”`, Basement TV / Guest Room TV, Close); Back closes only the sheet;
+  Cancel closes the overlay (`page preview closed`) and returns to portrait (rotation 0). The
+  slide cast itself was not repeated (controller unchanged).
+- **Share page URL** (`ACTION_SEND text/plain <multi.html>`): `Choose a video`, no back arrow,
+  `4 stream(s) detected...`, `Shared page · 127.0.0.1`, URL/UA rows hidden, Sign in to page /
+  Cast page, 4 cards. Tap `sample.mp4` -> CAST with back arrow; back arrow returns to shared
+  WEB (`Choose a video`, shared host, no URL/UA); system Back exits to the launcher
+  (`wizard step=web shared=true`). Screenshot viewed.
+- **Share direct media URL** (`.../media/sample.mp4`): straight to CAST (`Cast options`, no
+  back arrow), Selected `sample.mp4` / `Video · Direct link · via local proxy`, options +
+  devices; system Back exits.
+- **Screen share via wizard:** Share screen source -> CAST `Screen share` / `Whole screen with
+  audio`, options section hidden, devices inline; tap Basement TV -> consent -> START NOW ->
+  `Sharing the screen to Basement TV...`, segments fps 33–34, receiver state=2 PLAYING with
+  live window advancing, notifications 4201 (`Screen share` / `Streaming to Basement TV`) +
+  4202 (`Sharing screen` / `Sharing screen to Basement TV`), panel `Screen share` /
+  `Playing on Basement TV · Chromecast`. Stop casting -> `Screen share stopped.`, logs
+  `cast session ended; stopping screen share`, `screen share stopped (stopped)`, `audio
+  capture stopped`, `mirror renderer stopped frames=716`, 0 notifications, rotation 0.
+- **Local file via wizard:** pushed synthetic `media/sample.mp4` to
+  `/sdcard/Download/cta_sample.mp4`; Local file opens DocumentsUI picker (Recent -> Show roots
+  -> Downloads -> cta_sample.mp4) -> CAST `cta_sample.mp4` / `Video · Local file · served over
+  Wi-Fi`, options hidden except Open in another app, devices inline; tap Basement TV ->
+  `/local` cast, `load accepted by receiver`, `Proxy: local 206 len=1553874 ... mime=video/mp4`,
+  state=2 30 s; playback ran to the end (then IDLE, panel `Connected to Basement TV`); stop ->
+  `Cast stopped.`, back arrow -> source home. Test file deleted.
+
+**Checks:** 75 unit tests pass, `assembleDebug` OK, `lintDebug` 0 errors / 21 warnings.
+
+**Cleanup:** cast stopped, app force-stopped, test server stopped, `adb reverse` removed,
+`/sdcard/Download/cta_sample.mp4` and `/sdcard/ui.xml` removed,
+`stay_on_while_plugged_in` -> 0, `user_rotation` -> 0, temp `/tmp` files removed, Emby pid 6477
+alive, 0 app notifications.
+
+**Not verified / notes:** TV visual by eye (camera off; logs + UI + receiver status as before);
+local-file share intent with URI grant (file picker + cast verified); page-cast recast not
+repeated (overlay/sheet only); AirPlay/DLNA rows (none on this LAN); screen-share rotation not
+repeated (controller unchanged since Session 15). The transient `2156` failure left the last
+status line (`Streaming via local proxy...`) instead of an error until retry — existing Cast SDK
+retry behavior, unchanged.
+
 ## 2026-12-31 — Session 15: Real web pages on page cast; screen-share auto-rotation
 
 **User questions:** (1) does screen share detect horizontal mode and adjust the display, or is a

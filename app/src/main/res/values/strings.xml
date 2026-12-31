@@ -3,11 +3,28 @@
     <string name="app_name">Cast to All</string>
 
     <!-- Top bar -->
-    <string name="cast_dialog">Cast dialog</string>
     <string name="action_logs">Logs</string>
+    <string name="action_back">Back</string>
     <string name="action_sign_in">Sign in to page</string>
     <string name="action_page_cast">Cast page</string>
-    <string name="action_share_screen">Share screen</string>
+    <string name="title_web">Web page or link</string>
+    <string name="title_choose_video">Choose a video</string>
+    <string name="title_cast">Cast options</string>
+    <string name="source_heading">What do you want to cast?</string>
+    <string name="source_subheading">Pick a source, then choose the video and where to cast it.</string>
+    <string name="source_web">Web page or link</string>
+    <string name="source_file">Local file</string>
+    <string name="source_screen">Share screen</string>
+    <string name="web_shared_host">Shared page · %1$s</string>
+    <string name="empty_streams_web">Paste a page or stream link above to find videos and audio.</string>
+    <string name="empty_streams_share">No video or audio found yet. Tap Cast page to share this page as slides.</string>
+    <string name="cast_section_selected">Selected</string>
+    <string name="cast_section_options">Cast options</string>
+    <string name="cast_section_locations">Cast to</string>
+    <string name="cast_option_hint">Proxy sends the stream through this phone (adds page headers and rewrites HLS). Direct sends the link as-is.</string>
+    <string name="cast_selected_candidate">%1$s · %2$s</string>
+    <string name="cast_screen_subtitle">Whole screen with audio</string>
+    <string name="action_open_external">Open in another app</string>
     <string name="page_cast_title_host">Page · %1$s</string>
     <string name="page_cast_media_title">Page · %1$s</string>
     <string name="screen_share_label">Screen share</string>
@@ -32,21 +49,16 @@
     <string name="page_mode_label">Page</string>
     <string name="ua_mobile">Mobile</string>
     <string name="ua_desktop">Desktop</string>
-    <string name="action_file">File</string>
-    <string name="action_file_desc">Pick a local video or audio file</string>
 
     <!-- Streams -->
     <string name="streams_label">Streams</string>
-    <string name="empty_streams">Share a link from your browser, paste a URL above, or pick a file. Detected video streams appear here.</string>
     <string name="stream_count">%1$d found</string>
     <string name="action_proxy">Proxy</string>
     <string name="action_direct">Direct</string>
     <string name="action_open">Open</string>
     <string name="action_cast">Cast</string>
-    <string name="open_external_desc">Open in another app</string>
 
     <!-- Status messages -->
-    <string name="status_idle_hint">Share a link, paste a URL, or pick a file to start.</string>
     <string name="status_sniffing">Sniffing %1$s…</string>
     <string name="status_page_loaded">Page loaded. Looking for streams…</string>
     <string name="status_page_failed">Could not load page: %1$s</string>
@@ -55,10 +67,10 @@
     <string name="status_no_apps">No app can open this stream.</string>
     <string name="status_proxy_profile">Streaming via local proxy on %1$s</string>
     <string name="status_cast_error">Cast error: %1$s</string>
-    <string name="status_streams_found">%1$d stream(s) detected. Tap Cast on one to choose a device.</string>
-    <string name="status_stream_added">Stream added. Tap Cast to choose a device.</string>
+    <string name="status_streams_found">%1$d stream(s) detected. Tap a stream to choose where to cast.</string>
+    <string name="status_stream_added">Stream ready. Choose where to cast.</string>
     <string name="status_cast_stopped">Cast stopped.</string>
-    <string name="status_local_added">Local file ready. Tap Cast to serve it over Wi-Fi.</string>
+    <string name="status_local_added">Local file ready.</string>
 
     <!-- Device picker sheet -->
     <string name="sheet_title">Cast to device</string>
@@ -133,4 +145,5 @@
     <string name="candidate_subtitle_local">Local file · served over Wi-Fi</string>
     <string name="candidate_subtitle_proxied">%1$s · via local proxy</string>
     <string name="candidate_subtitle_direct">%1$s · direct</string>
+    <string name="candidate_chevron">›</string>
 </resources>

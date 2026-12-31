@@ -371,6 +371,33 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 6 — Wizard UI (done, Session 16)
+
+- [x] **Wizard layout/state:** normal launch shows `What do you want to cast?` with source
+      buttons (Web page or link / Local file / Share screen); top bar reduced to back arrow +
+      dynamic title + Logs (old top-bar Sign in / Cast page / Share screen / Cast route button
+      removed); global status line hidden when empty. Step 2 WEB: URL + UA rows (normal only),
+      Sign in to page + Cast page, clickable whole-card stream candidates (chevron, no per-row
+      buttons). Step 3 CAST: Selected summary, Cast options (Proxy/Direct + hint + Open in
+      another app; hidden for local file except Open; hidden entirely for Screen share) and
+      inline Cast to device list rendered from `castManager.discovery` (`castDevicesContainer`).
+- [x] **Share-aware routing:** shared page URL opens WEB directly (`Choose a video`, URL/UA
+      rows hidden, `Shared page · host`, no back arrow); shared direct media URL or local file
+      opens CAST with no back arrow; invalid shared text returns to SOURCE with the invalid-link
+      status. Back arrow only where a previous step exists; system Back follows the same chain
+      (shared WEB/CAST exit the app).
+- [x] **Verified on S7 edge (Basement TV only):** normal source screen; Web -> `multi.html` ->
+      4 candidates -> select `sample.mp4` -> CAST (Proxy/Direct toggle, inline devices); cast
+      PLAYING on Basement TV, stop clean; back chain CAST -> WEB -> SOURCE; page-cast overlay +
+      DevicePickerSheet regression; shared page URL flow (no source UI, choose card -> CAST ->
+      back -> share exit); shared direct URL straight to CAST (no back); Share screen -> CAST ->
+      Basement TV -> live HLS fps 33–34 PLAYING -> clean stop (0 notifications); Local file picker
+      -> CAST -> Basement TV `/local` 206 playback 30 s -> stop. 75 tests pass, assembleDebug OK,
+      lint 0 errors / 21 warnings.
+- [ ] Not verified: TV picture by eye (camera off); local-file share intent with URI grant;
+      page-cast recast (unchanged); AirPlay/DLNA rows (none on LAN); screen-share rotation via
+      the wizard (unchanged).
+
 ## Phase 5 — Original design notes (implemented above)
 
 User goal: cast the actual web page (dashboards, animated home pages, slideshow websites) as a
