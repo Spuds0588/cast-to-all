@@ -54,7 +54,7 @@ object AppLog {
     }
 
     private val PROXY_TOKEN_PATH =
-        Regex("""^(https?://[^/]+)/[^/]+/(proxy|local|art|wrap|wraps|live|img)(?=/|$)""")
+        Regex("""^(https?://[^/]+)/[^/]+/(proxy|local|smb|art|wrap|wraps|live|img)(?=/|$)""")
 
     /** Header summary with presence and lengths only. Never includes header values. */
     fun headerSummary(headers: Map<String, String>): String {

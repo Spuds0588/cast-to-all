@@ -61,6 +61,56 @@
             app:tint="@color/white" />
     </LinearLayout>
 
+    <!-- Update banner (hidden unless a newer GitHub release exists) -->
+    <LinearLayout
+        android:id="@+id/updateBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/updateBannerText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="2dp"
+            android:textColor="@color/white"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="end"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/updateDismissButton"
+                style="@style/Widget.CastToAll.Button.Outlined.Small"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/update_dismiss" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/updateGetButton"
+                style="@style/Widget.CastToAll.Button.Primary.Small"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/update_get"
+                app:icon="@drawable/ic_open_external"
+                app:iconGravity="textStart"
+                app:iconPadding="5dp"
+                app:iconSize="15dp"
+                app:iconTint="@color/black" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Status line (hidden when empty) -->
     <TextView
         android:id="@+id/statusText"
@@ -250,6 +300,19 @@
                         app:iconSize="16dp"
                         app:iconTint="@color/white" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/smbBrowseButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/smb_button"
+                        app:icon="@drawable/ic_network"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/white" />
+
                 </LinearLayout>
 
                 <!-- Detected streams -->
@@ -293,6 +356,97 @@
                     android:text="@string/empty_streams_web"
                     android:textColor="@color/text_hint"
                     android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- Camera setup: pick camera and layout with live preview -->
+            <LinearLayout
+                android:id="@+id/cameraPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <FrameLayout
+                    android:id="@+id/cameraPreviewFrame"
+                    android:layout_width="match_parent"
+                    android:layout_height="240dp"
+                    android:background="@drawable/bg_card">
+
+                    <TextureView
+                        android:id="@+id/cameraPreviewView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:layout_gravity="center" />
+
+                    <TextView
+                        android:id="@+id/cameraPreviewMessage"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:lineSpacingExtra="2dp"
+                        android:padding="16dp"
+                        android:text="@string/camera_preview_message_permission"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:text="@string/camera_label"
+                    android:textAppearance="@style/TextAppearance.CastToAll.SectionLabel" />
+
+                <LinearLayout
+                    android:id="@+id/cameraChoiceRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/camera_layout_label"
+                    android:textAppearance="@style/TextAppearance.CastToAll.SectionLabel" />
+
+                <LinearLayout
+                    android:id="@+id/cameraLayoutRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/cameraHorizontalButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/camera_layout_horizontal" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/cameraVerticalButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/camera_layout_vertical" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/cameraNextButton"
+                    style="@style/Widget.CastToAll.Button.Primary.Small"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="@string/camera_choose_displays"
+                    app:icon="@drawable/ic_cast"
+                    app:iconGravity="textStart"
+                    app:iconPadding="6dp"
+                    app:iconSize="16dp"
+                    app:iconTint="@color/black" />
             </LinearLayout>
 
             <!-- Step 3: cast options + casting locations -->
@@ -466,11 +620,50 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 
+                <TextView
+                    android:id="@+id/networkTestStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/white"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/networkScanStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:lineSpacingExtra="3dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/networkDevicesContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/networkRescanButton"
+                    style="@style/Widget.CastToAll.Button.Outlined.Small"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/network_rescan"
+                    app:icon="@drawable/ic_refresh"
+                    app:iconGravity="textStart"
+                    app:iconPadding="5dp"
+                    app:iconSize="15dp"
+                    app:iconTint="@color/white" />
+
                 <LinearLayout
                     android:id="@+id/networkActionsCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="18dp"
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
                     android:padding="14dp"
@@ -605,57 +798,21 @@
                         app:iconTint="@color/white" />
 
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/networkTestStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:lineSpacingExtra="3dp"
-                    android:textColor="@color/white"
-                    android:textSize="13sp"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/networkScanStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:lineSpacingExtra="3dp"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:id="@+id/networkDevicesContainer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:orientation="vertical" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/networkRescanButton"
-                    style="@style/Widget.CastToAll.Button.Outlined.Small"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="@string/network_rescan"
-                    app:icon="@drawable/ic_refresh"
-                    app:iconGravity="textStart"
-                    app:iconPadding="5dp"
-                    app:iconSize="15dp"
-                    app:iconTint="@color/white" />
             </LinearLayout>
 
             <TextView
-                android:id="@+id/logoCreditText"
-                android:layout_width="match_parent"
+                android:id="@+id/githubLinkText"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
                 android:layout_marginTop="28dp"
-                android:gravity="center"
-                android:lineSpacingExtra="2dp"
-                android:text="@string/logo_attribution"
-                android:textColor="@color/text_hint"
-                android:textSize="11sp" />
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:padding="8dp"
+                android:text="@string/github_link"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 

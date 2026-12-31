@@ -31,4 +31,22 @@ class CameraGeometryTest {
         assertEquals(0.75f, fourThree.halfWidth, 0.0001f)
         assertEquals(1f, fourThree.halfHeight, 0f)
     }
+
+    @Test
+    fun verticalLayoutFillsPortraitOutputAndKeepsAspect() {
+        assertEquals(1280, CameraLayout.HORIZONTAL.outputWidth)
+        assertEquals(720, CameraLayout.HORIZONTAL.outputHeight)
+        assertEquals(720, CameraLayout.VERTICAL.outputWidth)
+        assertEquals(1280, CameraLayout.VERTICAL.outputHeight)
+        assertEquals(CameraLayout.VERTICAL, CameraLayout.fromName("vertical"))
+        assertEquals(CameraLayout.HORIZONTAL, CameraLayout.fromName("unknown"))
+
+        val portrait = CameraGeometry.fit(1280, 720, rotationDegrees = 90, outputWidth = 720, outputHeight = 1280)
+        assertEquals(1f, portrait.halfWidth, 0.0001f)
+        assertEquals(1f, portrait.halfHeight, 0.0001f)
+
+        val fourThree = CameraGeometry.fit(640, 480, rotationDegrees = 90, outputWidth = 720, outputHeight = 1280)
+        assertEquals(1f, fourThree.halfWidth, 0.0001f)
+        assertEquals((720f / 1280f) / (480f / 640f), fourThree.halfHeight, 0.0001f)
+    }
 }

@@ -203,15 +203,15 @@ start screen shows `No castable displays found on this network.` when no display
 
 1. Open Cast to All and tap **Check network** (two-column source card grid). The summary shows
    the phone's Wi-Fi name and IPv4 address (or a not-on-Wi-Fi hint). When displays are found
-   across Chromecast, AirPlay, and DLNA, an `ALL DISPLAYS` card at the top holds icon buttons
-   **Test image to all**, **Warning to all (and bail)**, **Warning to all (keep connection)**,
-   **Stop all casts**, **Block all displays**, and **Audit displays**. A **Stop broadcast to
-   all displays** button appears in the card only while a kept warning broadcast is active.
-   While a stop or block service is on, **Turn off stop service** / **Turn off block service**
-   appears under the stop/block tiles and every other network action is disabled. Below the
-   card are the scan status, device rows, and **Scan again**. Each device row has icon **Test
-   image**, **Warning**, and **Block display** buttons; **Stop cast** appears on a row only
-   while something is casting to that display. Logs: `Ingress: wizard step=network
+   across Chromecast, AirPlay, and DLNA, the scan status, device rows, and **Scan again** come
+   first; an `ALL DISPLAYS` card at the bottom holds icon buttons **Test image to all**,
+   **Warning to all (and bail)**, **Warning to all (keep connection)**, **Stop all casts**,
+   **Block all displays**, and **Audit displays**. A **Stop broadcast to all displays** button
+   appears in the card only while a kept warning broadcast is active. While a stop or block
+   service is on, **Turn off stop service** / **Turn off block service** appears under the
+   stop/block tiles and every other network action is disabled. Each device row has icon
+   **Test image**, **Warning**, and **Block display** buttons; **Stop cast** appears on a row
+   only while something is casting to that display. Logs: `Ingress: wizard step=network
    devices=N`.
 2. Tap **Scan again**. Logs: `Cast: rescan discovery`; the device list updates when discovery
    finishes.
@@ -404,41 +404,96 @@ phone (Android 8) records the microphone because system audio capture needs Andr
    `https://news.ycombinator.com/`), tap the go arrow, cast to a Chromecast, then scroll the
    preview: the TV updates with each new image (`slide sent gen=2...`).
 
+## Network share (SMB) test (phone)
+
+Use a local SMB2 test server; never use real personal share credentials for tests. One option
+is Impacket's `smbserver.py` (Python):
+
+```bash
+# Serve a folder with one or more test media files (for example sample.mp4 and audio.mp3).
+python3 smbserver.py -smb2support -ip 127.0.0.1 -port 1445 \
+  -username demo -password demo123 media /path/to/share
+
+# Forward a non-privileged port to the phone; port 445 needs root on the computer.
+adb reverse tcp:1445 tcp:1445
+```
+
+1. Launch Cast to All, tap **Video** or **Audio**, and tap **Network share** under the URL
+   bar. Enter server `127.0.0.1:1445`, share/path `media`, user `demo`, password `demo123`, and
+   tap **Connect**. The browser lists folders and only video/audio files that match the
+   current intent (**Video** hides audio-only files; **Audio** shows only audio files).
+2. Browse into a folder and tap a file. It opens **Cast options** with the subtitle
+   `Video · Network share · served over Wi-Fi` (or `Audio · Network share · served over
+   Wi-Fi`). The Proxy/Direct buttons are hidden; the local proxy always serves network-share
+   files. Select only **Basement TV** for routine tests.
+3. Cast and check playback. Expected logs: `Proxy: smb 206 len=... start=0 end=...` for the
+   file read, then the normal CastV2 load and `status=PLAYING` lines. Credentials, share
+   paths, and raw URLs must not appear in the logs or the audit report.
+4. Direct link check: paste `smb://demo:demo123@127.0.0.1:1445/media/audio.mp3` into the
+   **Audio** URL bar (or a video path into **Video**) and tap the load button. The share
+   dialog opens with the fields filled; connect and tap the file if the link points to a
+   folder. Wrong links show `SMB links look like smb://host/share/file.mp4.`
+5. Cleanup: stop the cast, stop the SMB server, and remove the adb reverse rule
+   (`adb reverse --remove tcp:1445`). The app keeps share entries in memory only; restart it
+   before testing that a picked file must be chosen again after a process restart.
+
 ## Live camera test (phone)
 
-1. Open Cast to All and scroll to **Camera**; tap it. **Cast options** shows the selected
-   **Camera & microphone** card (`Phone camera with microphone`) and the Cast to list.
-   Select only the test display (**Basement TV**) for routine tests; the button reads
-   `Cast to 1 display`. Other displays must not be selected without permission.
-2. Tap **Cast to 1 display**. Allow camera and microphone access when asked (and notifications
-   on Android 13+). Status reads `Sharing camera to Basement TV. Stop from the notification.`
+1. Open Cast to All and tap **Camera**. The camera setup step opens with a live preview,
+   **Back** / **Front** (or `Camera N`) buttons, **Horizontal** / **Vertical** layout buttons,
+   and **Choose displays**. Allow camera permission when asked. The default is Back +
+   Horizontal.
+2. View the preview. In **Vertical** the preview fills the 9:16 card; in **Horizontal** the
+   camera image stays at its true aspect ratio, centered with black bars when needed (never
+   squished). Switch cameras and confirm the preview changes; logcat shows
+   `CameraPreview: preview running id=... facing=... size=...`.
+3. Tap **Choose displays**. **Cast options** shows `Live camera · <camera> · <layout>` and the
+   Cast to list. Select only the test display (**Basement TV**) for routine tests; the button
+   reads `Cast to 1 display`. Other displays must not be selected without permission.
+4. Tap **Cast to 1 display**. Allow camera and microphone access (and notifications on
+   Android 13+). Status reads `Sharing camera to Basement TV. Stop from the notification.`
    A **Sharing camera** notification shows `Camera live to Basement TV` with a **STOP**
    action; the Cast notification shows `Camera live` / `Streaming to Basement TV`.
-3. Expected logs: `CameraShare: camera share requested displays=1 targets=Basement TV`,
-   `CameraShare: encoder started 1280x720 bitrate=3000000 fps=30 repeatUs=33333`,
-   `CameraShare: camera renderer started 1280x720 fps=30 preview=1280x720`,
-   `CameraShare: audio capture started mode=microphone sampleRate=44100 channels=1 ...`,
-   `CameraShare: camera opened id=... facing=back sensor=... rotation=... preview=...`,
-   `CameraShare: camera share started url=http://<host>/<token>/live/<id>/index.m3u8 ...`, and
-   `Cast: castv2 Basement TV status=PLAYING`. Every 2 s:
-   `CameraShare: segment seq=N idx=N frames=... fps=... audio=... dur=2000ms ... bytes=...`.
-4. Optional stream check: fetch the live playlist and a segment from the phone's local proxy on
-   the LAN (never copy the raw token into logs or docs). `ffprobe` shows H.264 1280x720 video
-   and AAC 44100 Hz mono audio; a decoded frame shows the camera picture centered with black
-   bars in portrait.
-5. Rotation: while sharing, turn the display between portrait and landscape (auto-rotate or
+5. Expected logs: `CameraShare: camera share requested displays=1 targets=Basement TV
+   layout=horizontal camera=...`,
+   `CameraShare: encoder started 1280x720 layout=horizontal bitrate=3000000 fps=30 ...` (or
+   `encoder started 720x1280 layout=vertical`), `CameraShare: camera renderer started` with the
+   matching width/height and layout, `CameraShare: audio capture started mode=microphone ...`,
+   `CameraShare: camera opened id=... facing=... sensor=... rotation=... preview=...`,
+   `CameraShare: camera share started url=http://<host>/<token>/live/<id>/index.m3u8 ...`,
+   and `Cast: castv2 Basement TV status=PLAYING`. Every 2 s: `CameraShare: segment seq=N
+   idx=N frames=... fps=... audio=... dur=2000ms ... bytes=...`.
+6. Optional stream check: fetch the live playlist and a segment from the phone's local proxy on
+   the LAN (never copy the raw token into logs or docs). `ffprobe` shows H.264 1280x720
+   (Horizontal) or 720x1280 (Vertical) video and AAC 44100 Hz mono audio.
+7. Rotation: while sharing, turn the display between portrait and landscape (auto-rotate or
    `adb shell settings put system user_rotation 1` then `0`). Expected log:
    `CameraShare: camera rotation=R display=D sensor=S`; the stream URL and encoder do not
-   restart. Decoded frames show a portrait centered picture in a 1280x720 frame and a
-   full-width landscape picture after rotation. Restore `user_rotation=0` after the test.
-6. Pause/play from the bottom panel changes the receiver state (`PAUSED` / `PLAYING`). Stop
+   restart. Restore `user_rotation=0` after the test.
+8. Pause/play from the bottom panel changes the receiver state (`PAUSED` / `PLAYING`). Stop
    from the **Sharing camera** notification **STOP** action or the app's **Stop casting**
    button. Expected logs: `CameraShare: camera share stopped (stopped)`,
    `CameraShare: audio capture stopped`, `CameraShare: camera renderer stopped frames=...`;
    no CameraShare notification or service remains.
-7. If a phone has no back camera, the app falls back to the front camera (`facing=front`,
+9. If a phone has no back camera, the app falls back to the front camera (`facing=front`,
    mirrored). Camera live AirPlay/DLNA casts and simultaneous multi-display camera casts are
    not tested here.
+
+## Release update banner test (phone)
+
+1. The banner compares the installed `versionName` with the latest GitHub release tag. To see
+   it after a newer release is published, install a build with an older version (for example
+   a debug build with `versionName` temporarily set to `0.9.0`), or install an older release
+   APK.
+2. Launch Cast to All. Expected: a banner at the top of the start screen with `Version <tag>
+   is available on GitHub.`, **Get update**, and **Dismiss**. Logcat: `Update: release check
+   failed status=...` only on errors; a successful check logs nothing.
+3. Tap **Dismiss**. The banner hides; close and reopen the app and confirm it stays hidden.
+   Preferences `update_check` stores `dismissed_tag=<tag>`.
+4. Clear the app's update preferences (or reinstall), reopen the app, and tap **Get update**.
+   The browser or Custom Tab opens the release APK download URL (or release page). The banner
+   hides and `handled_tag=<tag>` is stored; reopening the app keeps it hidden. A newer release
+   tag shows the banner again.
 
 ## Display audit test (phone)
 

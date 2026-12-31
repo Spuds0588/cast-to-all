@@ -39,8 +39,8 @@ import kotlin.math.abs
 /**
  * Runs one live camera + microphone share.
  *
- * Camera2 sends frames to [CameraRenderer], which rotates and fits them into the fixed
- * 1280x720 H.264 encoder surface. [AudioCapture] records the microphone (no MediaProjection is
+ * Camera2 sends frames to [CameraRenderer], which rotates and aspect-fits them into the H.264
+ * encoder surface for the chosen [CameraLayout] (1280x720 horizontal or 720x1280 vertical). [AudioCapture] records the microphone (no MediaProjection is
  * passed, so it always uses microphone mode). [LiveSegmenter] publishes 2 s MPEG-TS segments to
  * a [LiveHlsChannel], and [CastManager.castMany] loads the live playlist on one or more
  * Chromecast/DLNA displays (AirPlay at most one).
@@ -77,7 +77,12 @@ class CameraShareController(private val app: CastToAllApp) {
     private var previewHeight: Int = 0
     private var currentRotation: Int = 0
 
-    fun requestStart(destinations: List<CastDestination>, title: String): Boolean {
+    fun requestStart(
+        destinations: List<CastDestination>,
+        title: String,
+        cameraId: String? = null,
+        layout: CameraLayout = CameraLayout.HORIZONTAL,
+    ): Boolean {
         if (sessionActive || destinations.isEmpty()) return false
         epoch++
         val startEpoch = epoch
@@ -86,13 +91,20 @@ class CameraShareController(private val app: CastToAllApp) {
         AppLog.i(
             LOG_TAG,
             "camera share requested displays=${destinations.size} " +
-                "targets=${destinations.joinToString(",") { it.device.name }}",
+                "targets=${destinations.joinToString(",") { it.device.name }} " +
+                "layout=${layout.name.lowercase()} camera=${cameraId ?: "auto"}",
         )
-        CameraShareService.launch(app, startEpoch, destinations, title)
+        CameraShareService.launch(app, startEpoch, destinations, title, cameraId, layout)
         return true
     }
 
-    fun beginSession(startEpoch: Int, destinations: List<CastDestination>, title: String) {
+    fun beginSession(
+        startEpoch: Int,
+        destinations: List<CastDestination>,
+        title: String,
+        cameraId: String? = null,
+        layout: CameraLayout = CameraLayout.HORIZONTAL,
+    ) {
         app.appScope.launch {
             if (!isCurrent(startEpoch)) {
                 stopServiceIfNeeded()
@@ -116,7 +128,12 @@ class CameraShareController(private val app: CastToAllApp) {
             castDestinations = destinations
             castTitle = title
             val manager = app.getSystemService(CameraManager::class.java)
-            val picked = manager?.let { chooseCamera(it) }
+            val picked = manager?.let { cameraManager ->
+                val explicit = cameraId?.takeIf { it.isNotBlank() }?.let { id ->
+                    runCatching { id to cameraManager.getCameraCharacteristics(id) }.getOrNull()
+                }
+                explicit ?: chooseCamera(cameraManager)
+            }
             if (manager == null || picked == null) {
                 finishInternal(app.getString(R.string.status_camera_share_unavailable), startEpoch)
                 return@launch
@@ -130,11 +147,13 @@ class CameraShareController(private val app: CastToAllApp) {
             previewWidth = previewW
             previewHeight = previewH
 
+            val outputWidth = layout.outputWidth
+            val outputHeight = layout.outputHeight
             val seg = LiveSegmenter(ch, ENCODER_FPS, AudioCapture.SAMPLE_RATE, LOG_TAG)
             segmenter = seg
             val enc = LiveEncoder(
-                width = OUTPUT_WIDTH,
-                height = OUTPUT_HEIGHT,
+                width = outputWidth,
+                height = outputHeight,
                 bitrate = ENCODER_BITRATE,
                 fps = ENCODER_FPS,
                 repeatIntervalUs = REPEAT_INTERVAL_US,
@@ -147,12 +166,12 @@ class CameraShareController(private val app: CastToAllApp) {
             }
             AppLog.i(
                 LOG_TAG,
-                "encoder started ${OUTPUT_WIDTH}x${OUTPUT_HEIGHT} bitrate=$ENCODER_BITRATE " +
-                    "fps=$ENCODER_FPS repeatUs=$REPEAT_INTERVAL_US",
+                "encoder started ${outputWidth}x${outputHeight} layout=${layout.name.lowercase()} " +
+                    "bitrate=$ENCODER_BITRATE fps=$ENCODER_FPS repeatUs=$REPEAT_INTERVAL_US",
             )
             val camRenderer = CameraRenderer(
-                width = OUTPUT_WIDTH,
-                height = OUTPUT_HEIGHT,
+                width = outputWidth,
+                height = outputHeight,
                 fps = ENCODER_FPS,
                 encoderSurface = enc.inputSurface,
                 inputWidth = previewW,
@@ -168,8 +187,8 @@ class CameraShareController(private val app: CastToAllApp) {
             }
             AppLog.i(
                 LOG_TAG,
-                "camera renderer started ${OUTPUT_WIDTH}x${OUTPUT_HEIGHT} fps=$ENCODER_FPS " +
-                    "preview=${previewW}x${previewH}",
+                "camera renderer started ${outputWidth}x${outputHeight} layout=${layout.name.lowercase()} " +
+                    "fps=$ENCODER_FPS preview=${previewW}x${previewH}",
             )
             startAudio(seg)
             val liveUrl = session.liveUrl(ch.id)

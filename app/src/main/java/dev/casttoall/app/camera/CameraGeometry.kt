@@ -1,5 +1,16 @@
 package dev.casttoall.app.camera
 
+/** Encoder shape for camera share. */
+enum class CameraLayout(val outputWidth: Int, val outputHeight: Int) {
+    HORIZONTAL(1280, 720),
+    VERTICAL(720, 1280);
+
+    companion object {
+        fun fromName(value: String?): CameraLayout =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: HORIZONTAL
+    }
+}
+
 /** Half-extents of the camera picture in normalized device coordinates. */
 data class CameraFit(val halfWidth: Float, val halfHeight: Float)
 

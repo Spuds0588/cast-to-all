@@ -38,6 +38,20 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   rewrites HLS playlists so variants, keys, and segments keep working. Each stream has a
   **Proxy / Direct** toggle.
 - **Local file casting** — Serves local video or audio files over Wi-Fi with HTTP Range support.
+- **Network shares (SMB)** — In **Video** or **Audio**, tap **Network share** to open a share on a
+  computer, NAS, or router drive. Enter the server (host or host:port), share and folder path,
+  and optional user and password; browse folders and tap a video or audio file. The share can
+  use SMB2 or SMB3 (SMB1 is not supported), the app connects for each operation and does not
+  store credentials, and the stream is served to the TV through the local proxy with HTTP
+  Range support. You can also paste a link like `smb://user:pass@host/share/file.mp4` into the
+  Video/Audio URL bar: the app fills the share dialog and connects. Credentials stay out of
+  logs and URLs.
+- **Camera preview and layout** — Choose **Camera** to open a live preview step before
+  casting. Pick a camera (**Back**, **Front**, or **Camera N**) and a layout (**Horizontal**
+  1280x720 or **Vertical** 720x1280), then tap **Choose displays**. The preview keeps the
+  camera image at its true aspect ratio (centered with black bars when needed, never
+  stretched). The cast uses the chosen camera and layout; the default is the back camera,
+  Horizontal.
 - **Audio casting** — Stream or local audio (MP3, M4A/AAC, OGG, FLAC, WAV, audio-only HLS).
   Audio streams show a white headphones icon on a black square in the stream list. On the TV,
   Cast, AirPlay, and DLNA receivers get artwork generated on the phone. For web audio, the app
@@ -91,7 +105,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   Wi-Fi name and IPv4 address and the castable displays found on the current network across
   Chromecast, AirPlay, and DLNA. On a normal app launch, a quick four-second check on the start
   screen shows "No castable displays found on this network." when nothing is found. When
-  displays are found, an **All displays** card sits at the top of the panel with icon buttons:
+  displays are found, an **All displays** card sits at the bottom of the panel, after **Scan
+  again**, with icon buttons:
   **Test image to all** sends a test image with its own display name to every display currently
   listed. Two warning
   buttons send the warning image to every listed display: **Warning to all (and bail)** sends
@@ -115,7 +130,7 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   the room and cast to it. The warning image is a 1280x720 black image with an
   outlined box, exclamation icon, **WARNING**, and the warning text naming the Wi-Fi network.
   **Audit displays** in the card opens the read-only display audit dialog (see **Display
-  audit**). Below the card are the scan status, the display rows, and **Scan again**. Each
+  audit**). Above the card are the scan status, the display rows, and **Scan again**. Each
   display row has icon **Test image**, **Warning**, and **Block display** buttons, plus
   **Stop cast** only while a cast is active on that display. **Block display** asks for
   confirmation and starts a block service for that display only. **Stop cast** stops that
@@ -146,9 +161,18 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   media data; local proxy path tokens are shown only as `<token>`.
 - **Logo and credit** — The broadcast-tower-with-waves logo is Denali Design's
   `broadcast-tower-solid` from SVG Repo (MIT, Copyright 2020, Verizon Media), used for the app
-  icon, top bar, and test image. The main screen footer shows "Logo: Denali Design · MIT · via
-  SVG Repo"; full attribution is in [branding/README.md](branding/README.md) and
+  icon, top bar, and test image. The bottom of the main screen shows a white **Source on
+  GitHub** link (`https://github.com/Spuds0588/cast-to-all`) in place of the old grey credit
+  text; full attribution is in [branding/README.md](branding/README.md) and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Release update banner** — On launch the app asks the public GitHub releases feed for the
+  latest release at most once every 12 hours. If a newer version exists, a banner appears at
+  the top of the start screen: "Version X is available on GitHub." with **Get update** and
+  **Dismiss**. **Get update** opens the release APK download link (or the release page when
+  no APK asset exists). **Dismiss** hides the banner, and the app remembers that choice for
+  that release tag. **Get update** also hides the banner for that tag. A later release shows a
+  new banner. The check needs no account and sends no app or personal data; it fails silently
+  when offline or rate-limited.
 - **Three cast protocols**
   - **Google Cast** — Chromecast and Google TV via a direct CASTV2 connection to the Default
     Media Receiver (the Cast SDK MediaRouter is used only to discover routes).
@@ -185,7 +209,10 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
    and HLS/DASH streams; **Audio** lists audio files only. For **Web page**, paste the
    page link and tap the go arrow; the page opens in a landscape preview. For **Slides /
    PDF**, pick a `.pdf` or `.odp` file; the slides open in the landscape preview and you swipe
-   left or right to flip them. For **Local file**, pick the file in the file picker.
+   left or right to flip them. For **Local file**, pick the file in the file picker. For a
+   network share, tap **Network share** under the Video/Audio URL bar, enter the server,
+   share, and login, browse to the file, and tap it. For **Camera**, pick a camera and
+   Horizontal or Vertical in the live preview, then tap **Choose displays**.
 3. On **Cast options** (or **Cast** in the page preview), check the selected item, switch
    **Proxy** / **Direct** if needed (or **Open in another app**), then tap one or more locations
    from **Cast to** (Chromecast, AirPlay, or DLNA) and tap **Cast to N displays** (AirPlay
@@ -205,17 +232,18 @@ file, choose **Local file** (or share an audio file to the app) to cast a local 
 other supported audio file.
 
 To check whether a room supports casting, choose **Check network** on the start screen.
-When displays are found, the **All displays** card is at the top of the panel: tap **Test
-image to all**, or tap **Warning to all (and bail)** to send the warning and disconnect
-automatically, or **Warning to all (keep connection)** to keep the connections open. With
-keep connection, **Stop broadcast to all displays** appears in the card; tap it when done to
-stop the broadcast on every display and close the connections. Single-display sends and
-**Test image to all** keep their connections open; use **Stop casting** or a row's **Stop
-cast** to end them. Below the card, tap **Test image** or **Warning** on one display. Each
-display row also has **Block display** (confirm to
-start a block service for that display only) and **Stop cast** (shown only while something is
-casting to that display; it stops that display only and leaves other casts running). Tap
-**Scan again** to look for displays again, and **Stop casting** in the bottom panel when done.
+The panel lists the scan status, the display rows, and **Scan again**; the **All displays**
+card is at the bottom, after **Scan again**. Tap **Test image to all**, or tap **Warning to
+all (and bail)** to send the warning and disconnect automatically, or **Warning to all (keep
+connection)** to keep the connections open. With keep connection, **Stop broadcast to all
+displays** appears in the card; tap it when done to stop the broadcast on every display and
+close the connections. Single-display sends and **Test image to all** keep their connections
+open; use **Stop casting** or a row's **Stop cast** to end them. In the display rows above
+the card, tap **Test image** or **Warning** on one display. Each display row also has
+**Block display** (confirm to start a block service for that display only) and **Stop cast**
+(shown only while something is casting to that display; it stops that display only and
+leaves other casts running). Tap **Scan again** to look for displays again, and **Stop
+casting** in the bottom panel when done.
 If a stop or block service is on, the card shows **Turn off stop service** or **Turn off block
 service** and the row and network buttons are disabled until you turn it off.
 
@@ -339,20 +367,22 @@ return.
   records the microphone, so the phone and TV can pick up room sound. Screen share works on
   Chromecast (verified with logs); AirPlay and DLNA screen share are untested. The phone's status
   bar shows the sharing notification; stop from there while another app is on screen.
-- **Camera live (phone camera + microphone)** — Choose **Camera** on the start screen, tap one
-  or more displays under **Cast to** (the same multi-select as streams; AirPlay stays one
-  display at a time), then tap **Cast to N displays**. Allow camera and microphone access (and
-  notifications on Android 13+). The app prefers the back camera and falls back to the front
-  camera (mirrored) when no back camera is available. Video is encoded at 1280x720, 30 fps,
-  3 Mbps with 44.1 kHz mono AAC microphone audio and served as live HLS through the local proxy
-  (same 2 s segments and ~30 s window as screen share; first start takes a few seconds). Phone
-  display rotations update the renderer live: portrait camera frames are centered with black
-  bars and landscape frames fill the 1280x720 output, with no stream restart or TV reload. A
-  **Sharing camera** foreground notification (camera + microphone type) has a **Stop** action;
-  the Cast notification and **Stop casting** also stop it, and it stops when the cast ends.
-  Verified on Chromecast (Basement TV, back camera and front fallback); decoded stream segments
-  contain H.264 1280x720 video and AAC 44.1 kHz mono audio, and live rotation changes the frame
-  shape without restarting the encoder.
+- **Camera live (phone camera + microphone)** — Choose **Camera**, pick a camera and layout in
+  the live preview, and tap **Choose displays**. Select one or more displays (the same
+  multi-select as streams; AirPlay stays one display at a time), then tap **Cast to N
+  displays**. Allow camera and microphone access (and notifications on Android 13+). The
+  chosen camera and layout are shown on **Cast options** (for example `Live camera · Back ·
+  Vertical`). Video is encoded at the chosen layout (Horizontal 1280x720 or Vertical
+  720x1280), 30 fps, 3 Mbps with 44.1 kHz mono AAC microphone audio and served as live HLS
+  through the local proxy (same 2 s segments and ~30 s window as screen share; first start
+  takes a few seconds). Camera frames keep their aspect ratio in both the preview and the
+  stream (a portrait sensor in Horizontal layout is centered with black bars, not stretched,
+  and Vertical fills the 9:16 output). Phone display rotations update the renderer live
+  without a stream restart or TV reload. A **Sharing camera** foreground notification (camera +
+  microphone type) has a **Stop** action; the Cast notification and **Stop casting** also stop
+  it, and it stops when the cast ends. Verified on Chromecast (Basement TV, back and front
+  cameras, Horizontal and Vertical layouts, including a Vertical cast with `layout=vertical`
+  logs and `PLAYING` status).
 - **Send and disconnect / kill switch:** verified on Chromecast (Default Media Receiver).
   **Warning to all (and bail)** serves the image for 5 more seconds so receivers can finish
   fetching it, then closes the app's Chromecast sockets without Stop and drops DLNA session
@@ -381,6 +411,15 @@ return.
   in device testing; the in-app turn-off button was. DLNA and AirPlay guard paths are untested
   on real receivers, and the wrong-app STOP branch in block mode was not observed on the test
   TV (its app launches were cancelled or stopped and the blocked image was restored).
+- **Network shares (SMB):** uses smbj 0.15.0 and SMB2/SMB3 only. SMB1 servers, network
+  browsing, and share discovery are not supported; enter the share name explicitly. Login
+  details are held in memory for the picked file only, are never logged or put into URLs, and
+  are cleared when the app process ends. Each folder listing, file open, and proxy Range read
+  uses a short-lived connection; playback through the local proxy needs Wi-Fi and the app
+  process to stay alive. The share list and file registry live in memory, so after the app
+  restarts you must pick the file again. Tested on the S7 edge against a local SMB2 test share
+  with test video (MP4) and audio (MP3), cast to Basement TV (Chromecast); real NAS/router
+  shares, guest logins, SMB3 encryption, and AirPlay/DLNA SMB casts were not device-tested.
 - **Display audit:** read-only and best effort. It sees only displays that normal discovery
   finds (Chromecast via Google Play Services/mDNS, AirPlay and DLNA via airkast/SSDP).
   Chromecast detail comes from a short CASTV2 probe: the Default Media Receiver reports
@@ -409,15 +448,17 @@ return.
   audio-only speakers use the same Default Media Receiver (`CC1AD845`) path as Chromecast;
   modern Sonos models that advertise AirPlay 2 can also appear through the existing AirPlay
   discovery path (untested).
-- **Camera live:** verified on Basement TV (Chromecast) with the back camera and with the front
-  camera fallback. Phone display rotation updates live without a stream restart; decoded frames
-  show portrait camera content centered with black bars and full-width landscape content. The
-  TV screen itself was not photographed (the camera pointed at a dark surface), and
-  front-camera mirroring was not viewed. AirPlay and DLNA camera casts and simultaneous camera
-  casts to several displays are untested; only the multi-select UI was checked. The test phone
-  is Android 8, so the Android 13+ notification permission request combined with
-  camera/microphone and the Android 10+ foreground service types were not device-tested.
-  Background use in another app, permission denial, and long runs were not device-tested.
+- **Camera live:** verified on Basement TV (Chromecast) with back and front cameras, in the
+  live preview and in a Vertical cast (720x1280). The preview fills the 9:16 card in Vertical
+  layout and centers the camera image at its true aspect ratio in Horizontal layout. The TV
+  picture itself was not photographed (the camera scene was dark); playback was confirmed by
+  receiver status and logs. Front-camera mirroring, AirPlay and DLNA camera casts, and
+  simultaneous camera casts to several displays are untested; only the multi-select UI was
+  checked. The test phone is Android 8, so the Android 13+ notification permission request
+  combined with camera/microphone and the Android 10+ foreground service types were not
+  device-tested. Background use in another app, permission denial, long runs, and a portrait
+  sensor in Horizontal layout on TV were not viewed on device (aspect-fit logic is
+  unit-tested).
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3) showing the headphones artwork, and on Basement TV
   for source favicon artwork (page icon, `favicon.ico`, and audio-only HLS wrapper frames;
@@ -435,12 +476,19 @@ Gradle via the included wrapper.
 export JAVA_HOME=/path/to/jdk-17
 export ANDROID_HOME=/path/to/android-sdk
 
-./gradlew testDebugUnitTest assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest assembleDebug lintDebug assembleRelease
+# Debug APK:   app/build/outputs/apk/debug/app-debug.apk
+# Release APK: app/build/outputs/apk/release/app-release.apk
 ```
 
 The app uses AGP 9.3.1 with Kotlin 2.4.21 (see `agents.md` for why the Kotlin plugin is applied
-instead of AGP's built-in Kotlin).
+instead of AGP's built-in Kotlin). App version 1.0.0 (versionCode 1) is the first public
+release.
+
+Release signing reads a gitignored `keystore.properties` in the project root with `storeFile`,
+`storePassword`, `keyAlias`, and `keyPassword`. Keep this file and the keystore out of git.
+Without the file, `assembleRelease` falls back to the debug signing key for local testing.
+The GitHub release asset is named `cast-to-all-v1.0.0.apk` and attaches to tag `v1.0.0`.
 
 ## Testing with synthetic test pages
 
@@ -455,7 +503,8 @@ python3 testpages/server.py          # http://127.0.0.1:8099/ (needs ffmpeg on f
 adb reverse tcp:8099 tcp:8099        # with the phone connected via USB
 ```
 
-See [testpages/README.md](testpages/README.md) for the page list and the login test steps.
+See [testpages/README.md](testpages/README.md) for the page list, the login test steps, and
+the local SMB test-share steps.
 The phone's proxy reaches the test server through the USB tunnel, so a Chromecast only needs
 to reach the phone on the LAN.
 
@@ -485,7 +534,9 @@ app/src/main/java/dev/casttoall/app/
   cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, services
   pagecast/              PageCastController (slides, test/warning/blocked images), PageSnapshotGate, TestImage, WarningImage, BlockedImage
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
-  camera/                CameraShareController, CameraShareService, CameraRenderer (EGL), CameraGeometry
+  camera/                CameraShareController, CameraShareService, CameraPreview, CameraRenderer (EGL), CameraGeometry
+  smb/                   SmbMediaManager (SMB2/3 browser, file registry, SmbUri parsing)
+  update/                UpdateChecker (GitHub latest release check, version compare, preferences)
   live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet
   util/                  AppLog, NetworkUtils, MediaTypes, AudioArtwork, PageIcons, SourceArtwork
@@ -506,7 +557,9 @@ testpages/               Synthetic test server, pages, and media generator (not 
 - [OpenDocument-Engine-Suite](https://github.com/Spuds0588/OpenDocument-Engine-Suite) `odp-engine`
   (MIT, Copyright (c) 2026 Corey Burns) — OpenOffice Impress (`.odp`) slide rendering in the
   bundled assets; license text in `app/src/main/assets/odp-engine-LICENSE.txt`
-- Google Cast SDK, AndroidX / Material Components, OkHttp, Kotlin Coroutines
+- [smbj](https://github.com/hierynomus/smbj) 0.15.0 (Apache-2.0) and its runtime
+dependencies (Bouncy Castle, mbassador, asn-one, slf4j-nop) — SMB2/SMB3 network share access
+- Google Cast SDK, AndroidX / Material Components, OkHttp, Kotlin Coroutines, ExoPlayer (media3)
 
 AirPlay is a trademark of Apple Inc. Cast to All is not affiliated with, endorsed by, or
 sponsored by Apple, Google, or the DLNA organization.

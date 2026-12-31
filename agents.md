@@ -58,6 +58,9 @@
    - `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2`
    - `androidx.appcompat:appcompat:1.7.1`, `com.google.android.material:material:1.12.0`,
      `androidx.core:core-ktx:1.13.1`, `androidx.lifecycle:lifecycle-runtime-ktx:2.10.0`
+   - `com.hierynomus:smbj:0.15.0` (Apache-2.0) + `org.slf4j:slf4j-nop:2.0.18` (SMB2/SMB3
+     network shares; slf4j-nop keeps smbj from logging to logcat)
+   - `org.json:json:20240303` (unit-test only, for `GitHubReleaseParser` tests)
 4. **AppCompat theme requirement:** `MainActivity` extends `AppCompatActivity` with an
    AppCompat-compatible Material theme so `MediaRouteButton` / Cast dialogs never crash.
 5. **airkast lifecycle rule:** `Airkast` and `AirkastPlayer` MUST be process-wide singletons in
@@ -1758,14 +1761,91 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   `ClipboardManager` call plus toast/log confirmed); preview while audit is backgrounded;
   `onStop` pause behavior on device.
 
+## 3v. Camera Setup/Layout, SMB Network Shares, Update Banner, Release v1 (Session 34, partially verified)
+
+- **Camera setup step (`CameraLayout` in `camera/CameraGeometry.kt`, `camera/CameraPreview.kt`,
+  `MainActivity.WizardStep.CAMERA`, `activity_main.xml`, `item_camera_choice.xml`):** the
+  Camera source card now opens a preview step before cast options. `CameraLayout` is
+  `HORIZONTAL(1280,720)` or `VERTICAL(720,1280)` with `fromName()`; `CameraShareController` /
+  `CameraShareService` pass `cameraId` and layout name through the start intent to
+  `requestStart`/`beginSession`, and the encoder/renderer use `layout.outputWidth/Height`.
+  Default is back camera + Horizontal. `CameraPreview` opens Camera2 on a `TextureView` with a
+  generation-safe open/close lifecycle, lists cameras (`Back`, `Front`, or `Camera N`), and
+  applies an aspect-fit/rotation/mirror matrix (`setPolyToPoly` three corners). The preview
+  and encoder both fit the camera image without stretching: portrait sensor in 1280x720 output
+  is a centered strip with black bars, Vertical fills 9:16. `CameraShareController` uses the
+  explicit camera id when valid and falls back to the old back/front choice; logs
+  `layout=horizontal|vertical` and output dimensions. `CameraShare` still stops a running
+  cast before preview opens. `Cast options` subtitle shows `Live camera · <camera> · <layout>`.
+- **Network shares (`smb/SmbMediaManager.kt`, `LocalHttpProxy` `/smb/<id>`, `MediaCandidate.smbId`,
+  `dialog_smb_browse.xml`, `item_smb_entry.xml`):** smbj opens short-lived SMB2/3 connections
+  for directory listing, stat, and random-access reads. Picked files go into an in-memory
+  `ConcurrentHashMap` with random 16-hex ids (`CastToAllApp.smbMedia`); credentials live only
+  in that memory model and are never logged or added to URLs. The browser requires server
+  (`host[:port]`), share/path, user, password; `SmbUri.parse` accepts
+  `smb://[user[:pass]@]host[:port]/share/folder/file` paste input and fills the dialog. The
+  browser lists folders first, filters files by the current Video/Audio intent, and opens them
+  directly into cast options (no Proxy/Direct toggle; SMB always uses the proxy route
+  `/<token>/smb/<id>` with HTTP Range). `LocalHttpProxy.handleSmb` opens a fresh smbj handle per
+  request and closes it when the body finishes; `AppLog.safeUrl` also redacts `smb` path
+  tokens. `Session.shareList` is not available in smbj, so the share name is explicit; SMB1,
+  browsing, and share discovery are unsupported. `SmbUriTest` covers parsing/normalization.
+- **Update checker (`update/UpdateChecker.kt`):** `UpdateChecker` calls
+  `https://api.github.com/repos/Spuds0588/cast-to-all/releases/latest` with OkHttp (12 s
+  call timeout) at most once per 12 h, using SharedPreferences `update_check` (`last_check_ms`,
+  `dismissed_tag`, `handled_tag`). `UpdateVersion.isNewer` compares dot-separated numeric tags
+  (leading `v` optional, suffix after `-`/`+` ignored). `GitHubReleaseParser` picks the first
+  `.apk` asset URL (else `html_url`). The start-screen banner (`updateBanner`) shows
+  `Version X is available on GitHub.` with **Get update** and **Dismiss**; Dismiss stores
+  `dismissed_tag`, Get update stores `handled_tag` and opens the APK URL or release page with
+  an ACTION_VIEW intent. Network failure is silent except `Update: release check failed
+  status=...`/exception-class warning logs. `UpdateCheckerTest` covers version compare,
+  parser, prefs, throttle.
+- **Home/footer/network layout (`item_source_card.xml`, `activity_main.xml`, strings):**
+  source card icons enlarged 34dp -> 54dp, centered horizontally, card `minHeight 146dp`,
+  padding 13dp (labels stay left aligned). `networkActionsCard` moved below
+  `networkRescanButton` at the bottom of the network panel. Removed the grey
+  `logo_attribution` footer and added a white clickable `githubLinkText` (`Source on GitHub`)
+  opening `https://github.com/Spuds0588/cast-to-all`. `camera_share_subtitle` removed; SMB
+  location uses `smb_location`.
+- **Release/signing (`app/build.gradle.kts`, `.gitignore`, root `keystore.properties`):**
+  versionName `1.0.0`, versionCode 1; `buildConfig = true`; release signing reads gitignored
+  `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and falls
+  back to debug signing when absent. Local release keystore lives outside the repo
+  (`~/.android/cast-to-all-release.keystore`, alias `cast-to-all`); never commit it or the
+  properties file.
+- **Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug assembleRelease` ->
+  BUILD SUCCESSFUL; 108 tests / 0 failures / 0 errors (new `UpdateCheckerTest`, `SmbUriTest`,
+  expanded `CameraGeometryTest`); lint 0 errors / 40 warnings; release APK 15 MB, signed with
+  APK Signature Scheme v2 cert `CN=Cast to All, OU=Release, O=Cast to All, C=US`.
+- **Verified (S7 edge, API 26, debug APK, Session 34; cast only to Basement TV; Guest Room TV
+  never selected/cast to/touched):** home screenshot with centered enlarged icons and
+  `Source on GitHub` footer; network screenshot showing `networkActionsCard` after
+  `Scan again`; live camera preview screenshots for Back/Front and Horizontal/Vertical;
+  camera preview log `preview running id=0 facing=back size=...`; cast subtitle
+  `Live camera · Back · Vertical`; Vertical cast logs
+  `encoder started 720x1280 layout=vertical`, `camera renderer started 720x1280
+  layout=vertical`, `camera opened id=0 ...`, Basement TV `PLAYING`; local Impacket SMB2
+  share browsed and video `sample.mp4` cast to Basement TV (`Proxy: smb 206 len=1553874
+  start=0 end=1553873`, CastV2 `PLAYING`); SMB audio test pasted
+  `smb://...@127.0.0.1:1445/media/audio.mp3`, dialog auto-filled, `audio.mp3` cast to
+  Basement TV (`Proxy: smb 206 len=1080886`, `PLAYING`).
+- **Not verified:** update banner against the live GitHub release (no release existed during
+  Session 34 device tests); Dismiss/Get update persistence on device; real NAS/router SMB
+  shares, guest login, SMB3 encryption, SMB on AirPlay/DLNA; portrait-sensor camera in
+  Horizontal layout on TV, front-camera mirroring, camera casts to several displays; release
+  APK installed on the phone (debug only in Session 34).
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
 - Module tags:   `Ingress`, `Sniffer`, `Proxy`, `Cast`, `CastV2`, `AirPlay`, `DLNA`, `PageCast`,
-  `ScreenShare`, `Audit`, `CameraShare`. Format: `CastToAll:<Module>`.
+  `ScreenShare`, `Audit`, `CameraShare`, `CameraPreview`, `Update`. Format: `CastToAll:<Module>`.
+  SMB browsing and proxy reads log under `Proxy` (`Proxy: smb 206 len=...`); credentials,
+  server paths, and share URLs are never logged.
 - `AppLog.safeUrl` and `AuditFormat.safeUrl` remove query strings and fragments and replace
-  local proxy token path segments with `<token>`; display audit logs/saved reports never
+  local proxy token path segments (including `/smb/`) with `<token>`; display audit logs/saved reports never
   include raw proxy tokens, cookies, PINs, or media data. Source artwork logs host names, dimensions, ids
   and byte counts only (never page/icon query strings or tokens). Network check uses existing modules (`Cast` for
   rescan/status, `Ingress` for `wizard step=network`, `PageCast` for test/warning image logs);
@@ -1787,8 +1867,13 @@ export JAVA_HOME="$HOME/android-dev/jdk-17"
 export ANDROID_HOME="$HOME/android-dev/sdk"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 
-./gradlew testDebugUnitTest assembleDebug lintDebug
+./gradlew testDebugUnitTest assembleDebug lintDebug assembleRelease
 ```
+
+- Release builds use the gitignored root `keystore.properties` when present (`storeFile`,
+  `storePassword`, `keyAlias`, `keyPassword`); otherwise they fall back to debug signing.
+  Keep keystores, passwords, and `keystore.properties` out of git and chat. Release output:
+  `app/build/outputs/apk/release/app-release.apk`.
 
 - Do not claim a code change is complete before the relevant Gradle tasks pass.
 - Real-hardware verification is done over ADB with the user's older Android phone. Ask the user
@@ -1823,9 +1908,11 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
     Guest Room TV cast permission; it selected Guest Room TV only to check the camera
     multi-select button text, then deselected it before casting.
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
-  (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Do not push, force-push, or
-  rewrite history without the user's request; never commit `local.properties`, keystores,
-  build output, `testpages/media/`, or the local planning notes file
+  (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Releases use tags like
+  `v1.0.0` with an APK asset (`cast-to-all-v1.0.0.apk`); the in-app update checker reads
+  `/releases/latest`. Do not push, force-push, or rewrite history without the user's request;
+  never commit `local.properties`, `keystore.properties`, keystores, build output,
+  `testpages/media/`, or the local planning notes file
   (`chat-exploring-open-source-quickcas-*.md`, gitignored). Sanitize docs before pushing:
   no device serial numbers, LAN IPs, or other personal details.
 

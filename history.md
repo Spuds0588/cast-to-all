@@ -3,6 +3,82 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 34: Camera preview/layout, SMB playback, update banner, release v1
+
+**User request:** add a camera preview step to pick the camera and layout (vertical vs
+horizontal) and fix squished camera video; move **All displays** controls to the bottom of
+**Check network**; support video/audio playback from network shares/SMB; center and enlarge
+home icons; remove the bottom grey text and optionally link GitHub; build APK v1 and push the
+first GitHub release; add an in-app new-release banner that remembers Dismiss/Get update;
+commit and push everything; update all docs; research cheap Amazon test devices.
+
+**Built:**
+- **Camera setup (`CameraLayout`, `CameraPreview.kt`, `MainActivity.WizardStep.CAMERA`):** new
+  preview step with live Camera2 `TextureView`, camera buttons (**Back**, **Front**, or
+  `Camera N`), layout buttons (**Horizontal** 1280x720, **Vertical** 720x1280), and **Choose
+  displays**; default Back + Horizontal. `CameraShareController` / `CameraShareService` pass
+  camera id and layout; encoder/renderer use layout dimensions. Preview uses aspect-fit,
+  rotation, and mirror matrix (`setPolyToPoly` three corners) to stop squish/stretch. Cast
+  options shows `Live camera · <camera> · <layout>`.
+- **SMB (`smb/SmbMediaManager.kt`, `LocalHttpProxy`, `MainActivity`, `MediaCandidate`):** smbj
+  0.15.0 + slf4j-nop; SMB2/3 short-lived connections; in-memory entry registry with random ids;
+  **Network share** button under Video/Audio URL bar; browser dialog (server, share/path,
+  user, password); `smb://[user:pass@]host[:port]/share/path` paste auto-fill; folders first,
+  media filtered by Video/Audio intent; proxy route `/<token>/smb/<id>` with HTTP Range;
+  credentials never logged or placed in URLs; `AppLog.safeUrl` redacts `smb` tokens. New
+  strings/layouts `dialog_smb_browse.xml`, `item_smb_entry.xml`; tests `SmbUriTest`.
+- **Update checker (`update/UpdateChecker.kt`):** GitHub latest-release API check (throttled
+  12 h, SharedPreferences `update_check`), semver compare against `BuildConfig.VERSION_NAME`,
+  release parser selects first `.apk` asset; start-screen banner with **Get update** and
+  **Dismiss**; remembers dismissed/handled tag per release; opens asset URL or release page.
+  `UpdateCheckerTest`; test-only `org.json` dependency.
+- **UI/layout:** source card icon 34dp -> 54dp and centered (card minHeight 146dp);
+  `networkActionsCard` moved below `networkRescanButton` (bottom of **Check network**); grey
+  footer credit removed, white **Source on GitHub** link added
+  (`https://github.com/Spuds0588/cast-to-all`); removed unused `logo_attribution` and
+  `camera_share_subtitle`; SMB location string used.
+- **Release:** versionName `1.0.0`, versionCode 1, `buildConfig = true`; release signing from
+  gitignored `keystore.properties` (debug fallback); `.gitignore` adds `keystore.properties`;
+  local keystore at `~/.android/cast-to-all-release.keystore` (alias `cast-to-all`), outside
+  repo.
+- **Docs:** updated `README.md`, `agents.md`, `todo.md`, `history.md`, `testpages/README.md`,
+  `THIRD_PARTY_NOTICES.md`, `branding/README.md`.
+
+**Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug assembleRelease` -> BUILD
+SUCCESSFUL; 108 unit tests / 0 failures / 0 errors; lint 0 errors / 40 warnings; release APK
+15 MB, `apksigner verify` OK (APK Signature Scheme v2, `CN=Cast to All, OU=Release`).
+
+**Verified (S7 edge, API 26, debug APK, Session 34; cast only to Basement TV; Guest Room TV
+never selected, cast to, or touched):**
+- Home screenshot: centered enlarged icons; footer `Source on GitHub`. Network screenshot:
+  **All displays** card below **Scan again**.
+- Camera setup screenshots: live preview; Back/Front and Horizontal/Vertical toggles; Vertical
+  preview fills 9:16; Cast options subtitle `Live camera · Back · Vertical`. Vertical cast to
+  Basement TV: logs `encoder started 720x1280 layout=vertical`, `camera renderer started
+  720x1280 layout=vertical`, `camera opened id=0 ...`, status `PLAYING`; stopped cleanly.
+- SMB video: local Impacket SMB2 share (`127.0.0.1:1445` via `adb reverse`), browsed `media`,
+  picked `sample.mp4`, cast to Basement TV: `Proxy: smb 206 len=1553874 start=0 end=1553873`,
+  CastV2 `PLAYING`; candidate subtitle `Video · Network share · served over Wi-Fi` and no
+  Proxy/Direct toggle.
+- SMB audio: pasted `smb://...@127.0.0.1:1445/media/audio.mp3` into Audio URL bar; dialog
+  prefilled and connected; added `audio.mp3`; cast to Basement TV: artwork served,
+  `Proxy: smb 206 len=1080886`, `PLAYING`.
+
+**Not verified:** update banner against the live GitHub release and Dismiss/Get update
+persistence on device (release did not exist yet during device tests); real NAS/router SMB
+shares, guest login, SMB3 encryption, SMB casts to AirPlay/DLNA; portrait-sensor camera in
+Horizontal layout on TV, front-camera mirroring, multi-display camera; release APK installed
+on device.
+
+**Test-device research (cheapest Amazon options):** the cheapest Amazon-sold device with a
+native AirPlay 2 receiver is the Fire TV 2-Series 32" (about $144–160); the cheapest true
+AirPlay 2 receiver overall is a Roku Express 4K+ (about $35, not Amazon hardware). A Fire TV
+Stick 4K Plus (about $40 on deal / $70 list, Fire OS 8) or 4K Max (about $50 on deal) can run
+AirScreen for AirPlay/DLNA/Cast/Miracast testing; avoid the 2026 Vega OS Stick HD. A Google TV
+Streamer (about $80 on Amazon) is a genuine Google Cast target. No Amazon-branded native
+DLNA/Cast receiver was found; Echo Show is not a receiver. Third-party Android-sender behavior
+to Fire TV/AirScreen is not authoritatively verified.
+
 ## 2026-12-31 — Session 33: Two-column home, card audit UI, copy log + stream preview
 
 **User request:** rework the home page so buttons and descriptions are simpler and show them in a

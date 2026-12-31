@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
+import dev.casttoall.app.CastToAllApp
 import dev.casttoall.app.stream.AudioHlsWrapper
 import dev.casttoall.app.stream.IconVideo
 import dev.casttoall.app.stream.TsMuxer
@@ -47,6 +48,7 @@ import java.util.concurrent.TimeUnit
  * path token. Routes:
  *  - GET/HEAD /<token>/proxy?url=<encoded>  -> OkHttp upstream with captured headers, CORS, HLS rewrite
  *  - GET/HEAD /<token>/local?uri=<encoded>  -> streams a content:// or file:// URI with Range support
+ *  - GET/HEAD /<token>/smb/<id>              -> streams an SMB share file with Range support
  *  - GET/HEAD /<token>/art                  -> default audio artwork PNG (black + white headphones)
  *  - GET/HEAD /<token>/art/<id>             -> source artwork PNG (site favicon/logo) for a cast
  *  - GET/HEAD /<token>/wrap?u=<encoded>     -> audio-only HLS playlist wrapped for an icon video track
@@ -77,6 +79,7 @@ class LocalHttpProxy(private val context: Context) {
             val base = "$baseUrl/wraps?u=${encodeQueryValue(segUrl)}&d=$durationMs&k=${encodeQueryValue(key)}"
             return if (artworkId.isNullOrBlank()) base else "$base&a=${encodeQueryValue(artworkId)}"
         }
+        fun smbUrl(id: String): String = "$baseUrl/smb/${encodeQueryValue(id)}"
         fun liveUrl(id: String): String = "$baseUrl/live/$id/index.m3u8"
         fun imageUrl(id: String, generation: Int): String = "$baseUrl/img/$id/$generation.png"
         val artworkUrl: String get() = "$baseUrl/art"
@@ -377,7 +380,9 @@ class LocalHttpProxy(private val context: Context) {
                 }
                 else -> {
                     val route = path.substring(prefix.length)
-                    if (route.startsWith("art/")) {
+                    if (route.startsWith("smb/")) {
+                        handleSmb(output, route.substring(4), headers, headOnly)
+                    } else if (route.startsWith("art/")) {
                         handleArtwork(output, route.substring(4), headOnly)
                     } else if (route.startsWith("live/")) {
                         handleLive(output, route.substring(5), headOnly)
@@ -926,6 +931,75 @@ class LocalHttpProxy(private val context: Context) {
             // Client disconnected.
         } finally {
             runCatching { stream.close() }
+        }
+    }
+
+    private fun handleSmb(
+        output: OutputStream,
+        id: String,
+        clientHeaders: Map<String, String>,
+        headOnly: Boolean,
+    ) {
+        val manager = (context.applicationContext as? CastToAllApp)?.smbMedia
+        val entry = manager?.entry(id)
+        if (manager == null || entry == null) {
+            writeBytes(output, 404, "Not Found", "text/plain", "File not available".toByteArray(), headOnly)
+            return
+        }
+        val file = try {
+            manager.open(entry)
+        } catch (e: Exception) {
+            AppLog.w("Proxy", "smb open failed id=$id (${e.javaClass.simpleName})")
+            writeBytes(output, 404, "Not Found", "text/plain", "File not available".toByteArray(), headOnly)
+            return
+        }
+        try {
+            val size = file.length
+            var start = 0L
+            var end = if (size > 0) size - 1 else 0L
+            var partial = false
+            val rangeHeader = clientHeaders["range"]
+            if (rangeHeader != null && size > 0) {
+                val range = HttpRange.parse(rangeHeader, size)
+                if (range == null) {
+                    val headers = LinkedHashMap<String, String>()
+                    headers.putAll(corsHeaders())
+                    headers["Content-Type"] = "text/plain"
+                    headers["Content-Range"] = "bytes */$size"
+                    headers["Content-Length"] = "0"
+                    writeHead(output, 416, "Range Not Satisfiable", headers)
+                    return
+                }
+                start = range.first
+                end = range.last
+                partial = true
+            }
+            val length = if (size > 0) end - start + 1 else 0L
+            val headers = LinkedHashMap<String, String>()
+            headers.putAll(corsHeaders())
+            headers["Content-Type"] = entry.mimeType
+            headers["Accept-Ranges"] = "bytes"
+            headers["Content-Length"] = length.toString()
+            if (partial) headers["Content-Range"] = "bytes $start-$end/$size"
+            writeHead(output, if (partial) 206 else 200, if (partial) "Partial Content" else "OK", headers)
+            AppLog.d("Proxy", "smb ${if (partial) "206" else "200"} len=$length start=$start end=$end")
+            if (headOnly || length == 0L) return
+            val buffer = ByteArray(64 * 1024)
+            var offset = start
+            var remaining = length
+            while (remaining > 0) {
+                val want = minOf(buffer.size.toLong(), remaining).toInt()
+                val read = file.read(buffer, offset, 0, want)
+                if (read <= 0) break
+                output.write(buffer, 0, read)
+                offset += read
+                remaining -= read
+            }
+            output.flush()
+        } catch (_: IOException) {
+            // Client disconnected.
+        } finally {
+            runCatching { file.close() }
         }
     }
 

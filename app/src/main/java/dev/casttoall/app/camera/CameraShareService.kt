@@ -49,6 +49,8 @@ class CameraShareService : Service() {
         val names = intent?.getStringArrayListExtra(EXTRA_NAMES).orEmpty()
         val details = intent?.getStringArrayListExtra(EXTRA_DETAILS).orEmpty()
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.camera_share_title)
+        val cameraId = intent?.getStringExtra(EXTRA_CAMERA_ID)
+        val layout = CameraLayout.fromName(intent?.getStringExtra(EXTRA_LAYOUT))
         val destinations = ArrayList<CastDestination>()
         for (index in protocols.indices) {
             val protocol = CastProtocol.entries.firstOrNull { it.name == protocols[index] } ?: continue
@@ -119,7 +121,7 @@ class CameraShareService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        app.cameraShare.beginSession(startEpoch, destinations, title)
+        app.cameraShare.beginSession(startEpoch, destinations, title, cameraId, layout)
         return START_NOT_STICKY
     }
 
@@ -157,12 +159,16 @@ class CameraShareService : Service() {
         private const val EXTRA_NAMES = "names"
         private const val EXTRA_DETAILS = "details"
         private const val EXTRA_TITLE = "title"
+        private const val EXTRA_CAMERA_ID = "cameraId"
+        private const val EXTRA_LAYOUT = "layout"
 
         fun launch(
             context: Context,
             startEpoch: Int,
             destinations: List<CastDestination>,
             title: String,
+            cameraId: String?,
+            layout: CameraLayout,
         ) {
             val protocols = ArrayList<String>()
             val ids = ArrayList<String>()
@@ -182,6 +188,8 @@ class CameraShareService : Service() {
                 .putStringArrayListExtra(EXTRA_NAMES, names)
                 .putStringArrayListExtra(EXTRA_DETAILS, details)
                 .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_CAMERA_ID, cameraId)
+                .putExtra(EXTRA_LAYOUT, layout.name)
             runCatching { ContextCompat.startForegroundService(context, intent) }
                 .onFailure {
                     AppLog.w(

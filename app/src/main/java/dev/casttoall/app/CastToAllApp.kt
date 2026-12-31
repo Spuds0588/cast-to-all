@@ -11,6 +11,7 @@ import dev.casttoall.app.camera.CameraShareController
 import dev.casttoall.app.cast.CastManager
 import dev.casttoall.app.pagecast.PageCastController
 import dev.casttoall.app.proxy.LocalHttpProxy
+import dev.casttoall.app.smb.SmbMediaManager
 import dev.casttoall.app.screenshare.ScreenShareController
 import dev.casttoall.app.util.AppLog
 import io.github.aivanyuk.airkast.Airkast
@@ -52,6 +53,8 @@ class CastToAllApp : Application() {
     }
 
     val localHttpProxy: LocalHttpProxy by lazy { LocalHttpProxy(this) }
+
+    val smbMedia: SmbMediaManager by lazy { SmbMediaManager() }
 
     val castManager: CastManager by lazy { CastManager(this) }
 

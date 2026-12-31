@@ -11,6 +11,7 @@
 .kotlin/
 *.jks
 *.keystore
+keystore.properties
 .freebuff/
 # Local planning/support notes (not for the public repo)
 chat-exploring-open-source-quickcas-*.md

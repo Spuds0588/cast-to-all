@@ -371,6 +371,41 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 22 — Camera setup/layout, SMB shares, update banner, home/footer, release v1 (Session 34)
+
+- [x] **Camera setup step:** new `WizardStep.CAMERA` with live Camera2 preview (`CameraPreview`,
+      `TextureView`), camera picker (Back/Front/Camera N), Horizontal (1280x720) / Vertical
+      (720x1280) layout picker, and **Choose displays**; selected camera/layout shown on Cast
+      options; encoder/renderer use the selected layout. Aspect-fit preview matrix prevents
+      stretching/squish. Tests in `CameraGeometryTest`.
+- [x] **SMB / network shares:** `smb/SmbMediaManager.kt` (smbj 0.15.0), `SmbUri` parser,
+      in-memory registry, `LocalHttpProxy /<token>/smb/<id>` Range streaming,
+      `dialog_smb_browse.xml` / `item_smb_entry.xml`, **Network share** button under Video/Audio
+      URL bar, `smb://` paste auto-fill, intent filtering; credentials never logged/URLs; token
+      redaction extended to `smb`. `SmbUriTest`.
+- [x] **Home/footer/network page:** centered enlarged source icons (54dp, card minHeight
+      146dp); grey footer text replaced by white **Source on GitHub** link; **All displays**
+      card moved to the bottom of **Check network**, after **Scan again**.
+- [x] **Update checker/banner:** `update/UpdateChecker.kt` + `GitHubReleaseParser` +
+      `UpdateVersion`; checks latest GitHub release at most every 12 h, shows version banner
+      with **Get update** / **Dismiss**, remembers dismissed/handled tag in SharedPreferences
+      `update_check`. `UpdateCheckerTest`.
+- [x] **Release v1:** versionName 1.0.0 / versionCode 1, BuildConfig enabled, release signing
+      via gitignored `keystore.properties` (debug fallback), `.gitignore` updated; local
+      keystore created outside repo; signed release APK 15 MB verified (v2 cert `Cast to All`).
+- [x] **Checks:** 108 unit tests / 0 failures / 0 errors; `assembleDebug`, `lintDebug`,
+      `assembleRelease` all BUILD SUCCESSFUL; lint 0 errors / 40 warnings.
+- [x] **Verified on S7 edge (debug APK, Session 34; only Basement TV cast to; Guest Room TV
+      never selected):** home icons/footer, network card at bottom, camera preview Back/Front
+      and Horizontal/Vertical, Vertical camera cast (`encoder started 720x1280
+      layout=vertical`, Basement TV `PLAYING`), local Impacket SMB2 share browsing + MP4 video
+      cast (`Proxy: smb 206 ...`, `PLAYING`) and pasted `smb://` audio cast (`audio.mp3`,
+      `Proxy: smb 206 ...`, `PLAYING`).
+- [ ] **Not verified:** update banner against the live GitHub release + Dismiss/Get update
+      persistence on device; real NAS/router SMB shares, guest login, SMB3 encryption, SMB on
+      AirPlay/DLNA; portrait camera in Horizontal layout on TV, front mirroring, multi-display
+      camera; release APK installed on device.
+
 ## Phase 21 — Two-column home, card audit UI, copy log + stream preview (done, Session 33)
 
 - [x] **Home (`activity_main.xml`, `item_source_card.xml`, `MainActivity`):** replaced the

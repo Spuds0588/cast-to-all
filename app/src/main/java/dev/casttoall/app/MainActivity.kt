@@ -16,6 +16,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -25,7 +27,9 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.text.format.Formatter
 import android.util.Base64
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -76,6 +80,8 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.google.android.material.button.MaterialButton
+import dev.casttoall.app.camera.CameraLayout
+import dev.casttoall.app.camera.CameraPreview
 import dev.casttoall.app.cast.ActiveCast
 import dev.casttoall.app.cast.AuditFormat
 import dev.casttoall.app.cast.CastDestination
@@ -94,11 +100,14 @@ import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
 import dev.casttoall.app.databinding.DialogDisplayAuditBinding
 import dev.casttoall.app.databinding.DialogSignInBinding
+import dev.casttoall.app.databinding.DialogSmbBrowseBinding
 import dev.casttoall.app.databinding.DialogStreamPlayerBinding
 import dev.casttoall.app.databinding.ItemAuditDisplayBinding
+import dev.casttoall.app.databinding.ItemCameraChoiceBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.databinding.ItemDeviceBinding
 import dev.casttoall.app.databinding.ItemNetworkDeviceBinding
+import dev.casttoall.app.databinding.ItemSmbEntryBinding
 import dev.casttoall.app.databinding.ItemSourceCardBinding
 import dev.casttoall.app.pagecast.PageImageMode
 import dev.casttoall.app.pagecast.PageSnapshotGate
@@ -107,7 +116,13 @@ import dev.casttoall.app.pagecast.WarningImage
 import dev.casttoall.app.sniffer.MediaCandidate
 import dev.casttoall.app.sniffer.SniffEvent
 import dev.casttoall.app.sniffer.SnifferEngine
+import dev.casttoall.app.smb.SmbEntry
+import dev.casttoall.app.smb.SmbListItem
+import dev.casttoall.app.smb.SmbTarget
+import dev.casttoall.app.smb.SmbUri
 import dev.casttoall.app.ui.DevicePickerSheet
+import dev.casttoall.app.update.ReleaseInfo
+import dev.casttoall.app.update.UpdateChecker
 import dev.casttoall.app.util.AppLog
 import dev.casttoall.app.util.DetectedMedia
 import dev.casttoall.app.util.MediaIntent
@@ -136,12 +151,20 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sniffer: SnifferEngine
     private val candidates = ArrayList<MediaCandidate>()
 
-    private enum class WizardStep { SOURCE, WEB, CAST, NETWORK }
+    private enum class WizardStep { SOURCE, WEB, CAMERA, CAST, NETWORK }
 
     private sealed class CastTarget {
         data class Candidate(val candidate: MediaCandidate) : CastTarget()
         object ScreenShare : CastTarget()
         object CameraShare : CastTarget()
+    }
+
+    private data class CameraOption(val id: String, val facing: Int, val label: String)
+
+    private sealed class SmbLoad {
+        data class Dir(val target: SmbTarget, val dir: String, val items: List<SmbListItem>) : SmbLoad()
+        data class File(val entry: SmbEntry) : SmbLoad()
+        data class Failed(val statusRes: Int) : SmbLoad()
     }
 
     private enum class WebMode { STREAMS, PAGE }
@@ -198,6 +221,18 @@ class MainActivity : AppCompatActivity() {
     private var pendingScreenTitle: String? = null
     private var pendingCameraDestinations: List<CastDestination> = emptyList()
     private var pendingCameraTitle: String? = null
+    private var cameraOptions: List<CameraOption> = emptyList()
+    private var selectedCameraId: String? = null
+    private var cameraLayout = CameraLayout.HORIZONTAL
+    private var cameraPreview: CameraPreview? = null
+    private var cameraPreviewPermissionAsked = false
+    private var smbDialog: AlertDialog? = null
+    private var smbBinding: DialogSmbBrowseBinding? = null
+    private var smbJob: Job? = null
+    private var smbTarget: SmbTarget? = null
+    private var smbCurrentDir: String = ""
+    private var updateChecker: UpdateChecker? = null
+    private var pendingUpdate: ReleaseInfo? = null
     private var slidesCasting = false
     private var snapshotToken = 0
     private val snapshotHandler = Handler(Looper.getMainLooper())
@@ -266,6 +301,11 @@ class MainActivity : AppCompatActivity() {
             handleCameraPermissions()
         }
 
+    private val cameraPreviewPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            handleCameraPreviewPermission(granted)
+        }
+
     private val auditSaveLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             handleAuditSaveResult(uri)
@@ -292,9 +332,12 @@ class MainActivity : AppCompatActivity() {
         AppLog.i("Ingress", "activity created action=${intent?.action ?: "none"}")
 
         freshLaunch = savedInstanceState == null
+        updateChecker = UpdateChecker(this)
         setupTopBar()
+        setupUpdateUi()
         setupSourcePanel()
         setupWebPanel()
+        setupCameraPanel()
         setupCastPanel()
         setupNetworkPanel()
         setupPageCast()
@@ -310,6 +353,7 @@ class MainActivity : AppCompatActivity() {
         renderCandidates()
         showSourceStep()
         handleIntent(intent)
+        checkForUpdate()
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -383,6 +427,11 @@ class MainActivity : AppCompatActivity() {
             startAuditPolling()
         }
         if (wizardStep == WizardStep.NETWORK) startNetworkCastPolling()
+        if (wizardStep == WizardStep.CAMERA && selectedCameraId != null &&
+            hasCameraPermission() && !app.cameraShare.running.value
+        ) {
+            startCameraPreview()
+        }
         if (freshLaunch && !startupCheckStarted) {
             startupCheckStarted = true
             startStartupNetworkCheck()
@@ -404,6 +453,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         stopNetworkCastPolling()
+        stopCameraPreview()
         app.castManager.stopDiscovery()
         super.onStop()
     }
@@ -441,6 +491,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopCameraPreview()
+        cameraPreview = null
+        smbJob?.cancel()
+        smbJob = null
+        smbDialog?.dismiss()
+        smbDialog = null
+        smbBinding = null
         secretDialog?.dismiss()
         secretDialog = null
         streamPlayerDialog?.dismiss()
@@ -472,6 +529,48 @@ class MainActivity : AppCompatActivity() {
     private fun setupTopBar() {
         binding.navBackButton.setOnClickListener { handleWizardBack() }
         binding.logButton.setOnClickListener { showLogsDialog() }
+    }
+
+    private fun setupUpdateUi() {
+        binding.githubLinkText.setOnClickListener {
+            openBrowser(GITHUB_URL, R.string.update_open_failed)
+        }
+        binding.updateDismissButton.setOnClickListener {
+            val info = pendingUpdate ?: return@setOnClickListener
+            updateChecker?.markDismissed(info.tag)
+            binding.updateBanner.visibility = View.GONE
+            AppLog.i(UpdateChecker.TAG, "banner dismissed tag=${info.tag}")
+        }
+        binding.updateGetButton.setOnClickListener {
+            val info = pendingUpdate ?: return@setOnClickListener
+            updateChecker?.markHandled(info.tag)
+            binding.updateBanner.visibility = View.GONE
+            AppLog.i(UpdateChecker.TAG, "update opened tag=${info.tag}")
+            openBrowser(info.downloadUrl, R.string.update_open_failed)
+        }
+    }
+
+    private fun checkForUpdate() {
+        val checker = updateChecker ?: return
+        lifecycleScope.launch {
+            val info = runCatching {
+                withContext(Dispatchers.IO) { checker.checkIfDue() }
+            }.getOrNull() ?: return@launch
+            if (!checker.shouldShow(info)) return@launch
+            pendingUpdate = info
+            binding.updateBannerText.text = getString(R.string.update_available, info.versionLabel)
+            binding.updateBanner.visibility = View.VISIBLE
+            AppLog.i(UpdateChecker.TAG, "new release available tag=${info.tag}")
+        }
+    }
+
+    private fun openBrowser(url: String, failRes: Int) {
+        try {
+            AppLog.i("Ingress", "open link ${AppLog.safeUrl(url)}")
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            setStatus(getString(failRes))
+        }
     }
 
     private fun setupSourcePanel() {
@@ -542,7 +641,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             setStatus("")
             selectedLocations.clear()
-            showCastStep(CastTarget.CameraShare, WizardStep.SOURCE)
+            showCameraSetup()
         }
         addSourceRow(
             R.id.sourceNetworkRow,
@@ -597,6 +696,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupWebPanel() {
         binding.signInButton.setOnClickListener { startSignIn() }
+        binding.smbBrowseButton.setOnClickListener { openSmbDialog() }
+    }
+
+    private fun setupCameraPanel() {
+        cameraPreview = CameraPreview(this, binding.cameraPreviewView) { state ->
+            renderCameraPreviewState(state)
+        }
+        binding.cameraHorizontalButton.setOnClickListener {
+            setCameraLayout(CameraLayout.HORIZONTAL)
+        }
+        binding.cameraVerticalButton.setOnClickListener {
+            setCameraLayout(CameraLayout.VERTICAL)
+        }
+        binding.cameraNextButton.setOnClickListener {
+            stopCameraPreview()
+            selectedLocations.clear()
+            showCastStep(CastTarget.CameraShare, WizardStep.CAMERA)
+        }
+        binding.cameraPreviewMessage.setOnClickListener {
+            if (wizardStep == WizardStep.CAMERA && !hasCameraPermission()) {
+                requestCameraPreviewPermission()
+            }
+        }
     }
 
     private fun setupCastPanel() {
@@ -757,11 +879,13 @@ class MainActivity : AppCompatActivity() {
     private fun showSourceStep() {
         wizardStep = WizardStep.SOURCE
         stopNetworkCastPolling()
+        stopCameraPreview()
         castTarget = null
         castBackStep = null
         binding.titleText.setText(R.string.app_name)
         binding.sourcePanel.visibility = View.VISIBLE
         binding.webPanel.visibility = View.GONE
+        binding.cameraPanel.visibility = View.GONE
         binding.castPanel.visibility = View.GONE
         binding.networkPanel.visibility = View.GONE
         setStatus("")
@@ -777,6 +901,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         wizardStep = WizardStep.WEB
         stopNetworkCastPolling()
+        stopCameraPreview()
         sharedWeb = share
         webMode = mode
         val pageMode = mode == WebMode.PAGE
@@ -799,9 +924,11 @@ class MainActivity : AppCompatActivity() {
         )
         binding.sourcePanel.visibility = View.GONE
         binding.webPanel.visibility = View.VISIBLE
+        binding.cameraPanel.visibility = View.GONE
         binding.castPanel.visibility = View.GONE
         binding.networkPanel.visibility = View.GONE
         binding.webPageHint.visibility = if (pageMode) View.VISIBLE else View.GONE
+        binding.smbBrowseButton.isVisible = !pageMode && !share
         binding.webUrlRow.visibility = if (share) View.GONE else View.VISIBLE
         binding.webUaRow.visibility = if (share || pageMode) View.GONE else View.VISIBLE
         binding.webSharedText.visibility = if (share) View.VISIBLE else View.GONE
@@ -839,12 +966,14 @@ class MainActivity : AppCompatActivity() {
     private fun showCastStep(target: CastTarget, back: WizardStep?) {
         wizardStep = WizardStep.CAST
         stopNetworkCastPolling()
+        stopCameraPreview()
         castTarget = target
         castBackStep = back
         selectedLocations.clear()
         binding.titleText.setText(R.string.title_cast)
         binding.sourcePanel.visibility = View.GONE
         binding.webPanel.visibility = View.GONE
+        binding.cameraPanel.visibility = View.GONE
         binding.castPanel.visibility = View.VISIBLE
         binding.networkPanel.visibility = View.GONE
         setStatus("")
@@ -862,9 +991,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNetworkCheck() {
         wizardStep = WizardStep.NETWORK
+        stopCameraPreview()
         binding.titleText.setText(R.string.title_network)
         binding.sourcePanel.visibility = View.GONE
         binding.webPanel.visibility = View.GONE
+        binding.cameraPanel.visibility = View.GONE
         binding.castPanel.visibility = View.GONE
         binding.networkPanel.visibility = View.VISIBLE
         networkDeviceStates.clear()
@@ -902,6 +1033,7 @@ class MainActivity : AppCompatActivity() {
         val canGoBack = when (wizardStep) {
             WizardStep.SOURCE -> false
             WizardStep.WEB -> !sharedWeb
+            WizardStep.CAMERA -> true
             WizardStep.CAST -> castBackStep != null
             WizardStep.NETWORK -> true
         }
@@ -914,9 +1046,11 @@ class MainActivity : AppCompatActivity() {
         when (wizardStep) {
             WizardStep.SOURCE -> Unit
             WizardStep.WEB -> showSourceStep()
+            WizardStep.CAMERA -> showSourceStep()
             WizardStep.CAST -> when (castBackStep) {
                 WizardStep.SOURCE -> showSourceStep()
                 WizardStep.WEB -> showWebStep(sharedWeb, intent = mediaIntent)
+                WizardStep.CAMERA -> showCameraSetup()
                 else -> finish()
             }
             WizardStep.NETWORK -> showSourceStep()
@@ -946,7 +1080,7 @@ class MainActivity : AppCompatActivity() {
                     kindLabel(candidate.kind),
                     candidateSubtitle(candidate),
                 )
-                val showMode = !candidate.isLocal
+                val showMode = !candidate.isLocal && !candidate.isSmb
                 val modeVisibility = if (showMode) View.VISIBLE else View.GONE
                 binding.castOptionsLabel.visibility = modeVisibility
                 binding.castOptionsHint.visibility = modeVisibility
@@ -967,7 +1101,11 @@ class MainActivity : AppCompatActivity() {
 
             CastTarget.CameraShare -> {
                 binding.castSelectedTitle.setText(R.string.camera_share_label)
-                binding.castSelectedSubtitle.setText(R.string.camera_share_subtitle)
+                binding.castSelectedSubtitle.text = getString(
+                    R.string.cast_camera_subtitle,
+                    cameraLabel(selectedCameraId),
+                    layoutLabel(cameraLayout),
+                )
                 binding.castOptionsLabel.visibility = View.GONE
                 binding.castOptionsHint.visibility = View.GONE
                 binding.castModeRow.visibility = View.GONE
@@ -1771,6 +1909,13 @@ class MainActivity : AppCompatActivity() {
     private fun handleUrlInput() {
         val raw = binding.urlInput.text?.toString()?.trim().orEmpty()
         if (raw.isEmpty()) return
+        if (raw.startsWith("smb://", ignoreCase = true) &&
+            !(wizardStep == WizardStep.WEB && webMode == WebMode.PAGE)
+        ) {
+            hideKeyboard()
+            openSmbDialog(raw)
+            return
+        }
         val url = normalizeHttpUrl(raw)
         if (url == null) {
             setStatus(getString(R.string.status_invalid_url))
@@ -1948,6 +2093,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun candidateSubtitle(candidate: MediaCandidate): String = when {
+        candidate.isSmb -> getString(R.string.candidate_subtitle_smb)
         candidate.isLocal -> getString(R.string.candidate_subtitle_local)
         candidate.proxied -> getString(R.string.candidate_subtitle_proxied, sourceLabel(candidate))
         else -> getString(R.string.candidate_subtitle_direct, sourceLabel(candidate))
@@ -2023,6 +2169,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun resolveForCast(candidate: MediaCandidate): CastMedia? {
+        if (candidate.isSmb) {
+            val session = app.localHttpProxy.ensureStarted()
+            if (session == null) {
+                setStatus(getString(R.string.status_smb_proxy))
+                return null
+            }
+            val smbId = candidate.smbId ?: return null
+            if (app.smbMedia.entry(smbId) == null) {
+                setStatus(getString(R.string.status_smb_missing))
+                return null
+            }
+            return CastMedia(
+                url = session.smbUrl(smbId),
+                mimeType = candidate.mimeType,
+                title = candidate.title,
+                isHls = false,
+                isDash = false,
+                artworkUrl = if (wantsArtwork(candidate.kind)) session.artworkUrl else null,
+            )
+        }
         if (candidate.isLocal) {
             val session = app.localHttpProxy.ensureStarted()
             if (session == null) {
@@ -2096,7 +2262,19 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val url: String
             val mime = candidate.mimeType
-            if (candidate.isLocal) {
+            if (candidate.isSmb) {
+                val session = app.localHttpProxy.ensureStarted()
+                if (session == null) {
+                    setStatus(getString(R.string.status_smb_proxy))
+                    return@launch
+                }
+                val smbId = candidate.smbId
+                if (smbId == null || app.smbMedia.entry(smbId) == null) {
+                    setStatus(getString(R.string.status_smb_missing))
+                    return@launch
+                }
+                url = session.smbUrl(smbId)
+            } else if (candidate.isLocal) {
                 url = candidate.localUri.orEmpty()
             } else {
                 val raw = candidate.url ?: return@launch
@@ -2940,6 +3118,446 @@ class MainActivity : AppCompatActivity() {
         setStatus(message ?: getString(R.string.status_screen_share_stopped))
     }
 
+    // ---------------------------------------------------------------- camera setup
+
+    private fun showCameraSetup() {
+        wizardStep = WizardStep.CAMERA
+        stopNetworkCastPolling()
+        binding.titleText.setText(R.string.title_camera)
+        binding.sourcePanel.visibility = View.GONE
+        binding.webPanel.visibility = View.GONE
+        binding.castPanel.visibility = View.GONE
+        binding.networkPanel.visibility = View.GONE
+        binding.cameraPanel.visibility = View.VISIBLE
+        setStatus("")
+        loadCameraOptions()
+        renderCameraChoices()
+        styleToggle(binding.cameraHorizontalButton, cameraLayout == CameraLayout.HORIZONTAL)
+        styleToggle(binding.cameraVerticalButton, cameraLayout == CameraLayout.VERTICAL)
+        applyCameraPreviewLayout()
+        binding.scrollView.scrollTo(0, 0)
+        updateWizardChrome()
+        AppLog.i(
+            "Ingress",
+            "wizard step=camera cameras=${cameraOptions.size} layout=${cameraLayout.name.lowercase()}",
+        )
+        if (app.cameraShare.running.value) {
+            cameraPreview?.stop()
+            showCameraPreviewMessage(R.string.camera_preview_message_running)
+            return
+        }
+        if (selectedCameraId == null) {
+            showCameraPreviewMessage(R.string.status_camera_share_unavailable)
+            return
+        }
+        if (hasCameraPermission()) {
+            startCameraPreview()
+        } else {
+            showCameraPreviewMessage(R.string.camera_preview_message_permission)
+            if (!cameraPreviewPermissionAsked) {
+                cameraPreviewPermissionAsked = true
+                requestCameraPreviewPermission()
+            }
+        }
+    }
+
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun requestCameraPreviewPermission() {
+        runCatching { cameraPreviewPermission.launch(Manifest.permission.CAMERA) }
+            .onFailure { showCameraPreviewMessage(R.string.camera_preview_message_permission) }
+    }
+
+    private fun handleCameraPreviewPermission(granted: Boolean) {
+        AppLog.i(CameraPreview.LOG_TAG, "permission granted=$granted")
+        if (wizardStep != WizardStep.CAMERA) return
+        if (granted) {
+            startCameraPreview()
+        } else {
+            showCameraPreviewMessage(R.string.camera_preview_message_permission)
+        }
+    }
+
+    private fun loadCameraOptions() {
+        val manager = getSystemService(CameraManager::class.java)
+        val raw = ArrayList<Pair<String, Int>>()
+        if (manager != null) {
+            val ids = runCatching { manager.cameraIdList }.getOrNull().orEmpty()
+            for (id in ids) {
+                val characteristics = runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
+                    ?: continue
+                val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
+                    ?: CameraCharacteristics.LENS_FACING_BACK
+                raw.add(id to facing)
+            }
+        }
+        raw.sortBy { (_, facing) ->
+            when (facing) {
+                CameraCharacteristics.LENS_FACING_BACK -> 0
+                CameraCharacteristics.LENS_FACING_FRONT -> 1
+                else -> 2
+            }
+        }
+        val counts = raw.groupingBy { it.second }.eachCount()
+        val seen = HashMap<Int, Int>()
+        cameraOptions = raw.map { (id, facing) ->
+            val index = (seen[facing] ?: 0) + 1
+            seen[facing] = index
+            val total = counts[facing] ?: 1
+            val label = when (facing) {
+                CameraCharacteristics.LENS_FACING_FRONT ->
+                    getString(R.string.camera_front) + if (total > 1) " $index" else ""
+                CameraCharacteristics.LENS_FACING_BACK ->
+                    getString(R.string.camera_back) + if (total > 1) " $index" else ""
+                else -> getString(R.string.camera_number, index)
+            }
+            CameraOption(id, facing, label)
+        }
+        val existing = selectedCameraId?.takeIf { id -> cameraOptions.any { it.id == id } }
+        selectedCameraId = existing
+            ?: cameraOptions.firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_BACK }?.id
+            ?: cameraOptions.firstOrNull()?.id
+        binding.cameraNextButton.isEnabled = selectedCameraId != null
+    }
+
+    private fun renderCameraChoices() {
+        binding.cameraChoiceRow.removeAllViews()
+        for (option in cameraOptions) {
+            val button = ItemCameraChoiceBinding.inflate(layoutInflater, binding.cameraChoiceRow, false).root
+            button.text = option.label
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+            if (binding.cameraChoiceRow.childCount > 0) lp.marginStart = dp(8)
+            button.layoutParams = lp
+            styleToggle(button, option.id == selectedCameraId)
+            button.setOnClickListener { selectCamera(option.id) }
+            binding.cameraChoiceRow.addView(button)
+        }
+    }
+
+    private fun selectCamera(id: String) {
+        if (selectedCameraId == id) return
+        selectedCameraId = id
+        renderCameraChoices()
+        if (app.cameraShare.running.value) {
+            showCameraPreviewMessage(R.string.camera_preview_message_running)
+        } else if (hasCameraPermission()) {
+            startCameraPreview()
+        } else {
+            showCameraPreviewMessage(R.string.camera_preview_message_permission)
+        }
+    }
+
+    private fun cameraLabel(id: String?): String =
+        cameraOptions.firstOrNull { it.id == id }?.label ?: getString(R.string.camera_label)
+
+    private fun layoutLabel(layout: CameraLayout): String = getString(
+        if (layout == CameraLayout.VERTICAL) R.string.camera_layout_vertical
+        else R.string.camera_layout_horizontal,
+    )
+
+    private fun setCameraLayout(layout: CameraLayout) {
+        cameraLayout = layout
+        styleToggle(binding.cameraHorizontalButton, layout == CameraLayout.HORIZONTAL)
+        styleToggle(binding.cameraVerticalButton, layout == CameraLayout.VERTICAL)
+        applyCameraPreviewLayout()
+        AppLog.i(CameraPreview.LOG_TAG, "layout=${layout.name.lowercase()}")
+    }
+
+    private fun applyCameraPreviewLayout() {
+        val frame = binding.cameraPreviewFrame
+        val update = {
+            val maxWidth = frame.width.takeIf { it > 0 }
+                ?: (resources.displayMetrics.widthPixels - dp(40))
+            val maxHeight = frame.height.takeIf { it > 0 } ?: dp(240)
+            val ratio = cameraLayout.outputWidth.toFloat() / cameraLayout.outputHeight.toFloat()
+            var width = maxWidth.coerceAtLeast(1)
+            var height = (width / ratio).toInt()
+            if (height > maxHeight) {
+                height = maxHeight
+                width = (height * ratio).toInt()
+            }
+            binding.cameraPreviewView.layoutParams = FrameLayout.LayoutParams(
+                width.coerceAtLeast(1),
+                height.coerceAtLeast(1),
+                Gravity.CENTER,
+            )
+            binding.cameraPreviewView.post { cameraPreview?.refreshTransform() }
+        }
+        if (frame.width > 0) update() else frame.post { update() }
+    }
+
+    private fun startCameraPreview() {
+        val id = selectedCameraId ?: return
+        if (app.cameraShare.running.value) {
+            showCameraPreviewMessage(R.string.camera_preview_message_running)
+            return
+        }
+        if (!hasCameraPermission()) {
+            showCameraPreviewMessage(R.string.camera_preview_message_permission)
+            return
+        }
+        cameraPreview?.start(id)
+    }
+
+    private fun stopCameraPreview() {
+        cameraPreview?.stop()
+    }
+
+    private fun showCameraPreviewMessage(resId: Int) {
+        binding.cameraPreviewMessage.setText(resId)
+        binding.cameraPreviewMessage.visibility = View.VISIBLE
+    }
+
+    private fun renderCameraPreviewState(state: CameraPreview.State) {
+        when (state) {
+            CameraPreview.State.STARTING -> showCameraPreviewMessage(R.string.camera_preview_message_starting)
+            CameraPreview.State.RUNNING -> binding.cameraPreviewMessage.visibility = View.GONE
+            CameraPreview.State.UNAVAILABLE -> showCameraPreviewMessage(R.string.camera_preview_message_failed)
+        }
+    }
+
+    // ---------------------------------------------------------------- network shares (SMB)
+
+    private fun openSmbDialog(prefill: String? = null) {
+        val parsed = if (prefill != null) SmbUri.parse(prefill) else null
+        if (prefill != null && parsed == null) {
+            setStatus(getString(R.string.status_smb_bad_url))
+            return
+        }
+        smbJob?.cancel()
+        smbJob = null
+        smbDialog?.dismiss()
+        val b = DialogSmbBrowseBinding.inflate(layoutInflater)
+        if (parsed != null) {
+            b.smbServerInput.setText(SmbUri.serverText(parsed.server, parsed.port))
+            val sharePath = if (parsed.path.isBlank()) {
+                parsed.share
+            } else {
+                "${parsed.share}/${parsed.path.replace('\\', '/')}"
+            }
+            b.smbShareInput.setText(sharePath)
+            if (parsed.username.isNotBlank()) b.smbUserInput.setText(parsed.username)
+            if (parsed.password.isNotBlank()) b.smbPasswordInput.setText(parsed.password)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.smb_dialog_title)
+            .setView(b.root)
+            .setNegativeButton(R.string.action_close, null)
+            .create()
+        smbBinding = b
+        smbDialog = dialog
+        smbTarget = null
+        smbCurrentDir = ""
+        b.smbConnectButton.setOnClickListener { connectSmbFromFields(b) }
+        b.smbPasswordInput.setOnEditorActionListener { _, actionId, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || enter) {
+                connectSmbFromFields(b)
+                true
+            } else {
+                false
+            }
+        }
+        b.smbUpButton.setOnClickListener { navigateSmbUp(b) }
+        dialog.setOnDismissListener {
+            if (smbBinding === b) {
+                smbJob?.cancel()
+                smbJob = null
+                smbBinding = null
+                smbDialog = null
+                smbTarget = null
+                smbCurrentDir = ""
+            }
+        }
+        if (parsed != null) {
+            dialog.setOnShowListener { b.root.post { connectSmbFromFields(b) } }
+        }
+        dialog.show()
+    }
+
+    private fun connectSmbFromFields(b: DialogSmbBrowseBinding) {
+        val server = SmbUri.parseServer(b.smbServerInput.text?.toString().orEmpty())
+        val (share, initialPath) = SmbUri.splitSharePath(b.smbShareInput.text?.toString().orEmpty())
+        if (server == null || share.isBlank()) {
+            showSmbStatus(b, R.string.smb_status_missing)
+            return
+        }
+        val target = SmbTarget(
+            host = server.first,
+            port = server.second,
+            username = b.smbUserInput.text?.toString()?.trim().orEmpty(),
+            password = b.smbPasswordInput.text?.toString().orEmpty(),
+            share = share,
+        )
+        startSmbLoad(b, target, initialPath)
+    }
+
+    private fun loadSmb(target: SmbTarget, path: String, intent: MediaIntent): SmbLoad {
+        val normalized = SmbUri.normalizePath(path)
+        if (normalized.isNotEmpty()) {
+            val name = normalized.substringAfterLast('\\')
+            val mime = MediaUrlMatcher.mimeForName(name)
+            if (mime != null) {
+                val kind = MediaUrlMatcher.kindForMime(mime)
+                if (!MediaUrlMatcher.matchesIntent(kind, intent)) {
+                    return SmbLoad.Failed(intentMismatchRes(intent))
+                }
+                app.smbMedia.statFile(target, normalized)
+                val entry = app.smbMedia.addEntry(target, normalized, name, mime)
+                return SmbLoad.File(entry)
+            }
+        }
+        val items = app.smbMedia.listDirectory(target, normalized)
+        return SmbLoad.Dir(target, normalized, items)
+    }
+
+    private fun startSmbLoad(b: DialogSmbBrowseBinding, target: SmbTarget, path: String) {
+        smbJob?.cancel()
+        showSmbStatus(b, if (path.isBlank()) R.string.smb_status_connecting else R.string.smb_status_loading)
+        b.smbConnectButton.isEnabled = false
+        b.smbUpButton.isEnabled = false
+        val intent = mediaIntent
+        smbJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    loadSmb(target, path, intent)
+                } catch (e: Exception) {
+                    AppLog.w("Smb", "load failed host=${target.host} error=${e.javaClass.simpleName}")
+                    SmbLoad.Failed(R.string.smb_status_error)
+                }
+            }
+            if (smbBinding !== b) return@launch
+            b.smbConnectButton.isEnabled = true
+            b.smbUpButton.isEnabled = true
+            when (result) {
+                is SmbLoad.Dir -> applySmbDirectory(b, result)
+                is SmbLoad.File -> addSmbCandidate(b, result.entry)
+                is SmbLoad.Failed -> showSmbStatus(b, result.statusRes)
+            }
+            smbJob = null
+        }
+    }
+
+    private fun listSmbDirectory(b: DialogSmbBrowseBinding, path: String) {
+        val target = smbTarget ?: return
+        smbJob?.cancel()
+        val dir = SmbUri.normalizePath(path)
+        showSmbStatus(b, R.string.smb_status_loading)
+        b.smbConnectButton.isEnabled = false
+        b.smbUpButton.isEnabled = false
+        smbJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { app.smbMedia.listDirectory(target, dir) }
+            }
+            if (smbBinding !== b) return@launch
+            b.smbConnectButton.isEnabled = true
+            b.smbUpButton.isEnabled = true
+            result.onSuccess { items ->
+                applySmbDirectory(b, SmbLoad.Dir(target, dir, items))
+            }.onFailure { e ->
+                AppLog.w("Smb", "list failed host=${target.host} error=${e.javaClass.simpleName}")
+                showSmbStatus(b, R.string.smb_status_error)
+            }
+            smbJob = null
+        }
+    }
+
+    private fun navigateSmbUp(b: DialogSmbBrowseBinding) {
+        if (smbTarget == null || smbCurrentDir.isBlank()) return
+        listSmbDirectory(b, SmbUri.parentPath(smbCurrentDir))
+    }
+
+    private fun applySmbDirectory(b: DialogSmbBrowseBinding, result: SmbLoad.Dir) {
+        smbTarget = result.target
+        smbCurrentDir = result.dir
+        val folder = result.target.share +
+            if (result.dir.isBlank()) "" else "\\${result.dir}"
+        b.smbPathText.text = getString(R.string.smb_location, result.target.host, folder)
+        b.smbUpButton.visibility = if (result.dir.isBlank()) View.GONE else View.VISIBLE
+        val shown = renderSmbEntries(b, result)
+        showSmbStatus(
+            b,
+            if (shown > 0) R.string.smb_status_pick_file else R.string.smb_status_empty,
+        )
+    }
+
+    private fun renderSmbEntries(b: DialogSmbBrowseBinding, result: SmbLoad.Dir): Int {
+        b.smbEntriesContainer.removeAllViews()
+        var shown = 0
+        for (item in result.items) {
+            val kind: MediaKind?
+            if (item.isDirectory) {
+                kind = null
+            } else {
+                val mime = item.mimeType ?: continue
+                val itemKind = MediaUrlMatcher.kindForMime(mime)
+                if (!MediaUrlMatcher.matchesIntent(itemKind, mediaIntent)) continue
+                kind = itemKind
+            }
+            val row = ItemSmbEntryBinding.inflate(layoutInflater, b.smbEntriesContainer, false)
+            row.smbEntryTitle.text = item.name
+            row.smbEntrySubtitle.text = if (item.isDirectory) {
+                getString(R.string.smb_folder)
+            } else {
+                getString(
+                    R.string.smb_file_meta,
+                    kindLabel(kind ?: MediaKind.VIDEO),
+                    Formatter.formatShortFileSize(this, item.size),
+                )
+            }
+            row.root.setOnClickListener {
+                if (item.isDirectory) {
+                    listSmbDirectory(b, item.path)
+                } else {
+                    selectSmbFile(b, item)
+                }
+            }
+            b.smbEntriesContainer.addView(row.root)
+            shown++
+        }
+        return shown
+    }
+
+    private fun selectSmbFile(b: DialogSmbBrowseBinding, item: SmbListItem) {
+        val target = smbTarget ?: return
+        val mime = item.mimeType ?: return
+        val kind = MediaUrlMatcher.kindForMime(mime)
+        if (!MediaUrlMatcher.matchesIntent(kind, mediaIntent)) {
+            showSmbStatus(b, intentMismatchRes(mediaIntent))
+            return
+        }
+        addSmbCandidate(b, app.smbMedia.addEntry(target, item.path, item.name, mime))
+    }
+
+    private fun addSmbCandidate(b: DialogSmbBrowseBinding, entry: SmbEntry) {
+        val candidate = MediaCandidate(
+            id = "smb:${entry.id}",
+            title = entry.name,
+            smbId = entry.id,
+            mimeType = entry.mimeType,
+            kind = entry.kind,
+        )
+        candidates.clear()
+        candidates.add(candidate)
+        renderCandidates()
+        updateWebEmptyText()
+        setStatus(getString(R.string.status_smb_added))
+        AppLog.i("Smb", "file ready kind=${entry.kind} host=${entry.host} mime=${entry.mimeType}")
+        b.smbPasswordInput.setText("")
+        smbDialog?.dismiss()
+        showCastStep(CastTarget.Candidate(candidate), WizardStep.WEB)
+    }
+
+    private fun showSmbStatus(b: DialogSmbBrowseBinding, resId: Int) {
+        b.smbStatusText.setText(resId)
+        b.smbStatusText.visibility = View.VISIBLE
+    }
+
     // ---------------------------------------------------------------- live camera share
 
     private fun startCameraShareToDestinations(destinations: List<CastDestination>) {
@@ -3007,7 +3625,7 @@ class MainActivity : AppCompatActivity() {
             setStatus(getString(R.string.status_camera_share_unavailable))
             return
         }
-        if (!app.cameraShare.requestStart(destinations, title)) {
+        if (!app.cameraShare.requestStart(destinations, title, selectedCameraId, cameraLayout)) {
             setStatus(getString(R.string.status_camera_share_running))
             return
         }
@@ -3568,5 +4186,6 @@ class MainActivity : AppCompatActivity() {
         private const val ODP_MIME = "application/vnd.oasis.opendocument.presentation"
         private const val ODP_VIEWER_URL = "file:///android_asset/odp_viewer.html"
         private const val VIEWER_LOG_PREFIX = "[CastToAll]"
+        private const val GITHUB_URL = "https://github.com/Spuds0588/cast-to-all"
     }
 }

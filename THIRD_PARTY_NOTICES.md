@@ -13,7 +13,8 @@ Cast to All includes the following third-party works.
 The icon is used as the Cast to All logo: `branding/broadcast-tower.svg`,
 `app/src/main/res/drawable/ic_logo.xml`, `ic_launcher_foreground.xml`,
 `ic_launcher_legacy.xml` and `ic_launcher_round_legacy.xml` (white fill on the black theme,
-scaled for launcher icons). The in-app credit reads "Logo: Denali Design · MIT · via SVG Repo".
+scaled for launcher icons). Attribution is kept in the repository docs; the app's main screen
+footer links to the project source on GitHub instead of showing a credit line.
 
 ```
 The MIT License (MIT)
@@ -38,4 +39,7 @@ Bundled in `app/src/main/assets/odp-engine.js` for OpenOffice Impress (`.odp`) s
 ## Other components
 
 - [airkast](https://github.com/aivanyuk/airkast) (Apache-2.0) — AirPlay 2 sender
-- Google Cast SDK, AndroidX / Material Components, OkHttp, Kotlin Coroutines
+- [smbj](https://github.com/hierynomus/smbj) 0.15.0 (Apache-2.0) — SMB2/SMB3 client for
+  network shares, with its runtime dependencies (Bouncy Castle, mbassador, asn-one, and
+  slf4j-nop)
+- Google Cast SDK, AndroidX / Material Components, OkHttp, Kotlin Coroutines, ExoPlayer (media3)

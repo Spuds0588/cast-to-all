@@ -167,7 +167,6 @@
     <string name="network_warning_sent_many">Warning image sent to %1$s displays. Check the displays.</string>
     <string name="network_sent_partial">Sent to %1$s of %2$s displays. Failed: %3$s</string>
     <string name="network_test_timeout">The display did not respond.</string>
-    <string name="logo_attribution">Logo: Denali Design · MIT · via SVG Repo</string>
     <string name="web_shared_host">Shared page · %1$s</string>
     <string name="web_page_hint">Enter a page link. The page opens in a preview you can cast to a Chromecast.</string>
     <string name="empty_streams_web">Paste a page or stream link above to find video or audio streams.</string>
@@ -187,7 +186,6 @@
     <string name="cast_selected_candidate">%1$s · %2$s</string>
     <string name="cast_screen_subtitle">Whole screen with audio</string>
     <string name="camera_share_label">Camera &amp; microphone</string>
-    <string name="camera_share_subtitle">Phone camera with microphone</string>
     <string name="camera_share_title">Camera live</string>
     <string name="camera_share_target_count">%1$s displays</string>
     <string name="action_open_external">Open in another app</string>
@@ -352,4 +350,51 @@
     <string name="candidate_subtitle_proxied">%1$s · via local proxy</string>
     <string name="candidate_subtitle_direct">%1$s · direct</string>
     <string name="candidate_chevron">›</string>
+    <string name="candidate_subtitle_smb">Network share · served over Wi-Fi</string>
+
+    <!-- Camera setup -->
+    <string name="title_camera">Camera</string>
+    <string name="camera_label">Camera</string>
+    <string name="camera_layout_label">Layout</string>
+    <string name="camera_back">Back</string>
+    <string name="camera_front">Front</string>
+    <string name="camera_number">Camera %1$d</string>
+    <string name="camera_layout_horizontal">Horizontal</string>
+    <string name="camera_layout_vertical">Vertical</string>
+    <string name="camera_choose_displays">Choose displays</string>
+    <string name="camera_preview_message_permission">Tap to allow camera access for preview.</string>
+    <string name="camera_preview_message_starting">Starting camera…</string>
+    <string name="camera_preview_message_failed">Camera preview unavailable.</string>
+    <string name="camera_preview_message_running">Camera share is running. Stop it to preview.</string>
+    <string name="cast_camera_subtitle">Live camera · %1$s · %2$s</string>
+
+    <!-- Network shares (SMB) -->
+    <string name="smb_button">Network share</string>
+    <string name="smb_dialog_title">Open network share</string>
+    <string name="smb_server_hint">Server (host or host:port)</string>
+    <string name="smb_share_hint">Share, folder, or file path</string>
+    <string name="smb_user_hint">User (blank for guest)</string>
+    <string name="smb_password_hint">Password</string>
+    <string name="smb_connect">Connect</string>
+    <string name="smb_up">Up</string>
+    <string name="smb_status_connecting">Connecting to network share…</string>
+    <string name="smb_status_loading">Loading folder…</string>
+    <string name="smb_status_error">Could not open the share. Check the server, share, login, and path.</string>
+    <string name="smb_status_empty">No folders or media files here.</string>
+    <string name="smb_status_pick_file">Tap a video or audio file.</string>
+    <string name="smb_status_missing">Enter a server and share.</string>
+    <string name="smb_folder">Folder</string>
+    <string name="smb_location">%1$s / %2$s</string>
+    <string name="status_smb_added">Network file ready.</string>
+    <string name="status_smb_proxy">Could not start the local proxy. Connect to Wi-Fi to stream network shares.</string>
+    <string name="status_smb_bad_url">SMB links look like smb://host/share/file.mp4.</string>
+    <string name="status_smb_missing">Open the network share again to pick this file.</string>
+    <string name="smb_file_meta">%1$s · %2$s</string>
+
+    <!-- Updates and footer link -->
+    <string name="update_available">Version %1$s is available on GitHub.</string>
+    <string name="update_get">Get update</string>
+    <string name="update_dismiss">Dismiss</string>
+    <string name="update_open_failed">Could not open the download page.</string>
+    <string name="github_link">Source on GitHub</string>
 </resources>
