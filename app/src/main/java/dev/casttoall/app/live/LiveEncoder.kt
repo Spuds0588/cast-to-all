@@ -1,4 +1,4 @@
-package dev.casttoall.app.pagecast
+package dev.casttoall.app.live
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -10,15 +10,19 @@ import dev.casttoall.app.stream.TsMuxer
 import dev.casttoall.app.util.AppLog
 
 /**
- * Surface-input H.264 encoder for the page-cast virtual display. Frames rendered into the
- * display go to [inputSurface]; [drainLoop] converts each output buffer into an Annex-B access
- * unit (with AUD and SPS/PPS on IDR) and passes it to [onAccessUnit] with a keyframe flag.
+ * Surface-input H.264 encoder for live screen share. Frames rendered into the virtual display
+ * go to [inputSurface]; [drainLoop] converts each output buffer into an Annex-B access unit
+ * (with AUD and SPS/PPS on IDR) and passes it to [onAccessUnit] with a keyframe flag.
+ *
+ * [repeatIntervalUs] keeps frames flowing when the screen is static (the encoder repeats the
+ * last frame at that interval). [fps] is the rate control hint and the I-frame interval base.
  */
-class PageCastEncoder(
+class LiveEncoder(
     private val width: Int,
     private val height: Int,
-    private val bitrate: Int = 2_000_000,
-    private val fps: Int = 15,
+    private val bitrate: Int,
+    private val fps: Int,
+    private val repeatIntervalUs: Long = 1_000_000L / fps.coerceAtLeast(1),
     private val onAccessUnit: (TsMuxer.VideoFrame, Boolean) -> Unit,
 ) {
     private var codec: MediaCodec? = null
@@ -41,18 +45,16 @@ class PageCastEncoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SECONDS)
                 setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                // Repeat the last frame at the target rate while the page is static so the
-                // encoder keeps a steady output timeline even when no new frame is rendered.
-                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps.coerceAtLeast(1))
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, repeatIntervalUs)
             }
         } catch (e: Exception) {
-            AppLog.e("PageCast", "cannot build encoder format", e)
+            AppLog.e("ScreenShare", "cannot build encoder format", e)
             return false
         }
         val localCodec = try {
             MediaCodec.createEncoderByType(MIME)
         } catch (e: Exception) {
-            AppLog.e("PageCast", "no H.264 encoder available", e)
+            AppLog.e("ScreenShare", "no H.264 encoder available", e)
             return false
         }
         return try {
@@ -62,12 +64,12 @@ class PageCastEncoder(
             codec = localCodec
             surface = s
             running = true
-            val t = Thread({ drainLoop(localCodec) }, "PageCastEncoder")
+            val t = Thread({ drainLoop(localCodec) }, "LiveEncoder")
             thread = t
             t.start()
             true
         } catch (e: Exception) {
-            AppLog.e("PageCast", "encoder start failed", e)
+            AppLog.e("ScreenShare", "encoder start failed", e)
             runCatching { localCodec.release() }
             false
         }
@@ -82,7 +84,7 @@ class PageCastEncoder(
                 val index = try {
                     localCodec.dequeueOutputBuffer(info, 50_000)
                 } catch (e: Exception) {
-                    if (running) AppLog.w("PageCast", "encoder dequeue failed: ${e.javaClass.simpleName}: ${e.message}")
+                    if (running) AppLog.w("ScreenShare", "encoder dequeue failed: ${e.javaClass.simpleName}: ${e.message}")
                     break
                 }
                 when {
@@ -117,7 +119,6 @@ class PageCastEncoder(
                                 if (annexB.isNotEmpty()) {
                                     val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0 ||
                                         H264AnnexB.splitNalUnits(annexB).any { H264AnnexB.isKeyFrame(it) }
-                                    if (key) AppLog.d("PageCast", "encoder key frame pts=${ptsUs / 1000}ms")
                                     onAccessUnit(
                                         TsMuxer.VideoFrame(annexB, info.presentationTimeUs.coerceAtLeast(0)),
                                         key,
@@ -131,7 +132,7 @@ class PageCastEncoder(
                 }
             }
         } catch (e: Exception) {
-            if (running) AppLog.w("PageCast", "encoder drain stopped: ${e.javaClass.simpleName}: ${e.message}")
+            if (running) AppLog.w("ScreenShare", "encoder drain stopped: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 

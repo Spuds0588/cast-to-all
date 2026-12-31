@@ -257,41 +257,97 @@
     ~652,1112 on 720x1280).
 - Do not log artwork bytes or cookies. `AppLog` summary only.
 
-## 3e. Page Cast (Slides PNG + Live Video) & Audio-Only HLS Wrapper (Phase 5, verified)
+## 3e. Page Cast (Slides PNG), Live Screen Share & Audio-Only HLS Wrapper (Phase 5, verified)
 
-- **Flow:** top-bar `Cast page` opens a fullscreen landscape overlay (`pageCastOverlay` in
-  `activity_main.xml`: preview WebView, `pageCastBar` with title + `Slides`/`Video` toggle +
-  Cancel/Stop + Cast, `castHeartbeat` view whose colour animator (200 ms reverse) keeps frames
-  flowing in video mode). Cast -> `DevicePickerSheet` (title `Page · <host>`). Mode is chosen
-  before Cast (`pageCastMode`, default `Slides`; toggles are ignored while casting).
-  - **Slides (PNG, Chromecast only, default):** picker -> `PageCastController.requestImageStart`
-    -> `LocalHttpProxy.createImageChannel`; `MainActivity` snapshots the window with
-    `PixelCopy` (API 26+; `View.draw` into a software Canvas on API 24/25) every 500 ms while
-    casting (first capture 300 ms after start, paused in `onPause`, resumed in `onResume`).
-    `PageSnapshotGate` accepts a frame when it differs from the last sent frame by > 0.1% of
-    pixels and the page settled (two equal polls) or after 3 changing polls in a row (animated
-    pages get ~0.8 fps). The PNG is encoded on `Dispatchers.Default`, then
-    `publishImage()` stores it in an `ImageCastChannel` (new generation per slide) and calls
-    `castManager.cast` with `/<token>/img/<id>/<gen>.png`, `image/png`, `CastMedia.isImage`
-    (`MediaInfo.STREAM_TYPE_NONE`, no metadata). No MediaProjection consent / no
-    `PageCastService`. Picking AirPlay/DLNA in Slides mode shows `status_slides_needs_chromecast`
-    and keeps the preview open. A `snapshotToken` discards PixelCopy callbacks and encodes from
-    an ended session. Default Media Receiver reports a displayed still image as `state=3`
-    (PAUSED) with `pos=0 dur=0`; each slide is a replace `LOAD`, so a short gap is possible.
-  - **Video (live HLS, all protocols):** MediaProjection consent -> `PageCastController` ->
-    `PageCastEncoder` (H.264 Surface, 1280x720, 2 Mbps, 30 fps,
-    `KEY_REPEAT_PREVIOUS_FRAME_AFTER` so frames repeat on static pages, sync frame requested
-    `SYNC_LEAD_US = 120 ms` before each 2 s grid point on the encoder PTS timeline) ->
-    `LiveSegmenter` -> `TsMuxer` -> `LiveHlsChannel` served by `LocalHttpProxy`.
-  While casting, `pageCastBar` is `GONE` and system bars are re-hidden every 750 ms and on
-  window focus (`setPageCastSystemBarsHidden`), so the page fills 1280x720. `castHeartbeat` is
-  `GONE` while casting slides (WebView `[0,0][1280,720]`), visible in video mode. Stop with Back
-  or Stop in the Cast notification.
-- **API split:** API 29+ starts `PageCastService` (foreground service, `mediaProjection` type,
-  notification id 4202/channel `casting`); API 26 runs the session directly. Slides mode never
-  starts `PageCastService`. `PageCastController` watchdog (500 ms ticks, 25 s start timeout)
-  matches the active cast by protocol + device id OR name + title (route id from the picker
-  differs from Cast SDK device id).
+- **Page cast flow (slides only, Session 14):** top-bar `Cast page` opens a fullscreen landscape
+  overlay (`pageCastOverlay` in `activity_main.xml`: preview WebView, `pageCastBar` with title +
+  Cancel/Stop + Cast). Cast -> `DevicePickerSheet` (title `Page · <host>`). The page-cast video
+  mode, `Slides`/`Video` toggle, `castHeartbeat` view and animator, `PageCastMode`,
+  `PageCastEncoder` and `PageCastService` were removed in Session 14 (live screen share
+  replaces video mode). Page cast is Chromecast only; picking AirPlay/DLNA shows
+  `status_page_cast_needs_chromecast` and keeps the preview open.
+  - **Slides (PNG):** picker -> `PageCastController.requestStart` ->
+    `LocalHttpProxy.createImageChannel`; `MainActivity` snapshots the window with `PixelCopy`
+    (API 26+; `View.draw` into a software Canvas on API 24/25) every 500 ms while casting (first
+    capture 300 ms after start, paused in `onPause`, resumed in `onResume`). `PageSnapshotGate`
+    accepts a frame when it differs from the last sent frame by > 0.1% of pixels and the page
+    settled (two equal polls) or after 3 changing polls in a row (animated pages get ~0.8 fps).
+    The PNG is encoded on `Dispatchers.Default`, then `publishImage()` stores it in an
+    `ImageCastChannel` (new generation per slide) and calls `castManager.cast` with
+    `/<token>/img/<id>/<gen>.png`, `image/png`, `CastMedia.isImage`
+    (`MediaInfo.STREAM_TYPE_NONE`, no metadata). A `snapshotToken` discards PixelCopy callbacks
+    and encodes from an ended session. Default Media Receiver reports a displayed still image
+    as `state=3` (PAUSED) with `pos=0 dur=0`; each slide is a replace `LOAD`, so a short gap is
+    possible. While casting, `pageCastBar` is `GONE` and system bars are re-hidden every 750 ms
+    and on window focus (`setPageCastSystemBarsHidden`), so the page fills 1280x720 (WebView
+    `[0,0][1280,720]`). Stop with Back, preview Stop, or Stop in the Cast notification.
+  - **Watchdog:** `PageCastController` (500 ms ticks, 25 s start timeout) matches the active
+    cast by protocol + device id OR name + title (route id from the picker differs from Cast
+    SDK device id).
+- **Live screen share (whole screen + audio, >=27 fps, Session 14):** top-bar `Share screen`
+  (`screenShareButton`, `ic_screen_share`) -> `DevicePickerSheet` ("Screen share") ->
+  `RECORD_AUDIO` runtime permission if not granted -> MediaProjection consent ->
+  `ScreenShareController` (`screenshare/`) -> `ScreenShareService.launch` (foreground service on
+  all API levels, notification id 4202/channel `casting`, title "Sharing screen", text
+  "Sharing screen to <device>", Stop action; `mediaProjection` type on API 29,
+  `mediaProjection|microphone` on API 30+). Service extras: resultCode/resultData, protocol,
+  device, title, width, height, dpi. `ScreenShareService` notification Stop calls
+  `screenShare.stop()` + `castManager.stop()`; service `onDestroy` stops a still-running
+  session. `ScreenShareController.requestStart` rounds width/height to even numbers and logs
+  `screen share requested WxH dpi=D -> device (protocol)`. Manifest permissions:
+  `RECORD_AUDIO`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`.
+  `CastMedia` live HLS title "Screen share".
+  - **Capture pipeline:** `MediaProjection.createVirtualDisplay(AUTO_MIRROR)` sized from
+    `resources.displayMetrics` (720x1280 @ 320 dpi on the test phone) with the surface from
+    `MirrorRenderer` (`screenshare/MirrorRenderer.kt`). `MirrorRenderer`: EGL14 context on a
+    `ScreenShareGL` thread; OES texture + `SurfaceTexture(width, height)`; frame-available
+    listener (HandlerThread handler) sets a flag; every loop tick calls `updateTexImage` when
+    a frame is available, draws a full-screen quad with a GLES2 external-OES shader, sets
+    `eglPresentationTimeANDROID` (monotonic ns), `eglSwapBuffers` with swap interval 0, paced
+    to 30 fps by `LockSupport.parkNanos`; clears to black before the first frame;
+    `mirror.inputSurface` goes to `createVirtualDisplay`; `mirror.release()` stops the thread,
+    destroys EGL surfaces/context and releases SurfaceTexture/Surface. **Lesson:**
+    MediaProjection only produces buffers when the screen changes and the S7 edge encoder does
+    not repeat previous frames reliably — static screens dropped to 1–17 fps (`frames=3..35`)
+    and the receiver froze (`state=2 rate=0.0`). EGL re-drawing keeps every segment >=30 fps on
+    static and moving screens. Logs: `mirror renderer started WxH fps=30`, `mirror renderer
+    stopped frames=N`, debug `mirror frames drawn=N` every 300 frames. `LiveEncoder`
+    (`live/LiveEncoder.kt`, renamed from `PageCastEncoder`; H.264 Surface, 3 Mbps, 30 fps
+    hint, 1 s auto I-frame, IDR requested `120 ms` before each 2 s grid on encoder PTS,
+    `KEY_REPEAT_PREVIOUS_FRAME_AFTER` = 1/30 s fallback). `LiveSegmenter`
+    (`live/LiveSegmenter.kt`, moved from `pagecast/`): video + audio; `onAudioFrame()` queues
+    ADTS AAC frames, each 2 s publish passes pending audio to
+    `TsMuxer.muxSegment(..., audioSampleRate)`; queue capped at 10 s; segment log
+    `seq idx frames fps audio dur wall content keyOff bytes`; finish log
+    `segmenter finished segments=N dropped=D audioFrames=A droppedAudio=X`. `LiveHlsChannel`
+    and the `/<token>/live/<id>/index.m3u8` + `seg<N>.ts` proxy routes are unchanged.
+  - **Audio:** `live/AudioCapture` (needs `RECORD_AUDIO`): API 29+ uses
+    `AudioPlaybackCaptureConfiguration.Builder(projection)` with `USAGE_MEDIA`, `USAGE_GAME`,
+    `USAGE_UNKNOWN` and `AudioRecord.Builder.setAudioPlaybackCaptureConfig` (44.1 kHz stereo
+    16-bit PCM); Android 8–9 has no playback-capture API, so it falls back to microphone
+    (`MediaRecorder.AudioSource.MIC`, 44.1 kHz mono) — the runtime permission dialog says
+    "record audio". Playback capture fails -> warning, tries microphone; mic fails -> share
+    continues video-only with a warning. `live/AacEncoder` (MediaCodec `audio/mp4a-latm`,
+    AAC-LC, 128 kbps) drains raw access units and wraps each in ADTS via
+    `Adts.frame(rawAac, sampleRate, channels)` (7-byte header, profile LC, VBR fullness
+    0x7FF). `LiveSegmenter` stamps audio PTS from sample counts per segment (audio frames are
+    bucketed by arrival into the segment that publishes next). Logs: `audio capture started
+    mode=playback|microphone sampleRate=44100 channels=N bitrate=128000 buffer=N`, `audio
+    capture stopped`; early loop end logs a warning.
+  - **Stop/cleanup:** in-app Stop casting / cast notification Stop / screen-share
+    notification Stop / cast watchdog all end the session. `finishInternal` releases
+    VirtualDisplay and stops MediaProjection on main, stops `ScreenShareService`, then on IO:
+    `audio.stop()` -> `mirror.release()` -> `segmenter.finish()` -> `encoder.release()` ->
+    `removeLiveChannel` -> `onEnded` on main. Logs: `screen share stopped (stopped)`, `audio
+    capture stopped`, `mirror renderer stopped frames=N`, `segmenter finished ...`, `live
+    channel removed`; `cast session ended; stopping screen share` when the cast ended first.
+    Verified logs only (Session 14): 63 segments across ~2 min (Chrome slideshow moving,
+    launcher static, app switch): `frames=61..78` (`fps=30..39`, none < 27), `audio=76..97`,
+    0 misses/warnings, receiver progress rate 1.0 state 2, 0 notifications after stop, Emby pid
+    alive.
+  - **Not verified:** TV picture/audio by ear (camera off); `AudioPlaybackCapture` on Android
+    10+ hardware (phone is API 26, mic path only); TV audio decode; AirPlay/DLNA screen share;
+    screen rotation during share (fixed capture size/orientation at start); runs > ~2 min.
 - **Slides image channel:** `ImageCastChannel` keeps only the newest PNG; `/<token>/img/<id>/
   <gen>.png` returns it only for the current generation (`Cache-Control: no-store`), older
   generations 404, unknown channels 404. Logs: `image channel created/removed`, `slide cast
@@ -320,14 +376,12 @@
   - Diagnostics for smoothness: `media status ... rate=<playbackRate> live=<start..end>`,
     SDK `progress pos=... rate=... state=... liveEnd=...`, segment
     `seq idx frames dur wall content keyOff bytes`.
-- **Stop semantics:** preview Cancel closes the overlay; Back (or the Cast notification Stop)
-  while casting calls `pageCast.stop()` AND `castManager.stop()`; cleanup order on a background
-  thread: `segmenter.finish()` -> `encoder.release()` -> `removeLiveChannel` /
-  `removeImageChannel` -> `onEnded` -> `teardownPageCastPreview` (overlay GONE, system bars
-  shown, `requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` because Samsung persists the
-  forced landscape as system `user_rotation`; slide polling stops, snapshot state reset).
-  Logs: `page cast stopped`, `session ended error=2161`, then `segmenter finished ...
-  dropped=0` + `live channel removed` (video) or `image channel removed id=... gen=N` (slides),
+- **Slides stop semantics:** preview Cancel closes the overlay; Back (or the Cast notification
+  Stop) while casting calls `pageCast.stop()` AND `castManager.stop()`; `finishInternal` removes
+  the image channel -> `onEnded` -> `teardownPageCastPreview` (overlay GONE, system bars shown,
+  `requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` because Samsung persists the forced
+  landscape as system `user_rotation`; slide polling stops, snapshot state reset). Logs:
+  `page cast stopped`, `image channel removed id=... gen=N`, `session ended error=2161`,
   `page preview closed`.
 - **Audio-only HLS wrapper (`stream/AudioHlsWrapper`, `Adts`, `IconVideo`, `TsMuxer`):**
   `LocalHttpProxy.tryWrapPlaylist` wraps masters whose `CODECS` are all audio and media
@@ -342,14 +396,12 @@
   Live audio-only HLS (NPR): master + `chunks.m3u8` wrapped, each 6 s chunk wrapped with 141
   audio frames / 31 video frames at 24 kHz, PLAYING `dur=-1` (verified by logs only; camera
   was off for that run).
-- **Not verified:** TV picture of slide cast (logs only, camera off: image fit and any gap
-  between slide loads); slide cast over AirPlay/DLNA (not offered: Slides mode needs Chromecast
-  and shows `status_slides_needs_chromecast` for other protocols); page audio capture (video
-  only; API 26 has no AudioPlaybackCapture); API 29+ `PageCastService` on hardware; NPR live
-  audio-only HLS TV picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio
-  HLS; TV picture smoothness after the Session 12 video fix (logs only, camera off).
-- Capture is page-only while casting: preview bar and system bars hidden; `castHeartbeat` is
-  also `GONE` in Slides mode (UI dump: WebView `[0,0][1280,720]`; video mode `[0,2][1280,720]`).
+- **Not verified (page slides / wrapper):** TV picture of slide cast (logs only, camera off:
+  image fit and any gap between slide loads); slide cast over AirPlay/DLNA (not offered: page
+  cast needs Chromecast and shows `status_page_cast_needs_chromecast`); NPR live audio-only HLS
+  TV picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio HLS.
+- Capture is page-only while casting page slides: preview bar and system bars hidden (UI dump:
+  WebView `[0,0][1280,720]`).
 - PDF note: the preview is an Android WebView, which does not render bare PDF files; slide
   decks / PDFs must be shown by a web page (web viewer). No PDF renderer in the app.
 
@@ -357,8 +409,8 @@
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
-- Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `AirPlay`, `DLNA`.
-  Format: `CastToAll:<Module>`.
+- Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `AirPlay`, `DLNA`, `PageCast`,
+  `ScreenShare`. Format: `CastToAll:<Module>`.
 - NEVER log raw cookies, `Authorization` headers, or PINs/passwords. Use
   `AppLog.headerSummary(headers)` and `AppLog.safeUrl(url)`.
 - Include actionable context: HTTP status, target protocol, MIME type, proxied vs direct,

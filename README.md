@@ -27,16 +27,22 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   segment in a video track with the same still headphones icon, so the TV shows the icon while
   the audio plays.
 - **Cast a web page to the TV** — Tap the page icon in the top bar to open a landscape preview
-  of the current page and pick a mode in the preview bar:
-  - **Slides** (default, Chromecast): the app sends a PNG image of the page to the TV and sends a
-    new image whenever the page changes. No screen-capture prompt; good for slide decks and web
-    pages shown as slides. Change slides on the phone and the TV follows.
-  - **Video** (all protocols): the app captures the preview with `MediaProjection` (system
-    consent once per session), encodes H.264, packages MPEG-TS segments and serves a live HLS
-    playlist from the local proxy for animated pages.
-  While casting, the preview bar and phone status bar are hidden so only the page is on screen;
-  press Back or use **Stop** in the Cast notification to end the cast and return to the portrait
-  main screen.
+  of the current page, then **Cast** and pick a Chromecast. The app sends a PNG image of the
+  page to the TV and sends a new image whenever the page changes. No screen-capture prompt;
+  good for slide decks and web pages shown as slides. Change slides on
+  the phone and the TV follows. While casting, the preview bar and phone status bar are hidden
+  so only the page is on screen; press Back or use **Stop** in the Cast notification to end the
+  cast and return to the portrait main screen. Page cast is Chromecast-only; for AirPlay or DLNA
+  use Share screen.
+- **Share screen (live)** — The catch-all cast when no stream or page cast works. Tap the screen
+  icon in the top bar, pick a device, allow audio access, and accept the screen-capture prompt.
+  The app mirrors the whole screen with `MediaProjection` and streams video + audio as live HLS
+  through the local proxy at a steady rate (30 fps target, never under 27 fps; an on-device EGL
+  renderer keeps frames flowing even when the screen is static). Android 10+ captures the
+  phone's own sound with `AudioPlaybackCapture`; Android 8–9 records the microphone instead
+  (there is no playback-capture API there). Sharing keeps running while you use other apps;
+  stop it from the "Sharing screen" notification, the Cast notification, or **Stop casting** in
+  the app.
 - **Three cast protocols**
   - **Google Cast** — Chromecast and Google TV via the Cast SDK Default Media Receiver.
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
@@ -101,16 +107,20 @@ or other supported audio file.
   that use ADTS `.aac` segments (for example NPR's live HLS) are wrapped like VOD audio-only
   HLS, including segments that start with ID3 timestamp tags. Forward/rewind during a live
   stream only moves within the buffered window.
-- **Page cast** captures only the full-screen landscape page (preview bar and phone status bar
-  are hidden while casting). **Slides** mode is Chromecast only and shows still images: each
-  slide change loads a new PNG, so there can be a short gap between slides and there is no
-  animation (use **Video** for animated pages). Video mode outputs video only — page audio is
-  not captured on Android 8 (the test phone); Android 10+ could use `AudioPlaybackCapture`, not
-  implemented. AirPlay and DLNA are offered in Video mode only, and playback of the live page
-  stream over those protocols is untested (Chromecast verified). The live playlist keeps a
-  rolling window of 16 segments (2 s each, ~30 s). The preview loads a web page in the app's
+- **Page cast** is Chromecast only and shows still images: it captures the full-screen
+  landscape preview page (preview bar and phone status bar hidden while casting). Each slide
+  change loads a new PNG, so there can be a short gap between slides and there is no animation
+  (use **Share screen** for animated content). The preview loads a web page in the app's
   WebView; a bare PDF link does not render there (Android WebView has no PDF viewer), so use a
   slide deck or PDF shown by a web viewer.
+- **Screen share** streams the whole display (including system and app UI) over live HLS with a
+  rolling window of 16 segments (2 s each, ~30 s) and a few seconds of startup latency. The
+  stream keeps the screen size and orientation it started with; rotating the phone during a
+  share is not supported (stop and start again). Audio: Android 10+ captures device playback
+  (DRM-protected sound and apps that opt out of capture stay silent); Android 8–9 records the
+  microphone, so the phone and TV can pick up room sound. Screen share works on Chromecast
+  (verified with logs); AirPlay and DLNA screen share are untested. The phone's status bar shows
+  the sharing notification; stop from there while another app is on screen.
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
   for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the
@@ -157,8 +167,8 @@ limitations); the `blob:` page is not castable and lists no streams.
 ## Roadmap
 
 - **Next ideas:** show a local PDF as slides (page renderer in the app), and an off-screen
-  renderer that does not need the phone to stay on the page. Page casting (slides PNG and live
-  video) is done — see `todo.md` (Phase 5).
+  renderer that does not need the phone to stay on the page. Page casting (slides PNG) and live
+  screen share are done — see `todo.md` (Phase 5).
 
 ## Project layout
 
@@ -167,8 +177,11 @@ app/src/main/java/dev/casttoall/app/
   CastToAllApp.kt        Process-wide airkast client/player, proxy, cast manager
   MainActivity.kt        Ingress, sniffer UI, candidate list, now-playing panel, logs
   sniffer/               Hidden WebView sniffer + MediaCandidate
-  proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange
+  proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
   cast/                  CastManager, GoogleCastBackend, AirPlayBackend, DlnaBackend, services
+  pagecast/              PageCastController (slides), PageSnapshotGate
+  screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
+  live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet
   util/                  AppLog, NetworkUtils, MediaTypes (matcher/MIME helpers)
 

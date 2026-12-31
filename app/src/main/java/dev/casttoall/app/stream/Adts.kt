@@ -19,6 +19,30 @@ object Adts {
         data.size >= 7 && (data[0].toInt() and 0xFF) == 0xFF && (data[1].toInt() and 0xF0) == 0xF0
 
     /**
+     * Wraps one raw AAC-LC access unit (from MediaCodec) in a 7-byte ADTS header without CRC.
+     * Returns null for an unsupported sample rate or channel count.
+     */
+    fun frame(rawAac: ByteArray, sampleRate: Int, channels: Int): ByteArray? {
+        val sfi = SAMPLE_RATES.indexOf(sampleRate)
+        if (sfi < 0 || channels !in 1..7 || rawAac.isEmpty()) return null
+        val frameLength = 7 + rawAac.size
+        if (frameLength > 0x1FFF) return null
+        val out = ByteArray(frameLength)
+        out[0] = 0xFF.toByte()
+        out[1] = 0xF1.toByte() // MPEG-4, layer 00, protection_absent = 1
+        out[2] = ((AAC_LC_PROFILE shl 6) or (sfi shl 2) or ((channels shr 2) and 1)).toByte()
+        out[3] = (((channels and 0x03) shl 6) or ((frameLength shr 11) and 0x03)).toByte()
+        out[4] = ((frameLength shr 3) and 0xFF).toByte()
+        out[5] = (((frameLength and 0x07) shl 5) or 0x1F).toByte()
+        out[6] = 0xFC.toByte() // buffer fullness 0x7FF (VBR), 1 raw data block
+        rawAac.copyInto(out, 7)
+        return out
+    }
+
+    /** ADTS profile field for AAC-LC: audioObjectType 2 minus 1. */
+    private const val AAC_LC_PROFILE = 1
+
+    /**
      * Byte offset after any leading ID3v2 tags (a segment can start with more than one tag, as
      * Apple HLS audio segments carry ID3 PRIV timestamps before the ADTS frames). Returns 0 when
      * there is no complete ID3v2 tag at the start.

@@ -10,6 +10,7 @@ import dev.casttoall.app.cast.AirPlayPlaybackService
 import dev.casttoall.app.cast.CastManager
 import dev.casttoall.app.pagecast.PageCastController
 import dev.casttoall.app.proxy.LocalHttpProxy
+import dev.casttoall.app.screenshare.ScreenShareController
 import dev.casttoall.app.util.AppLog
 import io.github.aivanyuk.airkast.Airkast
 import io.github.aivanyuk.airkast.android.Airkast as airkastClient
@@ -54,6 +55,8 @@ class CastToAllApp : Application() {
     val castManager: CastManager by lazy { CastManager(this) }
 
     val pageCast: PageCastController by lazy { PageCastController(this) }
+
+    val screenShare: ScreenShareController by lazy { ScreenShareController(this) }
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
 

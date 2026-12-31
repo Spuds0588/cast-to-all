@@ -2,7 +2,6 @@ package dev.casttoall.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.ClipData
@@ -64,7 +63,6 @@ import dev.casttoall.app.cast.CastProtocol
 import dev.casttoall.app.cast.PlaybackStatus
 import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
-import dev.casttoall.app.pagecast.PageCastMode
 import dev.casttoall.app.pagecast.PageSnapshotGate
 import dev.casttoall.app.databinding.DialogSignInBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
@@ -95,10 +93,8 @@ class MainActivity : AppCompatActivity() {
     private var askedNotificationPermission = false
     private var lastActive: ActiveCast? = null
     private var lastPageUrl: String? = null
-    private var pendingPageCastProtocol: CastProtocol? = null
-    private var pendingPageCastDevice: CastDevice? = null
-    private var pendingPageCastTitle: String? = null
-    private var pageCastMode = PageCastMode.SLIDES
+    private var pendingScreenDevice: CastDevice? = null
+    private var pendingScreenTitle: String? = null
     private var slidesCasting = false
     private var snapshotToken = 0
     private val snapshotHandler = Handler(Looper.getMainLooper())
@@ -109,7 +105,6 @@ class MainActivity : AppCompatActivity() {
     private var snapshotInFlight = false
     private var imageEncoding = false
     private var pendingSlide: Bitmap? = null
-    private var heartbeatAnimator: ValueAnimator? = null
     private val rehideBarsRunnable = object : Runnable {
         override fun run() {
             if (binding.pageCastOverlay.visibility != View.VISIBLE) return
@@ -127,9 +122,14 @@ class MainActivity : AppCompatActivity() {
             AppLog.i("Ingress", "notification permission granted=$granted")
         }
 
-    private val pageCastLauncher =
+    private val screenCaptureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            handlePageCastConsent(result.resultCode, result.data)
+            handleScreenShareConsent(result.resultCode, result.data)
+        }
+
+    private val audioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            handleAudioPermission(granted)
         }
 
     private val pageCastBackCallback = object : OnBackPressedCallback(false) {
@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         setupNowPlaying()
         onBackPressedDispatcher.addCallback(this, pageCastBackCallback)
         app.pageCast.onEnded = { message -> handlePageCastEnded(message) }
+        app.screenShare.onEnded = { message -> handleScreenShareEnded(message) }
         setDesktopMode(false, reload = false)
         renderCandidates()
         handleIntent(intent)
@@ -223,10 +224,10 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         secretDialog?.dismiss()
         secretDialog = null
-        stopHeartbeat()
         stopSlideCapture()
         if (app.pageCast.running.value) app.pageCast.stop()
         app.pageCast.onEnded = null
+        app.screenShare.onEnded = null
         binding.pageWebView.stopLoading()
         binding.pageWebView.destroy()
         binding.snifferWebView.stopLoading()
@@ -245,6 +246,7 @@ class MainActivity : AppCompatActivity() {
             binding.castButton.visibility = View.GONE
         }
         binding.signInButton.setOnClickListener { startSignIn() }
+        binding.screenShareButton.setOnClickListener { startScreenShareFlow() }
         binding.logButton.setOnClickListener { showLogsDialog() }
     }
 
@@ -259,16 +261,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.pageCastCastButton.setOnClickListener { startPageCastFlow() }
-        binding.pageCastSlidesButton.setOnClickListener { setPageCastMode(PageCastMode.SLIDES) }
-        binding.pageCastVideoButton.setOnClickListener { setPageCastMode(PageCastMode.VIDEO) }
-        setPageCastMode(PageCastMode.SLIDES)
-    }
-
-    private fun setPageCastMode(mode: PageCastMode) {
-        if (app.pageCast.running.value) return
-        pageCastMode = mode
-        styleToggle(binding.pageCastSlidesButton, mode == PageCastMode.SLIDES)
-        styleToggle(binding.pageCastVideoButton, mode == PageCastMode.VIDEO)
     }
 
     private fun setupIngress() {
@@ -908,75 +900,24 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val mediaTitle = getString(R.string.page_cast_media_title, hostOf(url))
-        val mode = pageCastMode
         val sheet = DevicePickerSheet(
             activity = this,
             castManager = app.castManager,
             mediaTitle = mediaTitle,
             scope = lifecycleScope,
             onPick = pick@{ protocol, device ->
-                if (mode == PageCastMode.SLIDES) {
-                    if (protocol != CastProtocol.GOOGLE_CAST) {
-                        AppLog.i("PageCast", "slides need Chromecast; picked ${protocol.label} ${device.name}")
-                        setStatus(getString(R.string.status_slides_needs_chromecast))
-                        return@pick
-                    }
-                    requestNotificationPermissionIfNeeded()
-                    app.pageCast.requestImageStart(protocol, device, mediaTitle)
-                    updatePageCastUi(casting = true)
-                    startSlideCapture()
+                if (protocol != CastProtocol.GOOGLE_CAST) {
+                    AppLog.i("PageCast", "page cast needs Chromecast; picked ${protocol.label} ${device.name}")
+                    setStatus(getString(R.string.status_page_cast_needs_chromecast))
                     return@pick
                 }
-                val manager = getSystemService(MediaProjectionManager::class.java)
-                if (manager == null) {
-                    setStatus(getString(R.string.status_page_cast_failed))
-                    return@pick
-                }
-                pendingPageCastProtocol = protocol
-                pendingPageCastDevice = device
-                pendingPageCastTitle = mediaTitle
                 requestNotificationPermissionIfNeeded()
-                try {
-                    pageCastLauncher.launch(manager.createScreenCaptureIntent())
-                } catch (e: Exception) {
-                    AppLog.w("PageCast", "screen capture intent failed: ${e.javaClass.simpleName}: ${e.message}")
-                    clearPendingPageCast()
-                    setStatus(getString(R.string.status_page_cast_failed))
-                }
+                app.pageCast.requestStart(protocol, device, mediaTitle)
+                updatePageCastUi(casting = true)
+                startSlideCapture()
             },
         )
         sheet.show()
-    }
-
-    private fun handlePageCastConsent(resultCode: Int, data: Intent?) {
-        val protocol = pendingPageCastProtocol
-        val device = pendingPageCastDevice
-        val title = pendingPageCastTitle
-        clearPendingPageCast()
-        if (resultCode != Activity.RESULT_OK || data == null || protocol == null || device == null || title == null) {
-            AppLog.i("PageCast", "screen capture consent not granted (result=$resultCode)")
-            closePageCastOverlay(stopIfCasting = false)
-            setStatus(getString(R.string.status_page_cast_denied))
-            return
-        }
-        val metrics = resources.displayMetrics
-        app.pageCast.requestStart(
-            resultCode = resultCode,
-            data = data,
-            protocol = protocol,
-            device = device,
-            title = title,
-            width = metrics.widthPixels,
-            height = metrics.heightPixels,
-            dpi = metrics.densityDpi,
-        )
-        updatePageCastUi(casting = true)
-    }
-
-    private fun clearPendingPageCast() {
-        pendingPageCastProtocol = null
-        pendingPageCastDevice = null
-        pendingPageCastTitle = null
     }
 
     private fun handlePageCastEnded(message: String?) {
@@ -999,7 +940,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun teardownPageCastPreview() {
         binding.root.removeCallbacks(rehideBarsRunnable)
-        stopHeartbeat()
         stopSlideCapture()
         pageCastBackCallback.isEnabled = false
         binding.pageCastOverlay.visibility = View.GONE
@@ -1021,16 +961,9 @@ class MainActivity : AppCompatActivity() {
         binding.pageCastCastButton.visibility = if (casting) View.GONE else View.VISIBLE
         binding.pageCastCancelButton.text = getString(if (casting) R.string.action_stop else R.string.action_cancel)
         binding.root.removeCallbacks(rehideBarsRunnable)
-        val videoCasting = casting && pageCastMode == PageCastMode.VIDEO
-        // The heartbeat view keeps frames flowing to the H.264 encoder. Slides need no heartbeat
-        // and take the whole window as the page area.
-        binding.castHeartbeat.visibility = if (casting && !videoCasting) View.GONE else View.VISIBLE
         if (casting) {
             setPageCastSystemBarsHidden(true)
             binding.root.postDelayed(rehideBarsRunnable, IMMERSIVE_REHIDE_MS)
-            if (videoCasting) startHeartbeat() else stopHeartbeat()
-        } else {
-            stopHeartbeat()
         }
     }
 
@@ -1167,24 +1100,96 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startHeartbeat() {
-        stopHeartbeat()
-        val animator = ValueAnimator.ofArgb(Color.BLACK, 0xFF010101.toInt()).apply {
-            duration = 200
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            addUpdateListener { animation ->
-                binding.castHeartbeat.setBackgroundColor(animation.animatedValue as Int)
-            }
+    // ---------------------------------------------------------------- live screen share
+
+    private fun startScreenShareFlow() {
+        if (app.screenShare.running.value) {
+            setStatus(getString(R.string.status_screen_share_running))
+            return
         }
-        heartbeatAnimator = animator
-        animator.start()
+        val mediaTitle = getString(R.string.screen_share_label)
+        val sheet = DevicePickerSheet(
+            activity = this,
+            castManager = app.castManager,
+            mediaTitle = mediaTitle,
+            scope = lifecycleScope,
+            onPick = pick@{ _, device ->
+                pendingScreenDevice = device
+                pendingScreenTitle = mediaTitle
+                requestNotificationPermissionIfNeeded()
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    launchScreenCaptureConsent()
+                } else {
+                    runCatching { audioPermission.launch(Manifest.permission.RECORD_AUDIO) }
+                        .onFailure {
+                            clearPendingScreen()
+                            setStatus(getString(R.string.status_screen_share_audio_denied))
+                        }
+                }
+            },
+        )
+        sheet.show()
     }
 
-    private fun stopHeartbeat() {
-        heartbeatAnimator?.cancel()
-        heartbeatAnimator = null
-        binding.castHeartbeat.setBackgroundColor(Color.BLACK)
+    private fun handleAudioPermission(granted: Boolean) {
+        if (pendingScreenDevice == null) return
+        if (granted) {
+            launchScreenCaptureConsent()
+        } else {
+            AppLog.i("ScreenShare", "audio permission denied")
+            clearPendingScreen()
+            setStatus(getString(R.string.status_screen_share_audio_denied))
+        }
+    }
+
+    private fun launchScreenCaptureConsent() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        if (manager == null) {
+            clearPendingScreen()
+            setStatus(getString(R.string.status_screen_share_failed))
+            return
+        }
+        try {
+            screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+        } catch (e: Exception) {
+            AppLog.w("ScreenShare", "screen capture intent failed: ${e.javaClass.simpleName}: ${e.message}")
+            clearPendingScreen()
+            setStatus(getString(R.string.status_screen_share_failed))
+        }
+    }
+
+    private fun handleScreenShareConsent(resultCode: Int, data: Intent?) {
+        val device = pendingScreenDevice
+        val title = pendingScreenTitle
+        clearPendingScreen()
+        if (resultCode != Activity.RESULT_OK || data == null || device == null || title == null) {
+            AppLog.i("ScreenShare", "screen capture consent not granted (result=$resultCode)")
+            setStatus(getString(R.string.status_page_cast_denied))
+            return
+        }
+        val metrics = resources.displayMetrics
+        app.screenShare.requestStart(
+            resultCode = resultCode,
+            data = data,
+            protocol = device.protocol,
+            device = device,
+            title = title,
+            width = metrics.widthPixels,
+            height = metrics.heightPixels,
+            dpi = metrics.densityDpi,
+        )
+        setStatus(getString(R.string.status_screen_share_started, device.name))
+    }
+
+    private fun clearPendingScreen() {
+        pendingScreenDevice = null
+        pendingScreenTitle = null
+    }
+
+    private fun handleScreenShareEnded(message: String?) {
+        setStatus(message ?: getString(R.string.status_screen_share_stopped))
     }
 
     private fun setPageCastSystemBarsHidden(hidden: Boolean) {

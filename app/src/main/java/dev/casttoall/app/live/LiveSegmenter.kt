@@ -1,11 +1,11 @@
-package dev.casttoall.app.pagecast
+package dev.casttoall.app.live
 
 import dev.casttoall.app.proxy.LiveHlsChannel
 import dev.casttoall.app.stream.TsMuxer
 import dev.casttoall.app.util.AppLog
 
 /**
- * Groups encoded H.264 access units into fixed 2 s MPEG-TS segments.
+ * Groups encoded H.264 access units and ADTS AAC frames into fixed 2 s MPEG-TS segments.
  *
  * A segment starts at the encoder's keyframe nearest to each 2 s grid point and ends at the
  * next one (keyframes from the encoder's own I-frame interval that fall mid-segment stay
@@ -14,18 +14,31 @@ import dev.casttoall.app.util.AppLog
  * playlist entry declares 2.000 s. Boundaries follow the encoder timestamp timeline, not wall
  * clock, so the playlist timeline advances evenly and production keeps pace with real time.
  * Segment PTS start at 1 s (90 kHz) and follow the encoder timestamps.
+ *
+ * Audio frames arrive from the capture thread without timestamps; they are queued and put into
+ * the segment that publishes next (about 2 s of audio per segment, PTS rebuilt from the sample
+ * count by [TsMuxer]). The queue is capped so audio without video cannot grow without bound.
  */
-class LiveSegmenter(private val channel: LiveHlsChannel, private val fps: Int) {
+class LiveSegmenter(
+    private val channel: LiveHlsChannel,
+    private val fps: Int,
+    private val audioSampleRate: Int = 44_100,
+) {
     private class Pending(val annexB: ByteArray, val relUs: Long)
 
     private val lock = Any()
     private val frames = ArrayList<Pending>()
+    private val pendingAudio = ArrayList<TsMuxer.AudioFrame>()
     private var originUs = -1L
     private var segmentStartRelUs = 0L
     private var segmentIndex = 0L
     private var closed = false
     private var lastPublishWallMs = 0L
     private var droppedTotal = 0L
+    private var droppedAudioTotal = 0L
+    private var audioPublishedTotal = 0L
+
+    private val maxPendingAudioFrames = audioSampleRate / 1024 * MAX_PENDING_AUDIO_SECONDS
 
     fun onAccessUnit(frame: TsMuxer.VideoFrame, key: Boolean) {
         synchronized(lock) {
@@ -61,6 +74,18 @@ class LiveSegmenter(private val channel: LiveHlsChannel, private val fps: Int) {
         }
     }
 
+    /** Adds one ADTS AAC frame; it goes into the next segment published by [onAccessUnit]. */
+    fun onAudioFrame(frame: TsMuxer.AudioFrame) {
+        synchronized(lock) {
+            if (closed) return
+            if (pendingAudio.size >= maxPendingAudioFrames) {
+                pendingAudio.removeAt(0)
+                droppedAudioTotal++
+            }
+            pendingAudio.add(frame)
+        }
+    }
+
     /** Publishes the pending frames (if any) and marks the channel finished. */
     fun finish() {
         synchronized(lock) {
@@ -72,8 +97,9 @@ class LiveSegmenter(private val channel: LiveHlsChannel, private val fps: Int) {
                 publishLocked(endRelUs = endRel)
             }
             AppLog.i(
-                "PageCast",
-                "segmenter finished segments=${channel.segmentCount} dropped=$droppedTotal",
+                "ScreenShare",
+                "segmenter finished segments=${channel.segmentCount} dropped=$droppedTotal " +
+                    "audioFrames=$audioPublishedTotal droppedAudio=$droppedAudioTotal",
             )
             channel.finish()
         }
@@ -90,19 +116,23 @@ class LiveSegmenter(private val channel: LiveHlsChannel, private val fps: Int) {
             val ptsUs = offset * SEGMENT_DURATION_US / spanUs
             retimed.add(TsMuxer.VideoFrame(frame.annexB, ptsUs.coerceAtMost(SEGMENT_DURATION_US - 1)))
         }
+        val audio = ArrayList(pendingAudio)
+        pendingAudio.clear()
+        audioPublishedTotal += audio.size
         val now = System.currentTimeMillis()
         val wallMs = (now - lastPublishWallMs).coerceAtLeast(0)
         lastPublishWallMs = now
         // Segment PTS start from the session-relative offset so PTS stay continuous.
         val startPts90k = BASE_PTS_90K + segmentIndex * SEGMENT_DURATION_US * 9 / 100
-        val ts = TsMuxer.muxSegment(startPts90k, retimed)
+        val ts = TsMuxer.muxSegment(startPts90k, retimed, audio, audioSampleRate)
         val seq = channel.publishSegment(ts, SEGMENT_DURATION_MS.toLong())
         val slotStartRel = segmentIndex * SEGMENT_DURATION_US
         AppLog.d(
-            "PageCast",
-            "segment seq=$seq idx=$segmentIndex frames=${frames.size} dur=${SEGMENT_DURATION_MS}ms " +
-                "wall=${wallMs}ms content=${spanUs / 1000}ms keyOff=${(segmentStartRelUs - slotStartRel) / 1000}ms " +
-                "bytes=${ts.size}",
+            "ScreenShare",
+            "segment seq=$seq idx=$segmentIndex frames=${frames.size} " +
+                "fps=${frames.size * 1000 / SEGMENT_DURATION_MS} audio=${audio.size} " +
+                "dur=${SEGMENT_DURATION_MS}ms wall=${wallMs}ms content=${spanUs / 1000}ms " +
+                "keyOff=${(segmentStartRelUs - slotStartRel) / 1000}ms bytes=${ts.size}",
         )
         frames.clear()
     }
@@ -114,5 +144,8 @@ class LiveSegmenter(private val channel: LiveHlsChannel, private val fps: Int) {
 
         /** A keyframe up to this much before a grid boundary opens the next segment. */
         const val KEY_EARLY_US = 300_000L
+
+        /** Audio queued while no video segment closes is capped at this many seconds. */
+        private const val MAX_PENDING_AUDIO_SECONDS = 10
     }
 }

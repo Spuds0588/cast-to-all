@@ -1,4 +1,4 @@
-package dev.casttoall.app.pagecast
+package dev.casttoall.app.live
 
 import dev.casttoall.app.proxy.LiveHlsChannel
 import dev.casttoall.app.stream.TsMuxer
@@ -17,6 +17,14 @@ class LiveSegmenterTest {
         data[4] = 0x65 // IDR
         for (i in 5 until size) data[i] = (i and 0xFF).toByte()
         return data
+    }
+
+    private fun audioFrame(size: Int): TsMuxer.AudioFrame {
+        val data = ByteArray(size)
+        data[0] = 0xFF.toByte()
+        data[1] = 0xF1.toByte()
+        for (i in 2 until size) data[i] = (i and 0xFF).toByte()
+        return TsMuxer.AudioFrame(data)
     }
 
     private fun firstVideoPts(ts: ByteArray): Long {
@@ -43,17 +51,21 @@ class LiveSegmenterTest {
         return -1
     }
 
-    private fun videoPesCount(ts: ByteArray): Int {
+    private fun pesCount(ts: ByteArray, pidWanted: Int): Int {
         var offset = 0
         var count = 0
         while (offset + 188 <= ts.size) {
             val pid = ((ts[offset + 1].toInt() and 0x1F) shl 8) or (ts[offset + 2].toInt() and 0xFF)
             val pusi = ts[offset + 1].toInt() and 0x40 != 0
-            if (pid == TsMuxer.PID_VIDEO && pusi) count++
+            if (pid == pidWanted && pusi) count++
             offset += 188
         }
         return count
     }
+
+    private fun videoPesCount(ts: ByteArray): Int = pesCount(ts, TsMuxer.PID_VIDEO)
+
+    private fun audioPesCount(ts: ByteArray): Int = pesCount(ts, TsMuxer.PID_AUDIO)
 
     @Test
     fun segmentsAreKeyframeBoundedRetimedAndPtsStayContinuous() {
@@ -94,6 +106,8 @@ class LiveSegmenterTest {
         assertEquals(30, videoPesCount(channel.segment(0)!!))
         assertEquals(30, videoPesCount(channel.segment(1)!!))
         assertEquals(30, videoPesCount(channel.segment(2)!!))
+        // Video-only segments carry no audio stream.
+        assertEquals(0, audioPesCount(channel.segment(0)!!))
     }
 
     @Test
@@ -129,5 +143,44 @@ class LiveSegmenterTest {
         assertNotNull(ts)
         // The muxer payload contains the IDR NAL (type 5) from the access unit.
         assertTrue(ts!!.any { (it.toInt() and 0xFF) == 0x65 })
+    }
+
+    @Test
+    fun audioFramesAreMuxedIntoTheSegmentThatPublishesNext() {
+        val channel = LiveHlsChannel("audio")
+        val segmenter = LiveSegmenter(channel, 30, 44_100)
+        val origin = 3_000_000_000L
+        // Audio arriving before any video is kept for the first segment.
+        segmenter.onAudioFrame(audioFrame(20))
+        segmenter.onAudioFrame(audioFrame(24))
+        for (i in 0 until 60) {
+            val pts = origin + i * 1_000_000L / 30
+            segmenter.onAccessUnit(TsMuxer.VideoFrame(videoAccessUnit(40), pts), i == 0)
+        }
+        // Frame 60 (keyframe at 2 s) closes segment 0 with the two queued audio frames.
+        segmenter.onAccessUnit(TsMuxer.VideoFrame(videoAccessUnit(40), origin + 2_000_000L), true)
+        assertEquals(1, channel.segmentCount)
+        val seg0 = channel.segment(0)!!
+        assertEquals(60, videoPesCount(seg0))
+        assertEquals(2, audioPesCount(seg0))
+        // The audio PES uses the audio PID/stream and PTS start at the segment base.
+        assertTrue(hasAudioPid(seg0))
+        // Audio queued after the boundary goes into the next segment.
+        segmenter.onAudioFrame(audioFrame(28))
+        segmenter.finish()
+        assertEquals(2, channel.segmentCount)
+        val seg1 = channel.segment(1)!!
+        assertEquals(1, videoPesCount(seg1))
+        assertEquals(1, audioPesCount(seg1))
+    }
+
+    private fun hasAudioPid(ts: ByteArray): Boolean {
+        var offset = 0
+        while (offset + 188 <= ts.size) {
+            val pid = ((ts[offset + 1].toInt() and 0x1F) shl 8) or (ts[offset + 2].toInt() and 0xFF)
+            if (pid == TsMuxer.PID_AUDIO) return true
+            offset += 188
+        }
+        return false
     }
 }

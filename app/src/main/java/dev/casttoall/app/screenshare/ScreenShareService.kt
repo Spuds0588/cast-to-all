@@ -1,4 +1,4 @@
-package dev.casttoall.app.pagecast
+package dev.casttoall.app.screenshare
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,11 +21,12 @@ import dev.casttoall.app.cast.CastProtocol
 import dev.casttoall.app.util.AppLog
 
 /**
- * Foreground service (mediaProjection type) for page casting on Android 10+. Android requires
- * the service to be in the foreground before MediaProjection is used; the controller starts
- * the capture session from here.
+ * Foreground service (mediaProjection + microphone types) that keeps a live screen share
+ * running while the user is in other apps, with a Stop action in the notification. Android
+ * requires the foreground service before MediaProjection is used; the controller starts the
+ * capture session from here.
  */
-class PageCastService : Service() {
+class ScreenShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -34,25 +35,29 @@ class PageCastService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null || intent.action == ACTION_STOP) {
+        val app = application as CastToAllApp
+        if (intent?.action == ACTION_STOP) {
+            AppLog.i("ScreenShare", "stop requested from notification")
+            app.screenShare.stop()
+            app.castManager.stop()
             stopSelf()
             return START_NOT_STICKY
         }
-        val startEpoch = intent.getIntExtra(EXTRA_START_EPOCH, -1)
-        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
-        val data = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
-        val protocol = CastProtocol.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_PROTOCOL) }
-        val deviceName = intent.getStringExtra(EXTRA_DEVICE_NAME) ?: "device"
+        val startEpoch = intent?.getIntExtra(EXTRA_START_EPOCH, -1) ?: -1
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val data = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_RESULT_DATA, Intent::class.java) }
+        val protocol = CastProtocol.entries.firstOrNull { it.name == intent?.getStringExtra(EXTRA_PROTOCOL) }
+        val deviceName = intent?.getStringExtra(EXTRA_DEVICE_NAME) ?: "device"
         val device = CastDevice(
-            id = intent.getStringExtra(EXTRA_DEVICE_ID).orEmpty(),
+            id = intent?.getStringExtra(EXTRA_DEVICE_ID).orEmpty(),
             name = deviceName,
-            detail = intent.getStringExtra(EXTRA_DEVICE_DETAIL).orEmpty(),
+            detail = intent?.getStringExtra(EXTRA_DEVICE_DETAIL).orEmpty(),
             protocol = protocol ?: CastProtocol.GOOGLE_CAST,
         )
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
-        val width = intent.getIntExtra(EXTRA_WIDTH, 0)
-        val height = intent.getIntExtra(EXTRA_HEIGHT, 0)
-        val dpi = intent.getIntExtra(EXTRA_DPI, 0)
+        val title = intent?.getStringExtra(EXTRA_TITLE) ?: getString(R.string.screen_share_label)
+        val width = intent?.getIntExtra(EXTRA_WIDTH, 0) ?: 0
+        val height = intent?.getIntExtra(EXTRA_HEIGHT, 0) ?: 0
+        val dpi = intent?.getIntExtra(EXTRA_DPI, 0) ?: 0
 
         val openIntent = Intent(this, MainActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP,
@@ -63,37 +68,58 @@ class PageCastService : Service() {
             openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val stopIntent = Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP)
+        val stopPending = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_cast)
-            .setContentTitle(getString(R.string.notif_casting_title))
-            .setContentText(getString(R.string.notif_casting_text, deviceName))
+            .setContentTitle(getString(R.string.notif_screen_share_title))
+            .setContentText(getString(R.string.notif_screen_share_text, deviceName))
             .setContentIntent(contentIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .addAction(0, getString(R.string.notif_stop), stopPending)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .build()
         try {
-            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            } else {
-                0
+            val type = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                else -> 0
             }
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
         } catch (e: Exception) {
-            AppLog.w("PageCast", "could not start page cast foreground service: ${e.javaClass.simpleName}: ${e.message}")
+            AppLog.w("ScreenShare", "could not start screen share foreground service: ${e.javaClass.simpleName}: ${e.message}")
+            app.screenShare.fail(startEpoch, getString(R.string.status_screen_share_failed))
             stopSelf()
             return START_NOT_STICKY
         }
         if (data == null || protocol == null || width <= 0 || height <= 0) {
-            AppLog.w("PageCast", "page cast service started with incomplete extras")
+            AppLog.w("ScreenShare", "screen share service started with incomplete extras")
+            app.screenShare.fail(startEpoch, getString(R.string.status_screen_share_failed))
             stopSelf()
             return START_NOT_STICKY
         }
-        val app = application as CastToAllApp
-        app.pageCast.beginSession(startEpoch, resultCode, data, protocol, device, title, width, height, dpi)
+        app.screenShare.beginSession(startEpoch, resultCode, data, protocol, device, title, width, height, dpi)
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        val app = application as? CastToAllApp
+        if (app?.screenShare?.running?.value == true) {
+            AppLog.i("ScreenShare", "service destroyed; stopping screen share")
+            app.screenShare.stop()
+        }
     }
 
     private fun createChannel() {
@@ -113,8 +139,8 @@ class PageCastService : Service() {
     companion object {
         const val CHANNEL_ID = "casting"
         private const val NOTIFICATION_ID = 4202
-        private const val ACTION_START = "dev.casttoall.app.action.PAGE_CAST_START"
-        private const val ACTION_STOP = "dev.casttoall.app.action.PAGE_CAST_STOP"
+        private const val ACTION_START = "dev.casttoall.app.action.SCREEN_SHARE_START"
+        private const val ACTION_STOP = "dev.casttoall.app.action.SCREEN_SHARE_STOP"
         private const val EXTRA_START_EPOCH = "startEpoch"
         private const val EXTRA_RESULT_CODE = "resultCode"
         private const val EXTRA_RESULT_DATA = "resultData"
@@ -139,7 +165,7 @@ class PageCastService : Service() {
             height: Int,
             dpi: Int,
         ) {
-            val intent = Intent(context, PageCastService::class.java)
+            val intent = Intent(context, ScreenShareService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_START_EPOCH, startEpoch)
                 .putExtra(EXTRA_RESULT_CODE, resultCode)
@@ -153,12 +179,12 @@ class PageCastService : Service() {
                 .putExtra(EXTRA_HEIGHT, height)
                 .putExtra(EXTRA_DPI, dpi)
             runCatching { ContextCompat.startForegroundService(context, intent) }
-                .onFailure { AppLog.w("PageCast", "startForegroundService failed: ${it.javaClass.simpleName}: ${it.message}") }
+                .onFailure { AppLog.w("ScreenShare", "startForegroundService failed: ${it.javaClass.simpleName}: ${it.message}") }
         }
 
         fun stop(context: Context) {
             runCatching {
-                context.stopService(Intent(context, PageCastService::class.java).setAction(ACTION_STOP))
+                context.stopService(Intent(context, ScreenShareService::class.java).setAction(ACTION_STOP))
             }
         }
     }

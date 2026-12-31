@@ -7,10 +7,10 @@
     <string name="action_logs">Logs</string>
     <string name="action_sign_in">Sign in to page</string>
     <string name="action_page_cast">Cast page</string>
+    <string name="action_share_screen">Share screen</string>
     <string name="page_cast_title_host">Page · %1$s</string>
     <string name="page_cast_media_title">Page · %1$s</string>
-    <string name="page_cast_mode_slides">Slides</string>
-    <string name="page_cast_mode_video">Video</string>
+    <string name="screen_share_label">Screen share</string>
     <string name="sign_in_title">Sign in</string>
     <string name="sign_in_hint">Sign in on this page. Tap Done to reload it with your session.</string>
     <string name="action_done">Done</string>
@@ -19,7 +19,12 @@
     <string name="status_page_cast_denied">Screen capture permission was denied.</string>
     <string name="status_page_cast_failed">Could not cast the page.</string>
     <string name="status_page_cast_stopped">Page cast stopped.</string>
-    <string name="status_slides_needs_chromecast">Slides work on Chromecast only. Pick Video for AirPlay or DLNA.</string>
+    <string name="status_page_cast_needs_chromecast">Page cast works on Chromecast only. Use Share screen for AirPlay or DLNA.</string>
+    <string name="status_screen_share_started">Sharing the screen to %1$s. Switch to the app you want to show; stop from the notification.</string>
+    <string name="status_screen_share_failed">Could not share the screen.</string>
+    <string name="status_screen_share_stopped">Screen share stopped.</string>
+    <string name="status_screen_share_running">Screen share is already running. Stop it from the notification.</string>
+    <string name="status_screen_share_audio_denied">Audio permission is needed to share the screen. Allow microphone access and try again.</string>
 
     <!-- Ingress -->
     <string name="url_hint">Paste video page or stream URL</string>
@@ -113,6 +118,8 @@
     <string name="notif_channel_desc">Shows the active cast and a Stop button</string>
     <string name="notif_casting_title">Casting</string>
     <string name="notif_casting_text">Streaming to %1$s</string>
+    <string name="notif_screen_share_title">Sharing screen</string>
+    <string name="notif_screen_share_text">Sharing screen to %1$s</string>
     <string name="notif_stop">Stop</string>
 
     <!-- Candidate labels -->

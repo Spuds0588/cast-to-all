@@ -22,6 +22,31 @@ class AdtsTest {
     }
 
     @Test
+    fun frameBuildsValidAdtsForRawAac() {
+        val raw = ByteArray(20) { (it + 1).toByte() }
+        val stereo = Adts.frame(raw, 44100, 2)
+        assertNotNull(stereo)
+        assertEquals(27, stereo!!.size)
+        val stream = Adts.parse(stereo)
+        assertNotNull(stream)
+        stream!!
+        assertEquals(44100, stream.sampleRate)
+        assertEquals(2, stream.channels)
+        assertEquals(1, stream.frames.size)
+        assertEquals(1024, stream.frames[0].samples)
+        assertTrue(stereo.copyOfRange(7, stereo.size).contentEquals(raw))
+        val mono = Adts.frame(raw, 48000, 1)
+        assertNotNull(mono)
+        val monoStream = Adts.parse(mono!!)
+        assertNotNull(monoStream)
+        assertEquals(48000, monoStream!!.sampleRate)
+        assertEquals(1, monoStream.channels)
+        assertNull(Adts.frame(raw, 12345, 2))
+        assertNull(Adts.frame(raw, 44100, 0))
+        assertNull(Adts.frame(ByteArray(0), 44100, 2))
+    }
+
+    @Test
     fun parsesSingleFrame() {
         val frame = adtsFrame(16)
         val stream = Adts.parse(frame)

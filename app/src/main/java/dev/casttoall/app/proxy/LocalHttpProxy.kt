@@ -50,7 +50,7 @@ import java.util.concurrent.TimeUnit
  *  - GET/HEAD /<token>/art                  -> generated audio artwork PNG (black + white icon)
  *  - GET/HEAD /<token>/wrap?u=<encoded>     -> audio-only HLS playlist wrapped for an icon video track
  *  - GET/HEAD /<token>/wraps?u=..&d=..&k=.. -> wrapped audio segment (AAC + still H.264 icon frames)
- *  - GET/HEAD /<token>/live/<id>/...        -> page-cast live HLS playlist and segments (in memory)
+ *  - GET/HEAD /<token>/live/<id>/...        -> live screen-share HLS playlist and segments (in memory)
  *  - GET/HEAD /<token>/img/<id>/<gen>.png   -> page-cast slide images (in memory)
  *  - OPTIONS (any route under the token)    -> CORS preflight
  */
@@ -175,7 +175,7 @@ class LocalHttpProxy(private val context: Context) {
         }
     }
 
-    /** Creates an in-memory live HLS channel for a page cast (requires an active proxy session). */
+    /** Creates an in-memory live HLS channel for a live cast (requires an active proxy session). */
     fun createLiveChannel(): LiveHlsChannel? {
         if (session == null) return null
         val bytes = ByteArray(6)
@@ -579,7 +579,7 @@ class LocalHttpProxy(private val context: Context) {
         return ts
     }
 
-    // ---------------------------------------------------------------- page-cast live HLS
+    // ---------------------------------------------------------------- live HLS (screen share)
 
     private fun handleLive(output: OutputStream, rest: String, headOnly: Boolean) {
         val slash = rest.indexOf('/')

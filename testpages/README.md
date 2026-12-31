@@ -45,8 +45,8 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/dash.html` | MPEG-DASH `.mpd` manifest (Chromecast Default Media Receiver rejects it: IDLE error 4; DLNA untested) |
 | `/pages/audio.html` | Two progressive audio streams (M4A + MP3); audio icon + generated artwork |
 | `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments); the proxy wraps it with an icon video track |
-| `/pages/slideshow.html` | Live clock/colour page with no media streams (for page cast **Video** mode) |
-| `/pages/slides.html` | Static 5-slide page with Previous/Next buttons (for page cast **Slides** mode) |
+| `/pages/slideshow.html` | Live clock/colour page with no media streams (animated page for screen share tests) |
+| `/pages/slides.html` | Static 5-slide page with Previous/Next buttons (for page cast slides) |
 | `/pages/click-to-play.html` | Media loads only after clicking Play (auto-click) |
 | `/pages/hotlink.html` | HLS requires a `Referer` from this page (else 403) |
 | `/pages/token.html` | HLS requires `?token=SECRET123` on manifest and every child URL |
@@ -102,19 +102,19 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 
 ## Page cast test (phone)
 
-### Slides (PNG images, default)
+### Slides (PNG images, Chromecast only)
 
 1. Share `http://127.0.0.1:8099/pages/slides.html`. The page has no media streams; it shows
    slide 1 of 5 with **Previous** / **Next** buttons.
-2. Tap **Cast page** in the top bar. A landscape preview overlay opens with the page, the
-   **Slides** / **Video** mode toggle (Slides selected), **Cancel** and **Cast**.
+2. Tap **Cast page** in the top bar. A landscape preview overlay opens with the page,
+   **Cancel** and **Cast**.
 3. Tap **Cast**, pick a Chromecast. No screen-capture consent dialog appears.
 4. After a few seconds the TV shows the page. Expected logs: `slide cast requested`,
    `image channel created`, `slide cast channel ready`, `slide sent gen=1 bytes=...`,
    `load media mime=image/png image=true`, `image served id=... gen=1 len=...` (twice),
    `load accepted by receiver`, media status `state=5` then `state=3` (PAUSED, image shown).
-   While casting the phone shows only the page: the preview bar, heartbeat and status bar are
-   hidden (WebView `[0,0][1280,720]`).
+   While casting the phone shows only the page: the preview bar and status bar are hidden
+   (WebView `[0,0][1280,720]`).
 5. Tap **Next** on the phone: within about a second the logs show `slide sent gen=2`, session
    reuse, `load accepted by receiver`, and the proxy serves `gen=2`. No `slide sent` lines
    appear while the page is unchanged.
@@ -122,18 +122,33 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    `image channel removed id=... gen=N`, `session ended error=2161`, `page preview closed`;
    the overlay closes, the phone returns to portrait and the status reads "Page cast stopped.".
 
-### Video (live HLS)
+## Live screen share test (phone)
 
-1. Share `http://127.0.0.1:8099/pages/slideshow.html`. The page has no media streams; it shows a
-   clock, colour and frame counter that change twice per second.
-2. Tap **Cast page** in the top bar. In the preview bar tap **Video**, then **Cast**, pick a
-   Chromecast, then accept the system screen-capture consent dialog.
-3. After a few seconds the TV shows the page as live video (the clock advances). While casting
-   the phone shows only the page. Expected logs: `page cast requested ...`,
-   `encoder started ... fps=30`, `live channel created`, `segment seq=0 ... dur=2000ms wall=...
-   content=... keyOff=...`, `live playlist ... first=0`, repeated `live segment ... seq=N`,
-   `load accepted by receiver`, `progress pos=... rate=1.0 ...`.
-4. Tap **Back** (or **Stop** in the Cast notification): logs show `page cast stopped`,
-   `session ended error=2161`, `segmenter finished ... dropped=0`, `live channel removed`,
-   `page preview closed`; the overlay closes, the phone returns to portrait and the status reads
-   "Page cast stopped.".
+Use this for the catch-all screen share (whole screen + audio). Cast to a Chromecast; the test
+phone (Android 8) records the microphone because system audio capture needs Android 10+.
+
+1. Keep a moving page ready in the phone browser: open
+   `http://127.0.0.1:8099/pages/slideshow.html` in Chrome (the clock changes twice per second).
+2. In Cast to All, tap **Share screen** in the top bar. Pick a Chromecast from the sheet
+   ("Cast “Screen share”").
+3. Allow microphone/audio access when asked, then accept the screen-capture consent dialog.
+   The status reads "Sharing the screen to <device>..." and the "Sharing screen" notification
+   has a **Stop** action.
+4. Switch to Chrome with the slideshow page (or Home for a static screen) and leave it for
+   15+ seconds. Expected logs: `screen share requested 720x1280 dpi=320 -> <device>`,
+   `encoder started 720x1280 bitrate=3000000 fps=30 ...`, `mirror renderer started 720x1280
+   fps=30`, `audio capture started mode=microphone sampleRate=44100 channels=1 ...` (Android
+   8/9) or `mode=playback ... channels=2` (Android 10+), `live channel created`,
+   `screen share started`, `load accepted by receiver`. Every 2 s: `segment seq=N idx=N
+   frames=... fps=... audio=... dur=2000ms wall=... content=... keyOff=... bytes=...`. On a
+   static screen `fps` must stay 27 or higher (the EGL renderer repeats the latest frame), and
+   `audio` is about 76–97 AAC frames per segment. The receiver fetches `live segment` lines
+   and reports `media status state=2 ... rate=1.0`, with `progress pos` advancing.
+5. Tap **Stop** in the "Sharing screen" notification (or **Stop casting** in the app panel).
+   Expected logs: `stop requested from notification` (or `cast session ended; stopping screen
+   share`), `screen share stopped`, `stop casting`, `session ended error=2161`, `audio capture
+   stopped`, `mirror renderer stopped frames=...`, `segmenter finished ... dropped=0
+   audioFrames=... droppedAudio=0`, `live channel removed`. No Cast to All notifications
+   remain.
+6. Rotating the phone during a share is not supported: the stream keeps the size and
+   orientation it started with.

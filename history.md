@@ -3,6 +3,103 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 14: Drop page-cast video mode; live screen share (whole screen + audio, ≥27 fps)
+
+**User direction:** drop the page-cast video mode (it did not serve its purpose) and build the
+last feature: live screen share. Minimum 27 fps, shares the whole screen and audio; the
+catch-all cast when everything else fails.
+
+**Removed:** `PageCastMode` (`SLIDES`/`VIDEO`), the `Slides`/`Video` toggle in the preview bar,
+the `castHeartbeat` view + animator, `PageCastService`, `PageCastEncoder`, and the video branch
+of page cast (`PageCastController` video fields/methods). Page cast is now slides only
+(`PageCastController.requestStart` keeps the Session 13 snapshot flow). Preview bar is title +
+Cancel/Stop + Cast; casting hides the bar and system bars as before. Picking AirPlay/DLNA in
+page cast shows `status_page_cast_needs_chromecast` ("Use Share screen for AirPlay or DLNA").
+
+**Built (live screen share):**
+- Top-bar `Share screen` button (`screenShareButton`, `ic_screen_share`) -> `DevicePickerSheet`
+  ("Screen share") -> `RECORD_AUDIO` permission if not granted -> MediaProjection consent ->
+  `ScreenShareController` + `ScreenShareService` (foreground service on all API levels,
+  `mediaProjection|microphone` types, notification 4202 "Sharing screen to <device>" with Stop
+  action; keeps sharing while the user is in other apps). New manifest permissions
+  `RECORD_AUDIO` and `FOREGROUND_SERVICE_MICROPHONE`; `FOREGROUND_SERVICE_MICROPHONE` permission
+  and `MICROPHONE` FGS type are only used on API 30+ (API 29 uses `MEDIA_PROJECTION` only).
+  Logs tag `ScreenShare`. In-app status: "Sharing the screen to <device>. Switch to the app you
+  want to show; stop from the notification."; now playing: `Screen share` / playing on device.
+- Capture: `MediaProjection` full display metrics (`resources.displayMetrics`, 720x1280 dpi=320
+  on the test phone) -> `VirtualDisplay` (AUTO_MIRROR) -> `MirrorRenderer`
+  (`screenshare/MirrorRenderer.kt`): EGL/GLES2 surface with a `SurfaceTexture` turned into a
+  texture name; virtual display mirrors into the SurfaceTexture; a render thread draws the
+  latest frame as a full-screen quad into the encoder input surface every 1/30 s and stamps
+  each frame with `eglPresentationTimeANDROID` (monotonic clock). **Why:** MediaProjection only
+  delivers buffers when the screen changes and the S7 edge encoder does not repeat previous
+  frames reliably — on a static launcher, frames dropped to 1–17 fps segments
+  (`frames=3..35`) and the cast froze (`state=2 rate=0.0`, position stuck). With the EGL
+  re-draw the rate no longer depends on screen updates.
+- Encode/package: `live/LiveEncoder` (renamed from `PageCastEncoder`; H.264 Surface, 720x1280,
+  3 Mbps, 30 fps hint, 1 s auto I-frame interval, IDR requested 120 ms before each 2 s grid on
+  the encoder PTS timeline, `KEY_REPEAT_PREVIOUS_FRAME_AFTER` = 1/30 s as fallback) ->
+  `live/LiveSegmenter` (now video + audio: `onAudioFrame()` queues ADTS AAC frames; each 2 s
+  publish passes pending audio to `TsMuxer.muxSegment(..., audioSampleRate)`; queue capped at
+  10 s; segment log adds `fps=` and `audio=`; finish log adds `audioFrames=` and `droppedAudio=`) ->
+  `TsMuxer` -> `LiveHlsChannel` -> `LocalHttpProxy` `/<token>/live/<id>/...` (unchanged).
+- Audio: `live/AudioCapture` requires `RECORD_AUDIO`. API 29+: `AudioPlaybackCaptureConfiguration`
+  (USAGE_MEDIA, USAGE_GAME, USAGE_UNKNOWN) with `AudioRecord` 44.1 kHz stereo 16-bit — records
+  the phone's own playback. Android 8–9: no playback-capture API, so it records the microphone
+  (mono 44.1 kHz; user sees the system "record audio" prompt). `live/AacEncoder` (MediaCodec
+  AAC-LC, 128 kbps) drains output and wraps each raw access unit with new
+  `Adts.frame(rawAac, sampleRate, channels)` into ADTS. Logs `audio capture started
+  mode=playback|microphone sampleRate=44100 channels=N bitrate=128000 buffer=N`. If audio
+  fails the share continues video-only with a warning. `CastMedia` live HLS title "Screen share".
+- Stopping: in-app Stop casting, the cast notification Stop, and the screen-share notification
+  Stop all end capture + cast. `ScreenShareController` watchdog (500 ms, 25 s start timeout)
+  stops capture when the cast ends; `ScreenShareService` notification Stop calls
+  `screenShare.stop()` + `castManager.stop()`; service `onDestroy` also stops a live session
+  if the system destroys it. Cleanup order: `audio.stop()` -> `mirror.release()` ->
+  `segmenter.finish()` -> `encoder.release()` -> remove live channel -> `onEnded`.
+- Tests: `LiveSegmenterTest` moved to `live/` and gained
+  `audioFramesAreMuxedIntoTheSegmentThatPublishesNext`; `AdtsTest` gained
+  `frameBuildsValidAdtsForRawAac`; 75 unit tests total.
+
+**Verification (S7 edge API 26, Basement TV only, logs only — camera off):**
+- Flow: `Share screen` -> picker `Cast “Screen share”` -> "Allow Cast to All to record audio?"
+  ALLOW -> "Cast to All will start capturing everything that's displayed on your screen." START
+  NOW -> `screen share requested 720x1280 dpi=320 -> Basement TV (Chromecast)`, `encoder
+  started 720x1280 bitrate=3000000 fps=30 repeatUs=33333`, `mirror renderer started 720x1280
+  fps=30`, `audio capture started mode=microphone sampleRate=44100 channels=1 bitrate=128000
+  buffer=8192`, `live channel created`, `screen share started`, connected/load accepted. Two
+  notifications while sharing (`Sharing screen to Basement TV` with STOP, `Streaming to
+  Basement TV` with STOP).
+- Before `MirrorRenderer` (static launcher): segments `frames=3..35` (`fps=1..17`), receiver
+  `state=2 rate=0.0` and position stuck. After adding it, ~2 min run across Chrome slideshow
+  page (moving), launcher (static) and app switch: 63 segments, `frames=61..78`,
+  `fps=30..39` (none under 27), `audio=76..97` frames per 2 s, `mirror frames drawn=3600`
+  (~30/s), 63 `live segment` fetches, 0 segment misses, 0 warnings; 130 `progress` samples,
+  last `pos=118612 rate=1.0 state=2`, only 6 rate-0 samples at startup.
+- Stops: ScreenShareService notification STOP -> `stop requested from notification`, `screen
+  share stopped (stopped)`, `stop casting`, `session ended error=2161`, `audio capture
+  stopped`, `segmenter finished segments=16 dropped=0 audioFrames=8340 droppedAudio=0`, `live
+  channel removed`, 0 app notifications. In-app Stop casting -> `cast session ended; stopping
+  screen share`, `screen share stopped`, `audio capture stopped`, `mirror renderer stopped
+  frames=4243`, `segmenter finished ... dropped=0 audioFrames=6069 droppedAudio=0`, `live
+  channel removed`, 0 app notifications, Emby pid 6477 alive.
+- Page cast regression after removing video mode: `slides.html`, preview bar title + Cancel +
+  Cast only; cast -> `slide cast requested`, `slide sent gen=1 bytes=19907`, `image served`
+  twice, state 5 -> 3; Next -> `gen=2 bytes=23635`, served twice, load accepted, state 3;
+  Back -> `page cast stopped`, `image channel removed ... gen=2`, `page preview closed`,
+  `stop casting`, `session ended error=2161`; overlay WebView full 1280x720, bar and system
+  bars hidden; main screen portrait, 0 notifications, Emby alive.
+- Not verified: TV picture and audio by ear (camera off); `AudioPlaybackCapture` path on
+  Android 10+ hardware (test phone is API 26, microphone path only); TV audio decode beyond TS
+  audio-frame counts and unit tests; AirPlay/DLNA screen share; screen rotation during a share
+  (capture size/orientation is fixed when sharing starts); runs longer than ~2 min.
+
+**Checks:** 75 unit tests pass, `assembleDebug` OK, `lintDebug` 0 errors / 21 warnings.
+
+**Cleanup:** cast stopped, app force-stopped, test server stopped (port 8099 closed), adb
+reverse removed, `stay_on_while_plugged_in` restored to 0, `user_rotation` 0, temporary files
+removed, Emby pid 6477 alive.
+
 ## 2026-12-31 — Session 13: Slide cast (PNG images) as the default page cast
 
 **User direction:** after the Session 12 video fix the user suggested sending PNG images
