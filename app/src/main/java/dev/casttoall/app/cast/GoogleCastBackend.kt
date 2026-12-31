@@ -270,17 +270,21 @@ class GoogleCastBackend(context: Context) : CastBackend {
             return
         }
         val info = try {
-            val metadata = MediaMetadata().apply {
-                putString(MediaMetadata.KEY_TITLE, media.title)
-                // Audio and HLS casts get the generated black square with the white audio icon.
-                // Video HLS still plays fullscreen; the receiver ignores artwork for video.
-                media.artworkUrl?.let { addImage(WebImage(Uri.parse(it))) }
-            }
-            MediaInfo.Builder(media.url)
+            val builder = MediaInfo.Builder(media.url)
                 .setContentType(media.mimeType)
-                .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
-                .setMetadata(metadata)
-                .build()
+                // Still images are neither buffered nor live: the Default Media Receiver
+                // shows them with stream type NONE and no title overlay.
+                .setStreamType(if (media.isImage) MediaInfo.STREAM_TYPE_NONE else MediaInfo.STREAM_TYPE_BUFFERED)
+            if (!media.isImage) {
+                val metadata = MediaMetadata().apply {
+                    putString(MediaMetadata.KEY_TITLE, media.title)
+                    // Audio and HLS casts get the generated black square with the white audio icon.
+                    // Video HLS still plays fullscreen; the receiver ignores artwork for video.
+                    media.artworkUrl?.let { addImage(WebImage(Uri.parse(it))) }
+                }
+                builder.setMetadata(metadata)
+            }
+            builder.build()
         } catch (e: Exception) {
             AppLog.e("Cast", "invalid media info", e)
             _state.update { it.copy(status = PlaybackStatus.ERROR, error = e.message ?: "Invalid media") }
@@ -290,7 +294,7 @@ class GoogleCastBackend(context: Context) : CastBackend {
             .setMediaInfo(info)
             .setAutoplay(true)
             .build()
-        AppLog.i("Cast", "load media mime=${media.mimeType} audio=${media.isAudio} hls=${media.isHls} url=${AppLog.safeUrl(media.url)}")
+        AppLog.i("Cast", "load media mime=${media.mimeType} image=${media.isImage} audio=${media.isAudio} hls=${media.isHls} url=${AppLog.safeUrl(media.url)}")
         _state.update {
             it.copy(
                 mediaTitle = media.title,

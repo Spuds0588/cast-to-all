@@ -385,6 +385,22 @@
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/pageCastSlidesButton"
+                style="@style/Widget.CastToAll.Button.Outlined.Small"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/page_cast_mode_slides" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/pageCastVideoButton"
+                style="@style/Widget.CastToAll.Button.Outlined.Small"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="10dp"
+                android:text="@string/page_cast_mode_video" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/pageCastCancelButton"
                 style="@style/Widget.CastToAll.Button.Outlined.Small"
                 android:layout_width="wrap_content"

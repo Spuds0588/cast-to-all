@@ -226,13 +226,23 @@
       verification, versionName/versionCode.
 - [ ] Attach release APK to a GitHub Release, tag `v0.1.0`.
 
-## Phase 5 — Cast a web page as video + audio-only HLS icon wrapper (done)
+## Phase 5 — Page cast (slides PNG + video) + audio-only HLS icon wrapper (done)
 
-- [x] **Cast a web page as video**: top-bar `Cast page as video` button opens a fullscreen
-      landscape preview overlay (`pageCastOverlay`, preview WebView, Cancel/Stop, Cast,
-      heartbeat view to keep frames flowing). Cast → `DevicePickerSheet` ("Page · <host>") →
-      MediaProjection consent → `PageCastController` (API 29+ `PageCastService` foreground
-      service with `mediaProjection` type; API 26 runs directly).
+- [x] **Cast a web page**: top-bar `Cast page` button opens a fullscreen landscape preview
+      overlay (`pageCastOverlay`, preview WebView, `pageCastBar` with title + `Slides`/`Video`
+      toggle + Cancel/Stop + Cast, heartbeat view to keep video frames flowing). Cast →
+      `DevicePickerSheet` ("Page · <host>").
+- [x] **Slides mode (PNG images, default, Chromecast only, Session 13)**: no MediaProjection
+      consent; `MainActivity` snapshots the window with `PixelCopy` (API 26+, `View.draw`
+      fallback) every 500 ms; `PageSnapshotGate` accepts a frame that differs by > 0.1% of
+      pixels once settled (or after 3 changing polls); PNG encoded off the main thread;
+      `PageCastController.publishImage()` stores it in `ImageCastChannel` and loads
+      `/<token>/img/<id>/<gen>.png` as `image/png` with `MediaInfo.STREAM_TYPE_NONE` and no
+      metadata. Proxy serves only the newest generation (`Cache-Control: no-store`). Picking
+      AirPlay/DLNA in Slides mode shows a hint.
+- [x] **Video mode (live HLS, all protocols)**: MediaProjection consent → `PageCastController`
+      (API 29+ `PageCastService` foreground service with `mediaProjection` type; API 26 runs
+      directly).
 - [x] **Pipeline**: `MediaProjection` + `VirtualDisplay` → `PageCastEncoder` (H.264 Surface,
       1280x720, 2 Mbps, 30 fps, `KEY_REPEAT_PREVIOUS_FRAME_AFTER`, IDR requested 120 ms before
       each 2 s grid point) → `LiveSegmenter` (segments from keyframe to keyframe on a 2 s grid,
@@ -258,12 +268,25 @@
       `handleWrappedSegment` fetches the source, extracts ADTS AAC, encodes still icon frames
       (`IconVideo`: black + 360px white `ic_audio`, 1280x720 H.264, 5 fps, cached per frame
       count), muxes audio + video with `TsMuxer`, chains PTS per playlist key via `wrapPts`.
-- [x] Unit tests for `TsMuxer`, `H264AnnexB`, `Adts`, `AudioHlsWrapper`, `LiveSegmenter` (64 total).
+- [x] Unit tests for `TsMuxer`, `H264AnnexB`, `Adts`, `AudioHlsWrapper`, `LiveSegmenter`,
+      `PageSnapshotGate`, `ImageCastChannel` (73 total).
 - [x] **Page cast smoothness fix (Session 12, logs only, camera off):** 7.7 min run, 234
       segments, fixed 2.000 s EXTINF, ~26 fps, no dropped frames, 0 warnings; receiver progress
       stayed rate=1.0 PLAYING for 459 of 461 s (1.00x position advance) with no rate-0 freezes;
       during cast the WebView fills `[0,2][1280,720]` (no preview bar, no status bar); clean
       stop with error=2161 and portrait main screen.
+- [x] **Slide cast verification (Session 13, logs only, camera off):** `slides.html` on Basement
+      TV: `slide cast requested`, `image channel created`, `slide sent gen=1 bytes=19907`,
+      `load media mime=image/png image=true`, `image served ... gen=1` twice, `load accepted by
+      receiver`, media status `state=5` → `state=3` (PAUSED, still image shown) `pos=0 dur=0`.
+      Next/Next/Next/Previous → `slide sent gen=2..5` ~0.5–1 s after each tap (20–26 KB PNGs),
+      each fetched twice and load-accepted; no sends while the page was static; 0 warnings,
+      0 image misses. UI during cast: WebView `[0,0][1280,720]` (bar, heartbeat and status bar
+      hidden). Back: `page cast stopped`, `image channel removed id=... gen=5`, `session ended
+      error=2161`, `page preview closed`, portrait 0, status "Page cast stopped.", 0 active
+      notifications. Video smoke test in the same build: `Video` toggle → consent → encoder
+      `fps=30`, receiver PLAYING; Back stop `segmenter finished segments=6 dropped=0`,
+      `live channel removed`, portrait 0. TV picture not viewed.
 - [x] **Real-device verification (S7 edge, Basement TV only, camera + logs):**
   - Page cast of `slideshow.html`: preview overlay landscape (1280x720), consent dialog, TV
     showed the captured page with the clock advancing over 60+ s (camera frames 16:22:13 →
@@ -282,10 +305,13 @@
       sr=24000`), PLAYING `dur=-1` `pos=6071`, clean stop (`session ended error=2161`). TV
       picture not visually confirmed (no camera); same wrapper was camera-verified on local
       audio-only HLS.
-- [ ] Not verified: page cast over AirPlay/DLNA; page audio capture (not implemented; API 26
-      has no AudioPlaybackCapture); API 29+ `PageCastService` foreground-service path (code
-      builds/lints, phone is API 26); TV picture smoothness after the Session 12 fix (logs only,
-      camera off).
+- [ ] Not verified: TV picture of slide cast (logs only, camera off: image fit and any gap
+      between slide loads); slide cast over AirPlay/DLNA (not offered); page cast video over
+      AirPlay/DLNA; page audio capture (not implemented; API 26 has no AudioPlaybackCapture);
+      API 29+ `PageCastService` foreground-service path (code builds/lints, phone is API 26);
+      TV picture smoothness after the Session 12 video fix (logs only, camera off).
+- [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
+      which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
 ## Phase 5 — Original design notes (implemented above)
 
@@ -319,11 +345,14 @@ third-party dependencies where possible.
 
 ## Known Unverified / Follow-ups
 
-- **Phase 5 follow-ups:** page cast is video-only (no page audio capture); the capture includes
-  the preview's own top bar and the phone status bar; AirPlay/DLNA untested for the live page
-  stream and the audio-only HLS wrapper; Android 10+ foreground service (`PageCastService`)
-  not run on a real device yet; NPR live audio-only HLS wrapper verified by logs only (camera
-  was off), TV picture not visually confirmed.
+- **Phase 5 follow-ups:** video mode is video-only (no page audio capture); slides mode is
+  Chromecast-only still images with a possible short gap per slide (no animation); AirPlay/DLNA
+  untested for the live page stream and the audio-only HLS wrapper; Android 10+ foreground
+  service (`PageCastService`) not run on a real device yet; NPR live audio-only HLS wrapper
+  verified by logs only (camera was off); slide cast TV picture not visually confirmed;
+  bare/local PDF files are not rendered (WebView has no PDF viewer) — a PDF slide mode with
+  `PdfRenderer` is a possible follow-up; an off-screen renderer is a possible follow-up for
+  animation without the phone staying on the page.
 
 - AirPlay (discovery, connect, playback, PIN/password prompt, media3 notification/background) and
   DLNA playback are not yet tested against a real receiver. No AirPlay or DLNA renderer was
@@ -331,8 +360,9 @@ third-party dependencies where possible.
 - Cast Default Media Receiver requires Play Services on the phone; emulator/device without Play
   Services will show the "no devices found" path.
 - `targetSdk 37` bump (if ever) needs `ACCESS_LOCAL_NETWORK` runtime permission (see `agents.md`).
-- 14 lint warnings accepted for v1 (11 dependency/tool updates, targetSdk notice, overdraw,
-  plurals); revisit only if moving to release hardening.
+- 21 lint warnings accepted for v1 (dependency/tool updates, UseKtx style suggestions,
+  targetSdk notice, overdraw, plurals, locked orientation); revisit only if moving to release
+  hardening.
 - `CastKeepAliveService` foreground notification verified with Google Cast only (AirPlay uses
   the media3 session notification, unverified).
 - `MainActivity.openExternal` self-exclusion verified via behavior (no chooser shown when one

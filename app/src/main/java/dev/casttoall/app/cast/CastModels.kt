@@ -42,6 +42,8 @@ data class CastMedia(
     val isDash: Boolean,
     /** Artwork URL (audio casts): proxy-served black square with the white audio icon. */
     val artworkUrl: String? = null,
+    /** Still image (page-cast slide): the receiver loads it with stream type NONE. */
+    val isImage: Boolean = false,
 ) {
     val isAudio: Boolean get() = mimeType.startsWith("audio/", ignoreCase = true)
 }

@@ -26,12 +26,17 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   For **audio-only HLS** (which Chromecast would show as a black screen), the proxy wraps each
   segment in a video track with the same still headphones icon, so the TV shows the icon while
   the audio plays.
-- **Cast a web page as video** — Tap the page icon in the top bar to open a landscape preview
-  of the current page, then **Cast**: the app captures the preview on-device with `MediaProjection`
-  (system consent once per session), encodes H.264, packages MPEG-TS segments and serves a live
-  HLS playlist from the local proxy. Chromecast plays it as a live video stream. While casting,
-  the preview bar and phone status bar are hidden so only the page is on screen; press Back or
-  use **Stop** in the Cast notification to end the cast and return to the portrait main screen.
+- **Cast a web page to the TV** — Tap the page icon in the top bar to open a landscape preview
+  of the current page and pick a mode in the preview bar:
+  - **Slides** (default, Chromecast): the app sends a PNG image of the page to the TV and sends a
+    new image whenever the page changes. No screen-capture prompt; good for slide decks and web
+    pages shown as slides. Change slides on the phone and the TV follows.
+  - **Video** (all protocols): the app captures the preview with `MediaProjection` (system
+    consent once per session), encodes H.264, packages MPEG-TS segments and serves a live HLS
+    playlist from the local proxy for animated pages.
+  While casting, the preview bar and phone status bar are hidden so only the page is on screen;
+  press Back or use **Stop** in the Cast notification to end the cast and return to the portrait
+  main screen.
 - **Three cast protocols**
   - **Google Cast** — Chromecast and Google TV via the Cast SDK Default Media Receiver.
   - **AirPlay 2** — Apple TV, LG/Samsung/Sony TVs, Macs via [airkast](https://github.com/aivanyuk/airkast),
@@ -96,11 +101,16 @@ or other supported audio file.
   that use ADTS `.aac` segments (for example NPR's live HLS) are wrapped like VOD audio-only
   HLS, including segments that start with ID3 timestamp tags. Forward/rewind during a live
   stream only moves within the buffered window.
-- **Page as video** captures the full-screen landscape page (the preview bar and phone status
-  bar are hidden while casting) and outputs video only — page audio is not captured on Android
-  8 (the test phone); Android 10+ could use `AudioPlaybackCapture`, not implemented. AirPlay and
-  DLNA playback of the live page stream are untested (Chromecast verified). The live playlist
-  keeps a rolling window of 16 segments (2 s each, ~30 s).
+- **Page cast** captures only the full-screen landscape page (preview bar and phone status bar
+  are hidden while casting). **Slides** mode is Chromecast only and shows still images: each
+  slide change loads a new PNG, so there can be a short gap between slides and there is no
+  animation (use **Video** for animated pages). Video mode outputs video only — page audio is
+  not captured on Android 8 (the test phone); Android 10+ could use `AudioPlaybackCapture`, not
+  implemented. AirPlay and DLNA are offered in Video mode only, and playback of the live page
+  stream over those protocols is untested (Chromecast verified). The live playlist keeps a
+  rolling window of 16 segments (2 s each, ~30 s). The preview loads a web page in the app's
+  WebView; a bare PDF link does not render there (Android WebView has no PDF viewer), so use a
+  slide deck or PDF shown by a web viewer.
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
   for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the
@@ -127,8 +137,8 @@ instead of AGP's built-in Kotlin).
 `testpages/` contains a small local server with generated media and realistic stream setups:
 plain MP4, multi-variant HLS, AES-128 HLS, fMP4 HLS, DASH, progressive audio (MP3 + M4A),
 audio-only HLS, click-to-play, Referer (hotlink) protection, query-token chains, no-CORS HLS,
-a blob/MSE page, iframe/relative/multi-media pages, a live clock slideshow page (for page
-casting), and a login-protected "VIP" page (demo / demo123).
+a blob/MSE page, iframe/relative/multi-media pages, a live clock slideshow page and a static
+5-slide page (for page casting), and a login-protected "VIP" page (demo / demo123).
 
 ```bash
 python3 testpages/server.py          # http://127.0.0.1:8099/ (needs ffmpeg on first run)
@@ -146,9 +156,9 @@ limitations); the `blob:` page is not castable and lists no streams.
 
 ## Roadmap
 
-- **Next: cast a web page as a video stream.** Capture the page on the phone, encode it on the
-  device, and serve it through the local proxy so dashboards, animated home pages, and slideshow
-  sites can run on a TV. The design notes are in `todo.md` (Phase 5). Not implemented yet.
+- **Next ideas:** show a local PDF as slides (page renderer in the app), and an off-screen
+  renderer that does not need the phone to stay on the page. Page casting (slides PNG and live
+  video) is done — see `todo.md` (Phase 5).
 
 ## Project layout
 

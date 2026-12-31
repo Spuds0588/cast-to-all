@@ -3,6 +3,69 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 13: Slide cast (PNG images) as the default page cast
+
+**User direction:** after the Session 12 video fix the user suggested sending PNG images
+instead of video if images are better supported: the main use case is presenting a slide deck
+or PDF on the TV, animated web pages are a nice-to-have.
+
+**Design decision:** Chromecast Default Media Receiver supports still images (PNG/JPEG/WebP/GIF)
+with `streamType NONE`. Each image is a separate `LOAD` (replace, not a seamless swap, so a
+short gap can appear on change) and image mode has no animation. Slides mode is now the default
+for Chromecast: no MediaProjection consent, one image LOAD per page change. The Session 12 live
+HLS pipeline stays as **Video** mode for animated pages; AirPlay/DLNA stay on Video mode (picking
+AirPlay/DLNA in Slides mode shows a hint and keeps the preview open). PDF note: the preview is an
+Android WebView, which does not render bare PDF files; web slide decks work.
+
+**Implementation:**
+- Preview bar: `Slides` / `Video` toggle (default `Slides`), title `Page · <host>`, content
+description `Cast page`; buttons Slides, Video, Cancel/Stop, Cast.
+- Slides pipeline: `MainActivity` snapshots the window with `PixelCopy` (API 26+, `View.draw`
+fallback on API 24/25) every 500 ms while casting; `PageSnapshotGate` sends a frame when it
+differs from the last sent frame by > 0.1% of pixels and the page has settled (two equal polls)
+or after 3 changing polls in a row (animated pages get low-rate frames); PNG encode on
+`Dispatchers.Default`; `PageCastController.publishImage()` publishes the PNG in an
+`ImageCastChannel` and loads `image/png` on the receiver. No MediaProjection / `PageCastService`.
+- Proxy: `/<token>/img/<id>/<gen>.png` (`ImageCastChannel`, unique URL per slide, older gens
+404, `Cache-Control: no-store`); `Session.imageUrl(id, gen)`; `createImageChannel` /
+`removeImageChannel`.
+- `CastMedia.isImage`; `GoogleCastBackend.loadMedia` uses `MediaInfo.STREAM_TYPE_NONE` and no
+metadata for images; load log adds `image=true`.
+- While casting slides `castHeartbeat` is `GONE` (no heartbeat animator), plus `pageCastBar` and
+system bars hidden, so the page fills 1280x720. Polling pauses in `onPause`, resumes in
+`onResume`; a `snapshotToken` discards callbacks/encodes from an ended session.
+- Tests: `PageSnapshotGateTest` (8), `ImageCastChannelTest` (2); `testpages/site/pages/slides.html`
+(5 static slides, Previous/Next buttons).
+
+**Verification (S7 edge, Basement TV only, logs only — camera off):**
+- Slides run of `slides.html`: `slide cast requested -> Basement TV`, `image channel created`,
+`slide cast channel ready`; `slide sent gen=1 bytes=19907` at +0.6 s, session connected,
+`load media mime=image/png image=true`, `image served id=... gen=1 len=19907` twice,
+`load accepted by receiver`, media status `state=5` (LOADING) then `state=3` (PAUSED, still
+image shown) with `pos=0 dur=0`.
+- Five slide changes (Next, Next, Next, Previous): `slide sent gen=2..5` each ~0.5–1 s after
+the tap (PNG 20–26 KB), each fetched twice (`image served gen=N len=...`) and `load accepted
+by receiver`; Previous returned the same bytes as the earlier slide (`gen=5` 26442 = `gen=3`);
+no sends while the page was static; 0 warnings, 0 image misses, 0 snapshot failures.
+- UI during cast: overlay and WebView `[0,0][1280,720]` (no `pageCastBar`, no heartbeat, no
+status bar). Back: `page cast stopped`, `stop casting`, `image channel removed id=... gen=5`,
+`session ending`, `session ended error=2161`, `page preview closed`; portrait rotation 0,
+status "Page cast stopped.", 0 active app notifications.
+- Video smoke test in the same build: `Video` toggle → picker → consent START NOW →
+`page cast requested 1280x720 dpi=320 -> Basement TV`, `encoder started ... fps=30`, live channel
+created, receiver fetched segments (state=4 → state=2 PLAYING); Back: `page cast stopped`,
+`segmenter finished segments=6 dropped=0`, `live channel removed`, `page preview closed`,
+portrait 0, status "Page cast stopped.".
+- Not viewed: TV picture itself (camera off), so image fit and any gap between slide loads on
+the TV are not visually confirmed. DMR reported the still image as PAUSED (state=3), pos 0.
+
+**Checks:** 73 unit tests pass, `assembleDebug` OK, `lintDebug` 0 errors / 21 warnings (2 new
+UseKtx style suggestions from the snapshot code).
+
+**Cleanup:** cast stopped, app force-stopped, test server stopped (port 8099 closed), adb reverse
+removed, `stay_on_while_plugged_in` restored to 0, `user_rotation` 0, temporary files removed,
+Emby pid 6477 alive.
+
 ## 2026-12-31 — Session 12: Page cast smoothness + page-only capture (phone fix)
 
 **User feedback:** the page-cast stream had "a lot of stopping and starting, not smooth" and

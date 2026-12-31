@@ -257,23 +257,47 @@
     ~652,1112 on 720x1280).
 - Do not log artwork bytes or cookies. `AppLog` summary only.
 
-## 3e. Page as Video & Audio-Only HLS Wrapper (Phase 5, verified)
+## 3e. Page Cast (Slides PNG + Live Video) & Audio-Only HLS Wrapper (Phase 5, verified)
 
-- **Flow:** top-bar `Cast page as video` opens a fullscreen landscape overlay (`pageCastOverlay`
-  in `activity_main.xml`: preview WebView, `pageCastBar` with title + Cancel/Stop + Cast,
-  `castHeartbeat` view whose colour animator (200 ms reverse) keeps frames flowing). Cast ->
-  `DevicePickerSheet` (title `Page · <host>`) -> MediaProjection consent -> `PageCastController`
-  -> `PageCastEncoder` (H.264 Surface, 1280x720, 2 Mbps, 30 fps,
-  `KEY_REPEAT_PREVIOUS_FRAME_AFTER` so frames repeat on static pages, sync frame requested
-  `SYNC_LEAD_US = 120 ms` before each 2 s grid point on the encoder PTS timeline) ->
-  `LiveSegmenter` -> `TsMuxer` -> `LiveHlsChannel` served by `LocalHttpProxy`. While casting,
-  `pageCastBar` is `GONE` and system bars are re-hidden every 750 ms and on window focus
-  (`setPageCastSystemBarsHidden`), so the page fills the captured 1280x720 display; stop with
-  Back or Stop in the Cast notification.
+- **Flow:** top-bar `Cast page` opens a fullscreen landscape overlay (`pageCastOverlay` in
+  `activity_main.xml`: preview WebView, `pageCastBar` with title + `Slides`/`Video` toggle +
+  Cancel/Stop + Cast, `castHeartbeat` view whose colour animator (200 ms reverse) keeps frames
+  flowing in video mode). Cast -> `DevicePickerSheet` (title `Page · <host>`). Mode is chosen
+  before Cast (`pageCastMode`, default `Slides`; toggles are ignored while casting).
+  - **Slides (PNG, Chromecast only, default):** picker -> `PageCastController.requestImageStart`
+    -> `LocalHttpProxy.createImageChannel`; `MainActivity` snapshots the window with
+    `PixelCopy` (API 26+; `View.draw` into a software Canvas on API 24/25) every 500 ms while
+    casting (first capture 300 ms after start, paused in `onPause`, resumed in `onResume`).
+    `PageSnapshotGate` accepts a frame when it differs from the last sent frame by > 0.1% of
+    pixels and the page settled (two equal polls) or after 3 changing polls in a row (animated
+    pages get ~0.8 fps). The PNG is encoded on `Dispatchers.Default`, then
+    `publishImage()` stores it in an `ImageCastChannel` (new generation per slide) and calls
+    `castManager.cast` with `/<token>/img/<id>/<gen>.png`, `image/png`, `CastMedia.isImage`
+    (`MediaInfo.STREAM_TYPE_NONE`, no metadata). No MediaProjection consent / no
+    `PageCastService`. Picking AirPlay/DLNA in Slides mode shows `status_slides_needs_chromecast`
+    and keeps the preview open. A `snapshotToken` discards PixelCopy callbacks and encodes from
+    an ended session. Default Media Receiver reports a displayed still image as `state=3`
+    (PAUSED) with `pos=0 dur=0`; each slide is a replace `LOAD`, so a short gap is possible.
+  - **Video (live HLS, all protocols):** MediaProjection consent -> `PageCastController` ->
+    `PageCastEncoder` (H.264 Surface, 1280x720, 2 Mbps, 30 fps,
+    `KEY_REPEAT_PREVIOUS_FRAME_AFTER` so frames repeat on static pages, sync frame requested
+    `SYNC_LEAD_US = 120 ms` before each 2 s grid point on the encoder PTS timeline) ->
+    `LiveSegmenter` -> `TsMuxer` -> `LiveHlsChannel` served by `LocalHttpProxy`.
+  While casting, `pageCastBar` is `GONE` and system bars are re-hidden every 750 ms and on
+  window focus (`setPageCastSystemBarsHidden`), so the page fills 1280x720. `castHeartbeat` is
+  `GONE` while casting slides (WebView `[0,0][1280,720]`), visible in video mode. Stop with Back
+  or Stop in the Cast notification.
 - **API split:** API 29+ starts `PageCastService` (foreground service, `mediaProjection` type,
-  notification id 4202/channel `casting`); API 26 runs the session directly. `PageCastController`
-  watchdog (500 ms ticks, 25 s start timeout) matches the active cast by protocol + device id OR
-  name + title (route id from the picker differs from Cast SDK device id).
+  notification id 4202/channel `casting`); API 26 runs the session directly. Slides mode never
+  starts `PageCastService`. `PageCastController` watchdog (500 ms ticks, 25 s start timeout)
+  matches the active cast by protocol + device id OR name + title (route id from the picker
+  differs from Cast SDK device id).
+- **Slides image channel:** `ImageCastChannel` keeps only the newest PNG; `/<token>/img/<id>/
+  <gen>.png` returns it only for the current generation (`Cache-Control: no-store`), older
+  generations 404, unknown channels 404. Logs: `image channel created/removed`, `slide cast
+  requested`, `slide cast channel ready`, `slide sent gen=N bytes=B`, `load media ...
+  image=true`, proxy `image served id=.. gen=N len=B` / `image miss ...`. No screen capture in
+  this mode; PNG is 1280x720 (window size), ~20–30 KB for a slide page.
 - **Live HLS constraints (found on Basement TV, Chromecast Default Media Receiver = Shaka):**
   - Shaka anchors its live edge on the newest segment of the **first** playlist it parses and
     moves it with wall-clock time; with a 1-segment first answer it stalls after 1–2 segments
@@ -298,11 +322,13 @@
     `seq idx frames dur wall content keyOff bytes`.
 - **Stop semantics:** preview Cancel closes the overlay; Back (or the Cast notification Stop)
   while casting calls `pageCast.stop()` AND `castManager.stop()`; cleanup order on a background
-  thread: `segmenter.finish()` -> `encoder.release()` -> `removeLiveChannel` -> `onEnded` ->
-  `teardownPageCastPreview` (overlay GONE, system bars shown,
-  `requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` because Samsung persists the forced
-  landscape as system `user_rotation`). Logs: `page cast stopped`, `session ended error=2161`,
-  `segmenter finished ... dropped=0`, `live channel removed`, `page preview closed`.
+  thread: `segmenter.finish()` -> `encoder.release()` -> `removeLiveChannel` /
+  `removeImageChannel` -> `onEnded` -> `teardownPageCastPreview` (overlay GONE, system bars
+  shown, `requestedOrientation = SCREEN_ORIENTATION_PORTRAIT` because Samsung persists the
+  forced landscape as system `user_rotation`; slide polling stops, snapshot state reset).
+  Logs: `page cast stopped`, `session ended error=2161`, then `segmenter finished ...
+  dropped=0` + `live channel removed` (video) or `image channel removed id=... gen=N` (slides),
+  `page preview closed`.
 - **Audio-only HLS wrapper (`stream/AudioHlsWrapper`, `Adts`, `IconVideo`, `TsMuxer`):**
   `LocalHttpProxy.tryWrapPlaylist` wraps masters whose `CODECS` are all audio and media
   playlists whose first segment is `.aac` or probes as ADTS/TS audio (`audioProbeCache`); rejects
@@ -316,12 +342,16 @@
   Live audio-only HLS (NPR): master + `chunks.m3u8` wrapped, each 6 s chunk wrapped with 141
   audio frames / 31 video frames at 24 kHz, PLAYING `dur=-1` (verified by logs only; camera
   was off for that run).
-- **Not verified:** page cast over AirPlay/DLNA; page audio capture (video only; API 26 has no
-  AudioPlaybackCapture); API 29+ `PageCastService` on hardware; NPR live audio-only HLS TV
-  picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio HLS; TV picture
-  smoothness after the Session 12 fix (logs only, camera off).
-- Capture is page-only while casting: preview bar and system bars hidden (UI dump shows the
-  WebView at `[0,2][1280,720]`, no status bar).
+- **Not verified:** TV picture of slide cast (logs only, camera off: image fit and any gap
+  between slide loads); slide cast over AirPlay/DLNA (not offered: Slides mode needs Chromecast
+  and shows `status_slides_needs_chromecast` for other protocols); page audio capture (video
+  only; API 26 has no AudioPlaybackCapture); API 29+ `PageCastService` on hardware; NPR live
+  audio-only HLS TV picture (logs only, camera off) and AirPlay/DLNA playback of wrapped audio
+  HLS; TV picture smoothness after the Session 12 video fix (logs only, camera off).
+- Capture is page-only while casting: preview bar and system bars hidden; `castHeartbeat` is
+  also `GONE` in Slides mode (UI dump: WebView `[0,0][1280,720]`; video mode `[0,2][1280,720]`).
+- PDF note: the preview is an Android WebView, which does not render bare PDF files; slide
+  decks / PDFs must be shown by a web page (web viewer). No PDF renderer in the app.
 
 ## 4. Logging & Diagnostics Rules
 

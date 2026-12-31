@@ -51,6 +51,7 @@ import java.util.concurrent.TimeUnit
  *  - GET/HEAD /<token>/wrap?u=<encoded>     -> audio-only HLS playlist wrapped for an icon video track
  *  - GET/HEAD /<token>/wraps?u=..&d=..&k=.. -> wrapped audio segment (AAC + still H.264 icon frames)
  *  - GET/HEAD /<token>/live/<id>/...        -> page-cast live HLS playlist and segments (in memory)
+ *  - GET/HEAD /<token>/img/<id>/<gen>.png   -> page-cast slide images (in memory)
  *  - OPTIONS (any route under the token)    -> CORS preflight
  */
 class LocalHttpProxy(private val context: Context) {
@@ -63,6 +64,7 @@ class LocalHttpProxy(private val context: Context) {
         fun wrapSegmentUrl(segUrl: String, durationMs: Long, key: String): String =
             "$baseUrl/wraps?u=${encodeQueryValue(segUrl)}&d=$durationMs&k=${encodeQueryValue(key)}"
         fun liveUrl(id: String): String = "$baseUrl/live/$id/index.m3u8"
+        fun imageUrl(id: String, generation: Int): String = "$baseUrl/img/$id/$generation.png"
         val artworkUrl: String get() = "$baseUrl/art"
     }
 
@@ -71,6 +73,7 @@ class LocalHttpProxy(private val context: Context) {
     private val random = SecureRandom()
 
     private val liveChannels = ConcurrentHashMap<String, LiveHlsChannel>()
+    private val imageChannels = ConcurrentHashMap<String, ImageCastChannel>()
     private val wrapLock = Any()
     private val wrapCache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
@@ -164,6 +167,7 @@ class LocalHttpProxy(private val context: Context) {
         serverSocket = null
         liveChannels.values.forEach { it.finish() }
         liveChannels.clear()
+        imageChannels.clear()
         synchronized(wrapLock) {
             wrapCache.clear()
             wrapPts.clear()
@@ -187,6 +191,23 @@ class LocalHttpProxy(private val context: Context) {
         val channel = liveChannels.remove(id) ?: return
         channel.finish()
         AppLog.i("Proxy", "live channel removed id=$id")
+    }
+
+    /** Creates an in-memory slide image channel for a page cast (requires an active proxy session). */
+    fun createImageChannel(): ImageCastChannel? {
+        if (session == null) return null
+        val bytes = ByteArray(6)
+        random.nextBytes(bytes)
+        val id = bytes.joinToString("") { "%02x".format(it) }
+        val channel = ImageCastChannel(id)
+        imageChannels[id] = channel
+        AppLog.i("Proxy", "image channel created id=$id")
+        return channel
+    }
+
+    fun removeImageChannel(id: String) {
+        val channel = imageChannels.remove(id) ?: return
+        AppLog.i("Proxy", "image channel removed id=$id gen=${channel.currentGeneration}")
     }
 
     private suspend fun acceptLoop(socket: ServerSocket, active: Session) {
@@ -307,6 +328,8 @@ class LocalHttpProxy(private val context: Context) {
                     val route = path.substring(prefix.length)
                     if (route.startsWith("live/")) {
                         handleLive(output, route.substring(5), headOnly)
+                    } else if (route.startsWith("img/")) {
+                        handleImage(output, route.substring(4), headOnly)
                     } else {
                         writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
                     }
@@ -612,6 +635,32 @@ class LocalHttpProxy(private val context: Context) {
         }
         AppLog.w("Proxy", "live request unknown file id=$id file=$file")
         writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
+    }
+
+    // ---------------------------------------------------------------- page-cast slide images
+
+    private fun handleImage(output: OutputStream, rest: String, headOnly: Boolean) {
+        val slash = rest.indexOf('/')
+        if (slash <= 0 || !rest.endsWith(".png")) {
+            writeBytes(output, 404, "Not Found", "text/plain", "Not found".toByteArray(), headOnly)
+            return
+        }
+        val id = rest.substring(0, slash)
+        val gen = rest.substring(slash + 1, rest.length - 4).toIntOrNull()
+        val channel = imageChannels[id]
+        if (channel == null) {
+            AppLog.w("Proxy", "image request for unknown channel id=$id")
+            writeBytes(output, 404, "Not Found", "text/plain", "No image channel".toByteArray(), headOnly)
+            return
+        }
+        val data = if (gen != null) channel.image(gen) else null
+        if (data == null) {
+            AppLog.w("Proxy", "image miss id=$id gen=${gen ?: "?"} current=${channel.currentGeneration}")
+            writeBytes(output, 404, "Not Found", "text/plain", "No such image".toByteArray(), headOnly)
+            return
+        }
+        AppLog.d("Proxy", "image served id=$id gen=$gen len=${data.size}")
+        writeBytes(output, 200, "OK", "image/png", data, headOnly, mapOf("Cache-Control" to "no-store"))
     }
 
     // ---------------------------------------------------------------- upstream helpers (wrap route)

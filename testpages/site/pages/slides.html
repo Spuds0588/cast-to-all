@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page Cast Slides — Cast to All</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; color: #111; font-family: sans-serif; overflow: hidden; }
+  #slide { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; }
+  #num { font-size: 22vw; font-weight: 800; line-height: 1; }
+  #sub { font-size: 4vw; }
+  .nav { position: absolute; bottom: 0; height: 14vh; width: 50%; border: 0; margin: 0; font-size: 4vh; font-family: sans-serif; background: #111; color: #fff; }
+  #prev { left: 0; }
+  #next { left: 50%; }
+  .nav:active { background: #555; }
+</style>
+</head>
+<body>
+<div id="slide">
+  <div id="num">1</div>
+  <div id="sub">Slide One</div>
+</div>
+<button class="nav" id="prev">Previous</button>
+<button class="nav" id="next">Next</button>
+<script>
+  var slides = [
+    { name: 'One', bg: '#ffffff', fg: '#111111' },
+    { name: 'Two', bg: '#111111', fg: '#ffffff' },
+    { name: 'Three', bg: '#1b3a5c', fg: '#ffffff' },
+    { name: 'Four', bg: '#f2c200', fg: '#111111' },
+    { name: 'Five', bg: '#0f2a1f', fg: '#ffffff' }
+  ];
+  var current = 0;
+  function show() {
+    var s = slides[current];
+    document.body.style.background = s.bg;
+    document.getElementById('slide').style.color = s.fg;
+    document.getElementById('num').textContent = String(current + 1);
+    document.getElementById('sub').textContent = s.name + ' — slide ' + (current + 1) + ' of ' + slides.length;
+  }
+  document.getElementById('prev').onclick = function () {
+    current = (current + slides.length - 1) % slides.length;
+    show();
+  };
+  document.getElementById('next').onclick = function () {
+    current = (current + 1) % slides.length;
+    show();
+  };
+  show();
+</script>
+</body>
+</html>

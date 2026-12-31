@@ -45,7 +45,8 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/dash.html` | MPEG-DASH `.mpd` manifest (Chromecast Default Media Receiver rejects it: IDLE error 4; DLNA untested) |
 | `/pages/audio.html` | Two progressive audio streams (M4A + MP3); audio icon + generated artwork |
 | `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments); the proxy wraps it with an icon video track |
-| `/pages/slideshow.html` | Live clock/colour page with no media streams (for **Cast page as video**) |
+| `/pages/slideshow.html` | Live clock/colour page with no media streams (for page cast **Video** mode) |
+| `/pages/slides.html` | Static 5-slide page with Previous/Next buttons (for page cast **Slides** mode) |
 | `/pages/click-to-play.html` | Media loads only after clicking Play (auto-click) |
 | `/pages/hotlink.html` | HLS requires a `Referer` from this page (else 403) |
 | `/pages/token.html` | HLS requires `?token=SECRET123` on manifest and every child URL |
@@ -101,17 +102,38 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 
 ## Page cast test (phone)
 
+### Slides (PNG images, default)
+
+1. Share `http://127.0.0.1:8099/pages/slides.html`. The page has no media streams; it shows
+   slide 1 of 5 with **Previous** / **Next** buttons.
+2. Tap **Cast page** in the top bar. A landscape preview overlay opens with the page, the
+   **Slides** / **Video** mode toggle (Slides selected), **Cancel** and **Cast**.
+3. Tap **Cast**, pick a Chromecast. No screen-capture consent dialog appears.
+4. After a few seconds the TV shows the page. Expected logs: `slide cast requested`,
+   `image channel created`, `slide cast channel ready`, `slide sent gen=1 bytes=...`,
+   `load media mime=image/png image=true`, `image served id=... gen=1 len=...` (twice),
+   `load accepted by receiver`, media status `state=5` then `state=3` (PAUSED, image shown).
+   While casting the phone shows only the page: the preview bar, heartbeat and status bar are
+   hidden (WebView `[0,0][1280,720]`).
+5. Tap **Next** on the phone: within about a second the logs show `slide sent gen=2`, session
+   reuse, `load accepted by receiver`, and the proxy serves `gen=2`. No `slide sent` lines
+   appear while the page is unchanged.
+6. Tap **Back** (or **Stop** in the Cast notification): logs show `page cast stopped`,
+   `image channel removed id=... gen=N`, `session ended error=2161`, `page preview closed`;
+   the overlay closes, the phone returns to portrait and the status reads "Page cast stopped.".
+
+### Video (live HLS)
+
 1. Share `http://127.0.0.1:8099/pages/slideshow.html`. The page has no media streams; it shows a
    clock, colour and frame counter that change twice per second.
-2. Tap **Cast page as video** in the top bar. A landscape preview overlay opens with the page,
-   plus **Cancel** and **Cast**.
-3. Tap **Cast**, pick a Chromecast, then accept the system screen-capture consent dialog.
-4. After a few seconds the TV shows the page as live video (the clock advances). While casting
-   the phone shows only the page: the preview bar and status bar are hidden. Expected logs:
-   `live channel created`, `segment seq=0 ... dur=2000ms wall=... content=... keyOff=...`,
-   `live playlist ... first=0`, repeated `live segment ... seq=N`, `load accepted by receiver`,
-   `progress pos=... rate=1.0 ...`.
-5. Tap **Back** (or **Stop** in the Cast notification): logs show `page cast stopped`,
+2. Tap **Cast page** in the top bar. In the preview bar tap **Video**, then **Cast**, pick a
+   Chromecast, then accept the system screen-capture consent dialog.
+3. After a few seconds the TV shows the page as live video (the clock advances). While casting
+   the phone shows only the page. Expected logs: `page cast requested ...`,
+   `encoder started ... fps=30`, `live channel created`, `segment seq=0 ... dur=2000ms wall=...
+   content=... keyOff=...`, `live playlist ... first=0`, repeated `live segment ... seq=N`,
+   `load accepted by receiver`, `progress pos=... rate=1.0 ...`.
+4. Tap **Back** (or **Stop** in the Cast notification): logs show `page cast stopped`,
    `session ended error=2161`, `segmenter finished ... dropped=0`, `live channel removed`,
    `page preview closed`; the overlay closes, the phone returns to portrait and the status reads
    "Page cast stopped.".

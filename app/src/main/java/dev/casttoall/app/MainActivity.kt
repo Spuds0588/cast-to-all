@@ -12,15 +12,20 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.KeyEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -59,6 +64,8 @@ import dev.casttoall.app.cast.CastProtocol
 import dev.casttoall.app.cast.PlaybackStatus
 import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
+import dev.casttoall.app.pagecast.PageCastMode
+import dev.casttoall.app.pagecast.PageSnapshotGate
 import dev.casttoall.app.databinding.DialogSignInBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.sniffer.MediaCandidate
@@ -69,7 +76,10 @@ import dev.casttoall.app.util.AppLog
 import dev.casttoall.app.util.DetectedMedia
 import dev.casttoall.app.util.MediaKind
 import dev.casttoall.app.util.MediaUrlMatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Locale
 
@@ -88,6 +98,17 @@ class MainActivity : AppCompatActivity() {
     private var pendingPageCastProtocol: CastProtocol? = null
     private var pendingPageCastDevice: CastDevice? = null
     private var pendingPageCastTitle: String? = null
+    private var pageCastMode = PageCastMode.SLIDES
+    private var slidesCasting = false
+    private var snapshotToken = 0
+    private val snapshotHandler = Handler(Looper.getMainLooper())
+    private val snapshotGate = PageSnapshotGate()
+    private var snapshotBitmap: Bitmap? = null
+    private var snapshotPixels: IntArray? = null
+    private var snapshotPixelsSize = 0
+    private var snapshotInFlight = false
+    private var imageEncoding = false
+    private var pendingSlide: Bitmap? = null
     private var heartbeatAnimator: ValueAnimator? = null
     private val rehideBarsRunnable = object : Runnable {
         override fun run() {
@@ -170,9 +191,16 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         binding.snifferWebView.onResume()
+        if (slidesCasting && app.pageCast.running.value &&
+            binding.pageCastOverlay.visibility == View.VISIBLE
+        ) {
+            snapshotHandler.removeCallbacks(snapshotRunnable)
+            snapshotHandler.postDelayed(snapshotRunnable, SLIDES_POLL_MS)
+        }
     }
 
     override fun onPause() {
+        pauseSlideCapture()
         binding.snifferWebView.onPause()
         super.onPause()
     }
@@ -196,6 +224,7 @@ class MainActivity : AppCompatActivity() {
         secretDialog?.dismiss()
         secretDialog = null
         stopHeartbeat()
+        stopSlideCapture()
         if (app.pageCast.running.value) app.pageCast.stop()
         app.pageCast.onEnded = null
         binding.pageWebView.stopLoading()
@@ -230,6 +259,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.pageCastCastButton.setOnClickListener { startPageCastFlow() }
+        binding.pageCastSlidesButton.setOnClickListener { setPageCastMode(PageCastMode.SLIDES) }
+        binding.pageCastVideoButton.setOnClickListener { setPageCastMode(PageCastMode.VIDEO) }
+        setPageCastMode(PageCastMode.SLIDES)
+    }
+
+    private fun setPageCastMode(mode: PageCastMode) {
+        if (app.pageCast.running.value) return
+        pageCastMode = mode
+        styleToggle(binding.pageCastSlidesButton, mode == PageCastMode.SLIDES)
+        styleToggle(binding.pageCastVideoButton, mode == PageCastMode.VIDEO)
     }
 
     private fun setupIngress() {
@@ -869,12 +908,25 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val mediaTitle = getString(R.string.page_cast_media_title, hostOf(url))
+        val mode = pageCastMode
         val sheet = DevicePickerSheet(
             activity = this,
             castManager = app.castManager,
             mediaTitle = mediaTitle,
             scope = lifecycleScope,
             onPick = pick@{ protocol, device ->
+                if (mode == PageCastMode.SLIDES) {
+                    if (protocol != CastProtocol.GOOGLE_CAST) {
+                        AppLog.i("PageCast", "slides need Chromecast; picked ${protocol.label} ${device.name}")
+                        setStatus(getString(R.string.status_slides_needs_chromecast))
+                        return@pick
+                    }
+                    requestNotificationPermissionIfNeeded()
+                    app.pageCast.requestImageStart(protocol, device, mediaTitle)
+                    updatePageCastUi(casting = true)
+                    startSlideCapture()
+                    return@pick
+                }
                 val manager = getSystemService(MediaProjectionManager::class.java)
                 if (manager == null) {
                     setStatus(getString(R.string.status_page_cast_failed))
@@ -948,6 +1000,7 @@ class MainActivity : AppCompatActivity() {
     private fun teardownPageCastPreview() {
         binding.root.removeCallbacks(rehideBarsRunnable)
         stopHeartbeat()
+        stopSlideCapture()
         pageCastBackCallback.isEnabled = false
         binding.pageCastOverlay.visibility = View.GONE
         binding.pageWebView.stopLoading()
@@ -968,12 +1021,149 @@ class MainActivity : AppCompatActivity() {
         binding.pageCastCastButton.visibility = if (casting) View.GONE else View.VISIBLE
         binding.pageCastCancelButton.text = getString(if (casting) R.string.action_stop else R.string.action_cancel)
         binding.root.removeCallbacks(rehideBarsRunnable)
+        val videoCasting = casting && pageCastMode == PageCastMode.VIDEO
+        // The heartbeat view keeps frames flowing to the H.264 encoder. Slides need no heartbeat
+        // and take the whole window as the page area.
+        binding.castHeartbeat.visibility = if (casting && !videoCasting) View.GONE else View.VISIBLE
         if (casting) {
             setPageCastSystemBarsHidden(true)
             binding.root.postDelayed(rehideBarsRunnable, IMMERSIVE_REHIDE_MS)
-            startHeartbeat()
+            if (videoCasting) startHeartbeat() else stopHeartbeat()
         } else {
             stopHeartbeat()
+        }
+    }
+
+    // ---------------------------------------------------------------- page slides (PNG)
+
+    private val snapshotRunnable = object : Runnable {
+        override fun run() {
+            if (!slidesCasting || !app.pageCast.running.value ||
+                binding.pageCastOverlay.visibility != View.VISIBLE
+            ) {
+                return
+            }
+            captureSlide()
+            snapshotHandler.postDelayed(this, SLIDES_POLL_MS)
+        }
+    }
+
+    private fun startSlideCapture() {
+        snapshotToken++
+        slidesCasting = true
+        imageEncoding = false
+        pendingSlide = null
+        snapshotInFlight = false
+        snapshotGate.reset()
+        snapshotHandler.removeCallbacks(snapshotRunnable)
+        snapshotHandler.postDelayed(snapshotRunnable, SLIDES_FIRST_DELAY_MS)
+    }
+
+    /** Stops polling but keeps the session state (activity paused: the TV keeps the last slide). */
+    private fun pauseSlideCapture() {
+        snapshotHandler.removeCallbacks(snapshotRunnable)
+    }
+
+    private fun stopSlideCapture() {
+        snapshotToken++
+        slidesCasting = false
+        imageEncoding = false
+        pendingSlide = null
+        snapshotInFlight = false
+        snapshotHandler.removeCallbacks(snapshotRunnable)
+        snapshotGate.reset()
+        snapshotBitmap = null
+        snapshotPixels = null
+        snapshotPixelsSize = 0
+    }
+
+    private fun captureSlide() {
+        if (snapshotInFlight) return
+        val decor = window.decorView
+        val width = decor.width
+        val height = decor.height
+        if (width <= 0 || height <= 0) return
+        var bitmap = snapshotBitmap
+        if (bitmap == null || bitmap.width != width || bitmap.height != height) {
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            snapshotBitmap = bitmap
+        }
+        val target = bitmap
+        val token = snapshotToken
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            // PixelCopy from a Window is API 26+; older devices draw the view tree into the bitmap.
+            window.decorView.draw(Canvas(target))
+            onSnapshotCaptured(target)
+            return
+        }
+        snapshotInFlight = true
+        PixelCopy.request(
+            window,
+            target,
+            { result ->
+                if (token != snapshotToken) return@request
+                snapshotInFlight = false
+                if (result != PixelCopy.SUCCESS) {
+                    AppLog.w("PageCast", "slide snapshot failed code=$result")
+                    return@request
+                }
+                onSnapshotCaptured(target)
+            },
+            snapshotHandler,
+        )
+    }
+
+    private fun onSnapshotCaptured(bitmap: Bitmap) {
+        val width = bitmap.width
+        val height = bitmap.height
+        val count = width * height
+        var pixels = snapshotPixels
+        if (pixels == null || snapshotPixelsSize != count) {
+            pixels = IntArray(count)
+            snapshotPixels = pixels
+            snapshotPixelsSize = count
+        }
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        if (!snapshotGate.onFrame(pixels, width, height)) return
+        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        if (copy == null) {
+            AppLog.w("PageCast", "slide copy failed")
+            snapshotGate.forgetSent()
+            return
+        }
+        if (imageEncoding) {
+            pendingSlide = copy
+        } else {
+            imageEncoding = true
+            encodeSlide(copy, snapshotToken)
+        }
+    }
+
+    private fun encodeSlide(bitmap: Bitmap, token: Int) {
+        app.appScope.launch(Dispatchers.Default) {
+            val out = ByteArrayOutputStream()
+            val ok = runCatching { bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }.getOrDefault(false)
+            val png = if (ok) out.toByteArray() else null
+            withContext(Dispatchers.Main) {
+                if (token != snapshotToken) return@withContext
+                imageEncoding = false
+                if (png != null && slidesCasting && app.pageCast.running.value) {
+                    if (app.pageCast.publishImage(png)) {
+                        AppLog.d("PageCast", "slide png bytes=${png.size}")
+                    } else {
+                        snapshotGate.forgetSent()
+                    }
+                } else if (png == null) {
+                    AppLog.w("PageCast", "slide encode failed")
+                    snapshotGate.forgetSent()
+                }
+                val next = pendingSlide
+                pendingSlide = null
+                if (next != null && slidesCasting && app.pageCast.running.value) {
+                    imageEncoding = true
+                    encodeSlide(next, token)
+                }
+            }
         }
     }
 
@@ -1080,5 +1270,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val IMMERSIVE_REHIDE_MS = 750L
+        private const val SLIDES_POLL_MS = 500L
+        private const val SLIDES_FIRST_DELAY_MS = 300L
     }
 }
