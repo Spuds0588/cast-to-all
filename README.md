@@ -34,11 +34,15 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 - **Local file casting** — Serves local video or audio files over Wi-Fi with HTTP Range support.
 - **Audio casting** — Stream or local audio (MP3, M4A/AAC, OGG, FLAC, WAV, audio-only HLS).
   Audio streams show a white headphones icon on a black square in the stream list. On the TV,
-  Cast, AirPlay, and DLNA receivers get artwork generated on the phone: a black screen with the
-  same white audio icon, served by the local proxy at `/<token>/art` (no bundled image files).
+  Cast, AirPlay, and DLNA receivers get artwork generated on the phone. For web audio, the app
+  looks up the source page's favicon or social logo (`apple-touch-icon`/`icon` links, then
+  `og:image`/`twitter:image`, then `/favicon.ico`; SVG icons skipped) and renders it on a
+  black 640x640 square with a white tile behind dark/transparent logos. It is served by the
+  local proxy at `/<token>/art/<id>`. If no usable icon is found, or for local files, artwork
+  falls back to the same black square with the white headphones icon at `/<token>/art`.
   For **audio-only HLS** (which Chromecast would show as a black screen), the proxy wraps each
-  segment in a video track with the same still headphones icon, so the TV shows the icon while
-  the audio plays.
+  segment in a video track with the source logo (or the headphones fallback), so the TV shows
+  it while the audio plays.
 - **Cast to several displays at once** — On **Cast options**, tap any number of Chromecast and
   DLNA displays (the list shows check marks and a **Cast to N displays** button), then cast one
   stream to all of them. **Whole web page** and **Slides or PDF** pickers also accept several
@@ -180,10 +184,15 @@ on one display, or **Test image to all** / **Warning to all** for every display 
   warning image says "this Wi-Fi network" (Android 8.0 reads the name without that permission).
 - HLS/DASH segments (`.ts`, `.m4s`) are not listed as streams; the playlist manifests are.
 - **Audio-only HLS** is wrapped on the proxy: each audio segment is muxed with a still H.264
-  video track (black screen, white headphones icon) and served as MPEG-TS, so Chromecast shows
-  the icon while the audio plays (verified on a Chromecast TV). Wrapping is skipped when the
-  playlist uses encryption, `EXT-X-MAP`, byte ranges or discontinuities. Progressive audio
-  streams (MP3, M4A, AAC, OGG, FLAC, WAV) and local audio files keep using the artwork image.
+  video track (black screen with the source site's favicon/logo for web audio, or the white
+  headphones fallback) and served as MPEG-TS, so Chromecast shows it while the audio plays
+  (verified on a Chromecast TV). Wrapping is skipped when the playlist uses encryption,
+  `EXT-X-MAP`, byte ranges or discontinuities. Progressive audio streams (MP3, M4A, AAC, OGG,
+  FLAC, WAV) and local audio files use the artwork image.
+- **Source artwork lookup** fetches the source page and its icon with short timeouts. Pages
+  that block non-browser requests, icons that are SVG-only, or a direct stream URL with no
+  `/favicon.ico` fall back to the white headphones artwork. Only PNG/JPEG/WebP and basic ICO
+  icons are decoded; social images (`og:image`/`twitter:image`) are used when icon links fail.
 - **Live/endless streams** (for example NPR's Icecast MP3/AAC streams and its live HLS stream)
   work through the proxy: they play with no total duration and a moving position, and stop
   works. Live progressive streams show the headphones artwork; audio-only live HLS playlists
@@ -214,9 +223,12 @@ on one display, or **Test image to all** / **Warning to all** for every display 
   Chromecast (verified with logs); AirPlay and DLNA screen share are untested. The phone's status
   bar shows the sharing notification; stop from there while another app is on screen.
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
-  progressive audio (M4A, MP3, local MP3): the artwork appears within about a second and stays
-  for the whole cast. AirPlay (media3 artwork metadata) and DLNA (`upnp:albumArtURI`) send the
-  same artwork, but visual confirmation needs a real AirPlay or DLNA receiver.
+  progressive audio (M4A, MP3, local MP3) showing the headphones artwork, and on Basement TV
+  for source favicon artwork (page icon, `favicon.ico`, and audio-only HLS wrapper frames;
+  the served PNGs and a decoded wrapper frame were viewed; the TV screen itself was not
+  photographed in that check). AirPlay (media3 artwork metadata) and DLNA
+  (`upnp:albumArtURI`) send the same artwork, but visual confirmation needs a real AirPlay or
+  DLNA receiver.
 
 ## Build from source
 
@@ -251,6 +263,9 @@ See [testpages/README.md](testpages/README.md) for the page list and the login t
 The phone's proxy reaches the test server through the USB tunnel, so a Chromecast only needs
 to reach the phone on the LAN.
 
+The audio test pages link a small orange test favicon (`/favicon.png`), and `/favicon.ico` is
+served for direct-link fallback tests, so source artwork can be checked without external sites.
+
 On a Chromecast (camera + logs), every video test page plays through the proxy: simple MP4,
 HLS, AES-128, fMP4, relative, iframe, multi-media, click-to-play, hotlink, token, no-CORS,
 and the login-protected VIP HLS and MP4 after sign-in. DASH is the exception (see Known
@@ -275,7 +290,7 @@ app/src/main/java/dev/casttoall/app/
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
   live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet
-  util/                  AppLog, NetworkUtils, MediaTypes (matcher/MIME helpers)
+  util/                  AppLog, NetworkUtils, MediaTypes, AudioArtwork, PageIcons, SourceArtwork
 app/src/main/assets/   odp-engine.js + odp_viewer.html (OpenDocument-Engine-Suite, MIT), logo-LICENSE.txt
 branding/               Original broadcast-tower SVG and logo attribution (not in the APK)
 

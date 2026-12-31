@@ -43,8 +43,8 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/relative.html` | Relative media/playlist paths |
 | `/pages/iframe.html` | Media inside an iframe |
 | `/pages/dash.html` | MPEG-DASH `.mpd` manifest (Chromecast Default Media Receiver rejects it: IDLE error 4; DLNA untested) |
-| `/pages/audio.html` | Two progressive audio streams (M4A + MP3); audio icon + generated artwork |
-| `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments); the proxy wraps it with an icon video track |
+| `/pages/audio.html` | Two progressive audio streams (M4A + MP3); links an orange `/favicon.png` for source artwork |
+| `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments); links `/favicon.png`; proxy wraps it with a logo video track |
 | `/pages/slideshow.html` | Live clock/colour page with no media streams (animated page for screen share tests) |
 | `/pages/slides.html` | Static 5-slide page, swipe left/right only (no buttons; for page cast slides) |
 | `/pages/click-to-play.html` | Media loads only after clicking Play (auto-click) |
@@ -66,6 +66,9 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 - **Hotlink:** `/hls/hotlink/*` requires `Referer` containing `/pages/hotlink.html`.
 - **Token:** `/hls/token/*` requires `?token=SECRET123`; playlists rewrite child URIs to keep
   the token in the query string.
+- **Test favicon:** `/favicon.png` is a 96x96 orange rounded-square logo (linked by
+  `audio.html` and `audio-hls.html`); `/favicon.ico` is a 32x32 BMP-style ICO used for
+  direct-link origin fallback tests (no page link).
 - **Generated media:** `media/sample.mp4`, `media/audio.m4a`, `media/audio.mp3`,
   `media/hls/master.m3u8` + `high/` + `low/`, `media/hls/audio/` (audio-only HLS),
   `media/hls/enc/` (AES-128 + `enc.key`), `media/hls/fmp4/`, `media/dash/`.
@@ -86,20 +89,29 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 
 ## Audio test (phone)
 
-1. Share `http://127.0.0.1:8099/pages/audio.html`; expect two **Audio** candidates (M4A, MP3)
-   with a headphones icon on a black square.
-2. Cast one with **Proxy** to a Chromecast. The TV shows a black screen with a white audio
-   icon: the receiver fetches artwork from `http://<phone-ip>:<port>/<token>/art`, which is
-   generated on the phone (no external image). Logs show `stream 200 ... audio.m4a` (or `.mp3`).
+1. Share `http://127.0.0.1:8099/pages/audio.html`; expect two **Audio** candidates (M4A, MP3).
+   The stream list still shows the white headphones icon; the cast artwork uses the page's
+   orange test favicon.
+2. Cast one with **Proxy** to a Chromecast. The receiver fetches
+   `http://<phone-ip>:<port>/<token>/art/<id>`; logs show `Cast: source artwork 127.0.0.1
+   96x96 from 127.0.0.1 bytes=...` and `Proxy: served source artwork id=... len=...` twice.
+   Fetch the PNG from that URL: it is a 640x640 black square with the orange logo centered
+   (white tile behind dark/transparent logos), not the white headphones. If the source has
+   no usable favicon, logs show `Cast: source artwork none for ...` and the receiver fetches
+   `/art` (`served audio artwork len=10403`, headphones fallback).
 3. Local audio: copy `testpages/media/audio.mp3` (or `.m4a`) to the phone, choose **Local
-   file** on the start screen, pick it, and cast it from **Cast options**. Local audio is
-   served by the proxy with the same generated artwork.
-4. `audio-hls.html` tests audio-only HLS: the proxy detects it is audio-only and serves a wrapped
-   playlist; each segment is the AAC audio muxed with a still H.264 video track (black screen,
-   white headphones icon). Logs show `audio HLS probe audioOnly=true`, `wrapped audio HLS
-   playlist`, and `wrapped audio segment audioFrames=... videoFrames=...`; the TV shows the icon.
-5. Artwork is also sent to AirPlay (media3 metadata `artworkData`) and DLNA
-   (`upnp:albumArtURI`); these need a real receiver for visual confirmation.
+   file** on the start screen, pick it, and cast it from **Cast options**. Local audio keeps
+   the headphones artwork served at `/<token>/art`.
+4. Direct link fallback: share `http://127.0.0.1:8099/media/audio.m4a` (no page icon link).
+   The app tries `/favicon.ico` on that origin, decodes the 32x32 test ICO, and logs `Cast:
+   source artwork 127.0.0.1 32x32 ...`; the artwork shows the orange logo.
+5. `audio-hls.html` tests audio-only HLS: the proxy detects it is audio-only and serves a wrapped
+   playlist carrying `&a=<artworkId>`. Each segment muxes AAC audio with a still H.264 video
+   track showing the page's orange logo (or headphones when no artwork). Logs show `audio HLS
+   probe audioOnly=true`, `wrapped audio HLS playlist`, and `wrapped audio segment ...
+   icon=source ... audioFrames=... videoFrames=...`; the TV shows the logo while audio plays.
+6. Artwork is also sent to AirPlay (media3 metadata `artworkData`, stored source PNG first) and
+   DLNA (`upnp:albumArtURI`); these need a real receiver for visual confirmation.
 
 ## Page cast test (phone)
 

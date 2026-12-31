@@ -371,6 +371,42 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 11 — Source favicon/social logo artwork for web audio (done, Session 23)
+
+- [x] **Page icon parser (`util/PageIcons.kt`, `PageIconsTest.kt`):** extracts `apple-touch-icon*`
+      links first, then `icon`/`shortcut icon` largest-first (skips SVG/data/blob), then
+      `og:image`/`og:image:url`/`og:image:secure_url`/`twitter:image`/`twitter:image:src`;
+      resolves relative/protocol-relative URLs against the page; 3 unit tests added.
+- [x] **Artwork loader/renderer (`util/SourceArtwork.kt`):** for non-local audio/HLS casts uses
+      `MediaCandidate.pageUrl` (else stream URL), fetches HTML and icons with short OkHttp
+      timeouts, decodes PNG/JPEG/WebP and basic ICO (PNG entries + uncompressed 32/24/8-bit BMP),
+      falls back to origin `/favicon.ico` then stream-origin `/favicon.ico`; renders 640x640 PNG
+      on black with a white rounded tile behind dark/transparent logos; caches by source URL;
+      logs host/dimensions/bytes only; returns null for headphones fallback.
+- [x] **Proxy and receiver wiring:** `LocalHttpProxy.putArtwork`/`artworkPng`,
+      `/<token>/art/<id>` route, `Session.artUrl`, `art=` on proxy URLs, `a=` on wrap/wraps URLs,
+      wrap cache keyed by artwork id; `IconVideo` per-artwork frame/YUV cache and 640x640
+      centered logo; `CastMedia.artworkId`; AirPlay uses stored PNG bytes before headphones;
+      `MainActivity.resolveForCast` picks source artwork for web audio/HLS and keeps `/art`
+      headphones for local files and fallback.
+- [x] **Test fixtures:** `testpages/site/favicon.png` (96x96 orange logo linked by `audio.html`
+      and `audio-hls.html`), `favicon.ico` (32x32 BMP ICO), routes `/favicon.png` and
+      `/favicon.ico`; testpages README updated.
+- [x] **Verified on S7 edge (Basement TV only, Session 23):** `audio.html` -> `audio.m4a` Proxy:
+      source artwork 96x96 -> 31129-byte PNG; Chromecast fetched `/art/<id>` twice, PLAYING;
+      fetched PNG viewed (orange logo on black, not headphones). `audio-hls.html` Proxy:
+      `icon=source` wrapped segments, PLAYING; wrapped segment decoded with ffmpeg, frame viewed
+      (orange logo centered on 1280x720 black). Direct audio link to test origin `/favicon.ico`:
+      32x32 ICO decoded -> 45296-byte PNG viewed, served twice, PLAYING. Direct audio link to a
+      temporary server with no favicon: `source artwork none`, fallback `/art` served
+      (`served audio artwork len=10403`), PLAYING. Cleanup: stay_on 0, rotation 0, no adb
+      reverse, temp servers/files removed, Emby pid unchanged.
+- [x] **Checks:** 81 unit tests pass, `assembleDebug` OK, lint 0 errors / 22 warnings.
+- [ ] **Not verified:** AirPlay/DLNA visual display of source artwork (no receivers); white tile
+      behind dark/transparent logo on a TV; local audio file cast after this change (fallback
+      path tested with the no-favicon URL); `og:image`/`twitter:image` fetched from a live page
+      (parser unit test only).
+
 ## Phase 10 — Startup network check & warning footer removal (done, Session 22)
 
 - [x] **Warning footer removed:** `WarningImage.png` no longer draws the small gray `Cast to

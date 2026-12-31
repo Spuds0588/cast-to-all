@@ -46,8 +46,10 @@ data class CastMedia(
     val title: String,
     val isHls: Boolean,
     val isDash: Boolean,
-    /** Artwork URL (audio casts): proxy-served black square with the white audio icon. */
+    /** Artwork URL (audio casts): proxy-served logo or the headphones artwork. */
     val artworkUrl: String? = null,
+    /** Stored source artwork id (favicon/social logo) served at /<token>/art/<id>. */
+    val artworkId: String? = null,
     /** Still image (page-cast slide): the receiver loads it with stream type NONE. */
     val isImage: Boolean = false,
 ) {

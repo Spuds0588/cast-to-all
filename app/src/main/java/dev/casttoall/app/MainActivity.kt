@@ -90,6 +90,7 @@ import dev.casttoall.app.util.DetectedMedia
 import dev.casttoall.app.util.MediaKind
 import dev.casttoall.app.util.MediaUrlMatcher
 import dev.casttoall.app.util.NetworkUtils
+import dev.casttoall.app.util.SourceArtwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1344,6 +1345,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val rawUrl = candidate.url ?: return null
+        val wantsArt = wantsArtwork(candidate.kind)
         if (candidate.proxied) {
             val session = app.localHttpProxy.ensureStarted()
             if (session == null) {
@@ -1352,32 +1354,48 @@ class MainActivity : AppCompatActivity() {
             }
             app.localHttpProxy.setProfile(freshHeaders(candidate), hostOrNull(rawUrl))
             setStatus(getString(R.string.status_proxy_profile, session.lanIp))
+            val artId = if (wantsArt) sourceArtworkId(candidate) else null
             return CastMedia(
-                url = session.proxyUrl(rawUrl),
+                url = session.proxyUrl(rawUrl, artId),
                 mimeType = candidate.mimeType,
                 title = candidate.title,
                 isHls = candidate.isHls,
                 isDash = candidate.isDash,
-                artworkUrl = if (wantsArtwork(candidate.kind)) session.artworkUrl else null,
+                artworkUrl = artworkUrlFor(session, artId, wantsArt),
+                artworkId = artId,
             )
         }
-        // Direct audio/HLS still gets artwork: start the proxy only to host the generated icon.
-        val artworkUrl = if (wantsArtwork(candidate.kind)) {
-            app.localHttpProxy.ensureStarted()?.artworkUrl
-        } else {
-            null
-        }
+        // Direct audio/HLS still gets artwork: start the proxy only to host the artwork.
+        val session = if (wantsArt) app.localHttpProxy.ensureStarted() else null
+        val artId = if (wantsArt) sourceArtworkId(candidate) else null
         return CastMedia(
             url = rawUrl,
             mimeType = candidate.mimeType,
             title = candidate.title,
             isHls = candidate.isHls,
             isDash = candidate.isDash,
-            artworkUrl = artworkUrl,
+            artworkUrl = if (session != null) artworkUrlFor(session, artId, wantsArt) else null,
+            artworkId = artId,
         )
     }
 
-    /** Audio cards and HLS streams carry the generated artwork (HLS can be audio-only). */
+    /** Web audio gets its site favicon/social logo when found; local audio keeps headphones. */
+    private suspend fun sourceArtworkId(candidate: MediaCandidate): String? {
+        val png = SourceArtwork.png(this, candidate) ?: return null
+        return app.localHttpProxy.putArtwork(png)
+    }
+
+    private fun artworkUrlFor(
+        session: dev.casttoall.app.proxy.LocalHttpProxy.Session,
+        artId: String?,
+        wantsArt: Boolean,
+    ): String? = when {
+        artId != null -> session.artUrl(artId)
+        wantsArt -> session.artworkUrl
+        else -> null
+    }
+
+    /** Audio cards and HLS streams carry artwork (HLS can be audio-only). */
     private fun wantsArtwork(kind: MediaKind): Boolean = kind == MediaKind.AUDIO || kind == MediaKind.HLS
 
     private fun openExternal(candidate: MediaCandidate) {

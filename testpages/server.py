@@ -365,6 +365,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/style.css":
             self.serve_file(SITE / "style.css", cors=False, head_only=head_only)
             return
+        if path in ("/favicon.png", "/favicon.ico"):
+            self.serve_file(SITE / path.lstrip("/"), cors=False, head_only=head_only)
+            return
         if path == "/login":
             next_url = (query.get("next") or ["/pages/vip.html"])[0]
             if not next_url.startswith("/") or next_url.startswith("//"):

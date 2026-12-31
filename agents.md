@@ -208,11 +208,32 @@
   `item_candidate.xml` (GONE for non-audio).
 - `util/AudioArtwork.png(context)` renders a 640x640 PNG on the device (black canvas + white
   headphones vector at 380dp centered), cached per process. No image asset files.
-- `LocalHttpProxy` route `/<token>/art` returns the PNG (token required, CORS, `Cache-Control:
-  public, max-age=86400`, logs `served audio artwork len=N` at debug). `Session.artworkUrl`.
-- `CastMedia` has `artworkUrl: String? = null` and `isAudio` (mime starts with `audio/`).
-  `resolveForCast` passes the proxy art URL for local and proxied audio; for Direct audio it
-  calls `ensureStarted()` only to host the art (null if no LAN IP; cast still works).
+- `LocalHttpProxy` route `/<token>/art` returns the default headphones PNG (token required,
+  CORS, `Cache-Control: public, max-age=86400`, logs `served audio artwork len=N` at debug).
+  `Session.artworkUrl`.
+- **Source artwork (`util/PageIcons`, `util/SourceArtwork`, Session 23):** for non-local audio
+  and HLS casts, `MainActivity.sourceArtworkId` resolves `candidate.pageUrl` (else the stream
+  URL). `SourceArtwork.png(context, candidate)` fetches the page HTML on an IO dispatcher
+  (OkHttp, 2 s connect / 3 s read / 5 s call timeout), parses links with `PageIcons` (pure
+  parser: `apple-touch-icon*` first, then `icon`/`shortcut icon` largest-first, skips SVG/
+  data/blob, then `og:image`/`twitter:image`; relative URLs resolved against final page URL),
+  tries origin `/favicon.ico`, then the stream origin's `/favicon.ico` if different. Decodes
+  PNG/JPEG/WebP via BitmapFactory and basic ICO (PNG entries plus uncompressed 32/24/8-bit
+  BMP DIB), renders 640x640 PNG on black (logo area 440 px; white rounded tile behind dark or
+  mostly transparent logos), caches up to 12 PNGs by source URL. Logs host, dimensions and
+  byte count only. Returns null when nothing usable is found (caller keeps headphones).
+- `LocalHttpProxy.putArtwork(png)` stores up to 16 PNGs keyed by a random 16-hex id;
+  `/<token>/art/<id>` serves it (404 unknown; logs `served source artwork id=.. len=..`), with
+  `Session.artUrl(id)`. `CastMedia.artworkId: String?` carries the id. AirPlay
+  `setArtworkData` uses `artworkPng(id)` when present, else `AudioArtwork.png(app)`. The proxy
+  URL carries `&art=<id>`; rewritten audio-only HLS URLs carry `&a=<id>` so wrapped segments
+  and masters keep the source artwork. `IconVideo` caches YUV/frames per artwork id
+  (`encodeFrames(context, count, artworkId, artworkPng)`) and centers the 640x640 artwork on
+  the 1280x720 frame; fallback headphones when no id/PNG.
+- `CastMedia` has `artworkUrl: String? = null`, `artworkId: String? = null`, and `isAudio`.
+  `resolveForCast` passes `session.artUrl(id)` when source artwork exists, else
+  `session.artworkUrl` for local/fallback audio; for Direct audio/HLS it calls
+  `ensureStarted()` only to host the artwork (null if no LAN IP; cast still works).
 - Receivers:
   - Google Cast: `MediaMetadata()` + `KEY_TITLE` + `WebImage(Uri.parse(artUrl))`. Cast SDK
     23.0.0 does NOT expose `MediaMetadata.METADATA_TYPE_*` constants (compile error); default
@@ -432,13 +453,16 @@
 - **Audio-only HLS wrapper (`stream/AudioHlsWrapper`, `Adts`, `IconVideo`, `TsMuxer`):**
   `LocalHttpProxy.tryWrapPlaylist` wraps masters whose `CODECS` are all audio and media
   playlists whose first segment is `.aac` or probes as ADTS/TS audio (`audioProbeCache`); rejects
-  KEY/MAP/BYTERANGE/DISCONTINUITY. Wrapped playlist segments -> `/<token>/wraps?u=..&d=..&k=..`;
+  KEY/MAP/BYTERANGE/DISCONTINUITY. Wrapped playlist segments ->
+  `/<token>/wraps?u=..&d=..&k=..` plus `&a=<artworkId>` for the source logo (Session 23);
   each wrapped segment fetches the source (bounded `MAX_WRAP_SOURCE_BYTES`), skips leading
   ID3v2 tags (`Adts.skipId3v2`; NPR live chunks start with two ID3v2.4 timestamp tags before
   ADTS), extracts ADTS AAC, encodes still icon frames (`IconVideo`: 1280x720 H.264, 5 fps,
-  360 px white `ic_audio` on black, cached per frame count), muxes with `TsMuxer` and chains
-  PTS per playlist key via `wrapPts`. Verified on Basement TV: icon visible on black,
-  86–87 audio frames / 10–11 video frames per 2 s segment, position reached 80.8 s of 90 s.
+  360 px white `ic_audio` on black, or centered 640x640 source artwork; cached per artwork id
+  and frame count), muxes with `TsMuxer` and chains PTS per playlist key via `wrapPts`.
+  Wrap cache keys include the artwork id; log line includes `icon=source|headphones`.
+  Verified on Basement TV: icon visible on black, 86–87 audio frames / 10–11 video frames per
+  2 s segment, position reached 80.8 s of 90 s.
   Live audio-only HLS (NPR): master + `chunks.m3u8` wrapped, each 6 s chunk wrapped with 141
   audio frames / 31 video frames at 24 kHz, PLAYING `dur=-1` (verified by logs only; camera
   was off for that run).
@@ -906,12 +930,55 @@
   clearing the message when a display appears after the 4 s timeout (code path only); warning
   image sent to multiple displays after footer removal (single Basement TV checked).
 
+## 3k. Source Artwork for Web Audio (Session 23, verified)
+
+- **What it does:** web audio (progressive and audio-only HLS) now shows the source site's
+  favicon/social logo on the TV instead of the headphones logo; local audio and sources with
+  no usable icon keep the headphones fallback.
+- **Files:** `util/PageIcons.kt` (HTML link/meta parser + ordering, pure), `util/SourceArtwork.kt`
+  (fetch page/icons, decode PNG/JPEG/WebP + basic ICO, render 640x640 black artwork PNG,
+  white tile for dark/transparent logos, cache), `PageIconsTest.kt` (3 tests); changes in
+  `LocalHttpProxy` (`putArtwork`, `artworkPng`, `/art/<id>`, `art`/`a` URL params, wrap cache
+  keys), `IconVideo` (per-artwork YUV/frame cache), `CastModels.CastMedia.artworkId`,
+  `AirPlayBackend` (stored artwork bytes first), `MainActivity.resolveForCast` +
+  `sourceArtworkId`/`artworkUrlFor`.
+- **Test pages:** `testpages/site/favicon.png` (96x96 orange test logo, linked from
+  `audio.html` and `audio-hls.html`), `favicon.ico` (32x32 BMP-style ICO), server routes
+  `/favicon.png` and `/favicon.ico` (not linked from `audio.html` so direct-link fallback tests
+  hit `/favicon.ico`).
+- **Verified on S7 edge (Basement TV only, Session 23):**
+  - `audio.html` -> `audio.m4a` via Proxy: `Cast: source artwork 127.0.0.1 96x96 from 127.0.0.1
+    bytes=31129`; Chromecast fetched `/art/<id>` twice (`served source artwork id=... len=31129`),
+    `PLAYING`. Fetched 640x640 PNG and viewed: orange rounded-square logo centered on black
+    (no headphones).
+  - `audio-hls.html` -> `index.m3u8` via Proxy: source artwork found, `icon=source` on wrapped
+    segments (86-87 audio frames / 10-11 video frames per segment), `PLAYING`. Fetched wrapped
+    playlist + first segment, decoded a video frame with ffmpeg and viewed: orange logo centered
+    on black 1280x720.
+  - Direct link to `audio.m4a` on the test server: page URL has no icon link, so origin
+    `/favicon.ico` was decoded (32x32 ICO -> 640x640 PNG 45296 bytes, viewed orange logo),
+    served twice, `PLAYING`.
+  - Direct link to `audio.m4a` on a second temporary server with no favicon: `Cast: source
+    artwork none for 127.0.0.1`, fallback `/art` served (`served audio artwork len=10403`),
+    `PLAYING`.
+  - Cleanup: `stay_on_while_plugged_in=0`, `user_rotation=0`, no `adb reverse`, app stopped,
+    temp servers/files removed, Emby server pid still running.
+- **Checks:** 81 unit tests pass, `assembleDebug` OK, lint 0 errors / 22 warnings (new
+  `UseKtx` warnings for `createBitmap`/`getPixel`).
+- **Not verified:** visual source artwork on AirPlay or DLNA (no receivers on LAN); white tile
+  behind a dark/transparent logo on a real TV (only opaque light logo tested; code path and
+  heuristic in place); local-file audio cast on the phone after this change (same headphones
+  fallback path as the no-favicon direct link, which was verified); `og:image`/`twitter:image`
+  fetched from a live page (parser unit test only); page fetch on sites that block non-browser
+  User-Agent (fallback headphones expected).
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
 - Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `CastV2`, `AirPlay`, `DLNA`, `PageCast`,
-  `ScreenShare`. Format: `CastToAll:<Module>`. Network check uses existing modules (`Cast` for
+  `ScreenShare`. Format: `CastToAll:<Module>`. Source artwork logs host names, dimensions, ids
+  and byte counts only (never page/icon query strings or tokens). Network check uses existing modules (`Cast` for
   rescan/status, `Ingress` for `wizard step=network`, `PageCast` for test/warning image logs);
   test/warning image logs include byte counts only, never image data or proxy tokens.
 - NEVER log raw cookies, `Authorization` headers, or PINs/passwords. Use

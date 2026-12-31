@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Audio-only HLS</title>
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -11,7 +12,8 @@
   <div class="topnav"><a href="/">← All test pages</a></div>
   <h1>Audio-only HLS</h1>
   <p>An HLS playlist whose segments contain only AAC audio. Expect one <b>HLS</b> candidate;
-  the proxy must rewrite the playlist and serve the audio-only segments.</p>
+  the proxy rewrites the playlist, wraps the audio-only segments, and should draw the orange
+  test favicon from this page as the video artwork instead of the white headphones icon.</p>
   <audio controls preload="metadata" src="/hls/audio/index.m3u8"></audio>
 </main>
 </body>

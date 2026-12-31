@@ -2,8 +2,11 @@ package dev.casttoall.app.stream
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -15,9 +18,10 @@ import dev.casttoall.app.util.AppLog
 import java.nio.ByteBuffer
 
 /**
- * Encodes still H.264 frames of a black screen with the white headphones icon. Used to wrap
- * audio-only HLS segments in a video track so Chromecast's Default Media Receiver shows the
- * icon instead of a black screen. Frames are cached per frame count.
+ * Encodes still H.264 frames of a black screen with the white headphones icon, or with a cast's
+ * source artwork (site favicon/logo) when one is supplied. Used to wrap audio-only HLS segments
+ * in a video track so Chromecast's Default Media Receiver shows the artwork instead of a black
+ * screen. Frames are cached per artwork id and frame count.
  */
 object IconVideo {
     const val WIDTH = 1280
@@ -26,22 +30,58 @@ object IconVideo {
     const val FRAME_INTERVAL_US = 1_000_000L / FPS
     private const val MIME = "video/avc"
     private const val ICON_SIZE = 360
-    private const val MAX_CACHED_FRAME_SETS = 4
+    private const val MAX_CACHED_FRAME_SETS = 8
+    private const val MAX_CACHED_ARTWORK_YUV = 6
     private const val ENCODE_DEADLINE_MS = 12_000L
 
     @Volatile
     private var cachedYuv: ByteArray? = null
 
-    private val cachedFrames = HashMap<Int, List<TsMuxer.VideoFrame>>()
+    private val customYuv = object : LinkedHashMap<String, ByteArray>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
+            size > MAX_CACHED_ARTWORK_YUV
+    }
+    private val cachedFrames = HashMap<String, List<TsMuxer.VideoFrame>>()
 
-    /** I420 frame of the icon artwork (Y plane, U plane, V plane), rendered once per process. */
-    fun yuv420(context: Context): ByteArray {
-        cachedYuv?.let { return it }
-        synchronized(this) {
+    /**
+     * I420 frame of the icon artwork (Y plane, U plane, V plane). With [artworkPng] the decoded
+     * 640x640 artwork is centered instead of the headphones icon; cached per [artworkId]. The
+     * default headphones frame is rendered once per process.
+     */
+    fun yuv420(context: Context, artworkId: String? = null, artworkPng: ByteArray? = null): ByteArray {
+        if (artworkId == null || artworkPng == null) {
             cachedYuv?.let { return it }
-            val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(Color.BLACK)
+            synchronized(this) {
+                cachedYuv?.let { return it }
+                val yuv = renderYuv(context, null)
+                cachedYuv = yuv
+                return yuv
+            }
+        }
+        synchronized(this) { customYuv[artworkId]?.let { return it } }
+        val yuv = renderYuv(context, artworkPng)
+        synchronized(this) {
+            if (customYuv.size >= MAX_CACHED_ARTWORK_YUV) customYuv.clear()
+            customYuv[artworkId] = yuv
+        }
+        return yuv
+    }
+
+    private fun renderYuv(context: Context, artworkPng: ByteArray?): ByteArray {
+        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.BLACK)
+        val artwork = artworkPng?.let {
+            runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull()
+        }
+        if (artwork != null) {
+            val size = 640f
+            val left = (WIDTH - size) / 2f
+            val top = (HEIGHT - size) / 2f
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(artwork, null, RectF(left, top, left + size, top + size), paint)
+            artwork.recycle()
+        } else {
             val icon = AppCompatResources.getDrawable(context.applicationContext, R.drawable.ic_audio)
             if (icon != null) {
                 val left = (WIDTH - ICON_SIZE) / 2
@@ -49,24 +89,29 @@ object IconVideo {
                 icon.setBounds(left, top, left + ICON_SIZE, top + ICON_SIZE)
                 icon.draw(canvas)
             }
-            val yuv = argbToYuv420(bitmap)
-            bitmap.recycle()
-            cachedYuv = yuv
-            return yuv
         }
+        val yuv = argbToYuv420(bitmap)
+        bitmap.recycle()
+        return yuv
     }
 
     /** Returns [count] still frames at [FPS] (PTS i * 200 ms), or null if encoding fails. */
-    fun encodeFrames(context: Context, count: Int): List<TsMuxer.VideoFrame>? {
+    fun encodeFrames(
+        context: Context,
+        count: Int,
+        artworkId: String? = null,
+        artworkPng: ByteArray? = null,
+    ): List<TsMuxer.VideoFrame>? {
         val n = count.coerceIn(1, 600)
+        val key = "${artworkId ?: "default"}:$n"
         synchronized(this) {
-            cachedFrames[n]?.let { return it }
+            cachedFrames[key]?.let { return it }
         }
-        val yuv = yuv420(context)
+        val yuv = yuv420(context, artworkId, artworkPng)
         val frames = encode(context, yuv, n) ?: return null
         synchronized(this) {
             if (cachedFrames.size >= MAX_CACHED_FRAME_SETS) cachedFrames.clear()
-            cachedFrames[n] = frames
+            cachedFrames[key] = frames
         }
         return frames
     }

@@ -3,6 +3,78 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 23: Source favicon/social logo artwork for web audio
+
+**User request:** when casting an audio stream from a web source, grab the favicon or social
+logo for that web source parent and show it on the display instead of the headphones logo.
+
+**Built:**
+- **`util/PageIcons.kt`:** pure HTML parser for icon and social image URLs, resolved against
+the page/base URL. Order: `apple-touch-icon*` (180 default), then `icon`/`shortcut icon`
+largest `sizes` first (32 default; `any` = 512), then `og:image`, `og:image:url`,
+`og:image:secure_url`, `twitter:image`, `twitter:image:src`. Skips `mask-icon`, SVG types/.
+svg paths, `data:`/`blob:`/`javascript:` and invalid hosts; decodes common `&amp;` entities;
+dedupes while keeping priority order. `PageIconsTest` (3 tests) covers ordering, relative and
+protocol-relative resolution, skips and dedupe.
+- **`util/SourceArtwork.kt`:** non-local audio/HLS source = `pageUrl` else stream URL. Fetches
+page HTML (OkHttp; 2 s connect / 3 s read / 5 s call timeout; skips image/audio/video
+content types), collects icons then origin `/favicon.ico` (plus stream-origin `/favicon.ico`
+if different), tries up to 6 candidates. Decodes PNG/JPEG/WebP with BitmapFactory
+(downsampled to <=512 px) and a minimal ICO decoder (PNG entries + uncompressed 32/24/8-bit
+BMP DIB); rejects images under 16 px. Renders a 640x640 PNG on black: 440 px logo area, or a
+white rounded 460 px tile with 348 px logo area when the icon is dark or mostly transparent.
+Caches up to 12 PNGs by source URL. Logs `Cast: source artwork <host> <w>x<h> from <host>
+bytes=N` or `source artwork none for <host>` (host/dimensions/bytes only, never URLs).
+- **`LocalHttpProxy`:** `putArtwork(png)` stores up to 16 PNGs under a random 16-hex id;
+`artworkPng(id)` reads it; `/<token>/art/<id>` serves PNG (404 unknown; log
+`served source artwork id=.. len=..`); `Session.artUrl(id)`. `proxyUrl(target, artworkId)`
+adds `&art=<id>`; `wrapUrl`/`wrapSegmentUrl` add `&a=<id>`; `handleProxy`/`tryWrapPlaylist`/
+`handleWrapPlaylist`/`handleWrappedSegment`/`buildWrappedSegment` pass the artwork id through;
+wrap cache keys are `<artworkId>|<segUrl>`; wrapped segment log adds `icon=source|headphones`.
+- **`IconVideo`:** `yuv420(context, artworkId, artworkPng)` / `encodeFrames(context, count,
+artworkId, artworkPng)` use a centered 640x640 decoded artwork frame when an id+PNG exist,
+else the existing 360 px headphones frame; custom YUV cached (up to 6) and frame sets keyed by
+`<artworkId>:<count>` (up to 8).
+- **Models/receivers/MainActivity:** `CastMedia.artworkId`; `AirPlayBackend` uses
+`app.localHttpProxy.artworkPng(media.artworkId)` before `AudioArtwork.png(app)`;
+`MainActivity.resolveForCast` resolves artwork via `sourceArtworkId(candidate)` and picks
+`session.artUrl(id)` or `session.artworkUrl` (`artworkUrlFor`). Local audio keeps headphones;
+`/art` stays the headphones fallback.
+- **Test fixtures:** generated `testpages/site/favicon.png` (96x96 orange rounded-square test
+logo with white ring/dot) and `favicon.ico` (32x32 32bpp BMP-style ICO); server routes
+`/favicon.png` and `/favicon.ico`; `audio.html` and `audio-hls.html` link `/favicon.png` and
+mention the expected logo.
+
+**Verified (S7 edge, Basement TV only):**
+- `audio.html` -> audio.m4a via Proxy: `Cast: source artwork 127.0.0.1 96x96 from 127.0.0.1
+bytes=31129`; CHROMECAST load media; `Proxy: served source artwork id=... len=31129` twice;
+`Basement TV status=PLAYING`. Fetched the 640x640 PNG and viewed it: orange logo centered on
+black (no headphones); stop clean (`castv2 stop all (1)`).
+- `audio-hls.html` -> index.m3u8 via Proxy: source artwork 96x96 found; wrapped segments
+`icon=source` (86-87 audio frames, 10-11 video frames per ~2 s), PLAYING. Fetched the
+rewritten playlist and first wrapped segment from the proxy, extracted a video frame with
+ffmpeg and viewed it: orange logo centered on black 1280x720.
+- Direct link to `audio.m4a` on the test server (no page icon link): origin `/favicon.ico`
+was decoded -> `Cast: source artwork 127.0.0.1 32x32 from 127.0.0.1 bytes=45296`; PNG viewed
+(upscaled 32 px ICO logo on black with slight pixelation); served twice; PLAYING.
+- Direct link to `audio.m4a` on a temporary second server without a favicon: `Cast: source
+artwork none for 127.0.0.1`; `Proxy: served audio artwork len=10403` twice (headphones
+fallback); PLAYING.
+- **Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug` -> BUILD SUCCESSFUL; 81
+unit tests (3 new `PageIconsTest`) pass; lint 0 errors / 22 warnings (2 new `UseKtx`
+warnings). Debug APK installed on S7 edge.
+- **Cleanup:** cast stopped, app force-stopped, `stay_on_while_plugged_in=0`, `user_rotation=0`,
+no `adb reverse` entries, temporary servers stopped and `/tmp` files removed; Emby server
+pid 6477 still running. (Note: stay_on read 3 before this session's cleanup and was set to 0
+per the cleanup rule.)
+
+**Not verified:** AirPlay/DLNA display of source artwork (no receivers); white tile behind a
+dark/transparent logo on a TV (only an opaque light logo was tested); a local audio-file cast
+on the phone after this change (the same headphones fallback route was tested via the
+no-favicon direct link); `og:image`/`twitter:image` fetched from a live page (parser unit test
+only); TV screen not photographed (served PNGs and decoded HLS frame viewed; Chromecast fetched
+the artwork twice and reported PLAYING).
+
 ## 2026-12-31 — Session 22: Warning footer removed + quick startup network check
 
 **User request:** remove the "Cast to All" name from the warning message image; on app open

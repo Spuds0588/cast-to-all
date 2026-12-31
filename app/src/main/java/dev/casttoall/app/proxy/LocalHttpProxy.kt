@@ -47,7 +47,8 @@ import java.util.concurrent.TimeUnit
  * path token. Routes:
  *  - GET/HEAD /<token>/proxy?url=<encoded>  -> OkHttp upstream with captured headers, CORS, HLS rewrite
  *  - GET/HEAD /<token>/local?uri=<encoded>  -> streams a content:// or file:// URI with Range support
- *  - GET/HEAD /<token>/art                  -> generated audio artwork PNG (black + white icon)
+ *  - GET/HEAD /<token>/art                  -> default audio artwork PNG (black + white headphones)
+ *  - GET/HEAD /<token>/art/<id>             -> source artwork PNG (site favicon/logo) for a cast
  *  - GET/HEAD /<token>/wrap?u=<encoded>     -> audio-only HLS playlist wrapped for an icon video track
  *  - GET/HEAD /<token>/wraps?u=..&d=..&k=.. -> wrapped audio segment (AAC + still H.264 icon frames)
  *  - GET/HEAD /<token>/live/<id>/...        -> live screen-share HLS playlist and segments (in memory)
@@ -58,14 +59,28 @@ class LocalHttpProxy(private val context: Context) {
 
     data class Session(val lanIp: String, val port: Int, val token: String) {
         val baseUrl: String get() = "http://$lanIp:$port/$token"
-        fun proxyUrl(target: String): String = "$baseUrl/proxy?url=${encodeQueryValue(target)}"
+        fun proxyUrl(target: String, artworkId: String? = null): String {
+            val base = "$baseUrl/proxy?url=${encodeQueryValue(target)}"
+            return if (artworkId.isNullOrBlank()) base else "$base&art=${encodeQueryValue(artworkId)}"
+        }
         fun localUrl(uri: String): String = "$baseUrl/local?uri=${encodeQueryValue(uri)}"
-        fun wrapUrl(target: String): String = "$baseUrl/wrap?u=${encodeQueryValue(target)}"
-        fun wrapSegmentUrl(segUrl: String, durationMs: Long, key: String): String =
-            "$baseUrl/wraps?u=${encodeQueryValue(segUrl)}&d=$durationMs&k=${encodeQueryValue(key)}"
+        fun wrapUrl(target: String, artworkId: String? = null): String {
+            val base = "$baseUrl/wrap?u=${encodeQueryValue(target)}"
+            return if (artworkId.isNullOrBlank()) base else "$base&a=${encodeQueryValue(artworkId)}"
+        }
+        fun wrapSegmentUrl(
+            segUrl: String,
+            durationMs: Long,
+            key: String,
+            artworkId: String? = null,
+        ): String {
+            val base = "$baseUrl/wraps?u=${encodeQueryValue(segUrl)}&d=$durationMs&k=${encodeQueryValue(key)}"
+            return if (artworkId.isNullOrBlank()) base else "$base&a=${encodeQueryValue(artworkId)}"
+        }
         fun liveUrl(id: String): String = "$baseUrl/live/$id/index.m3u8"
         fun imageUrl(id: String, generation: Int): String = "$baseUrl/img/$id/$generation.png"
         val artworkUrl: String get() = "$baseUrl/art"
+        fun artUrl(id: String): String = "$baseUrl/art/${encodeQueryValue(id)}"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -74,6 +89,11 @@ class LocalHttpProxy(private val context: Context) {
 
     private val liveChannels = ConcurrentHashMap<String, LiveHlsChannel>()
     private val imageChannels = ConcurrentHashMap<String, ImageCastChannel>()
+    private val artworkLock = Any()
+    private val artworkImages = object : LinkedHashMap<String, ByteArray>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
+            size > MAX_ARTWORK_IMAGES
+    }
     private val wrapLock = Any()
     private val wrapCache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
@@ -106,6 +126,27 @@ class LocalHttpProxy(private val context: Context) {
     private var cookieHost: String? = null
 
     fun currentSession(): Session? = session
+
+    /** Stores rendered source artwork PNG bytes and returns the random id used in /art/<id>. */
+    fun putArtwork(png: ByteArray): String {
+        val bytes = ByteArray(8)
+        random.nextBytes(bytes)
+        val id = buildString(bytes.size * 2) {
+            for (b in bytes) {
+                val value = b.toInt() and 0xFF
+                append(HEX[value ushr 4])
+                append(HEX[value and 0x0F])
+            }
+        }
+        synchronized(artworkLock) { artworkImages[id] = png }
+        return id
+    }
+
+    /** PNG bytes for a stored source artwork id, or null when the id is unknown. */
+    fun artworkPng(id: String?): ByteArray? {
+        if (id.isNullOrBlank()) return null
+        return synchronized(artworkLock) { artworkImages[id] }
+    }
 
     /**
      * Headers injected on upstream proxied requests. Only the four anti-hotlink headers are kept.
@@ -283,7 +324,8 @@ class LocalHttpProxy(private val context: Context) {
                     if (url.isNullOrBlank()) {
                         writeBytes(output, 400, "Bad Request", "text/plain", "Missing url".toByteArray(), headOnly)
                     } else {
-                        handleProxy(output, active, url, headers, headOnly)
+                        val artId = params["art"]?.takeIf { it.isNotBlank() }
+                        handleProxy(output, active, url, headers, headOnly, artId)
                     }
                 }
                 "local" -> {
@@ -312,7 +354,8 @@ class LocalHttpProxy(private val context: Context) {
                     if (target.isNullOrBlank()) {
                         writeBytes(output, 400, "Bad Request", "text/plain", "Missing url".toByteArray(), headOnly)
                     } else {
-                        handleWrapPlaylist(output, active, target, headOnly)
+                        val artId = params["a"]?.takeIf { it.isNotBlank() }
+                        handleWrapPlaylist(output, active, target, headOnly, artId)
                     }
                 }
                 "wraps" -> {
@@ -321,12 +364,22 @@ class LocalHttpProxy(private val context: Context) {
                         writeBytes(output, 400, "Bad Request", "text/plain", "Missing url".toByteArray(), headOnly)
                     } else {
                         val durationMs = params["d"]?.toLongOrNull() ?: 2000L
-                        handleWrappedSegment(output, segUrl, durationMs, params["k"] ?: segUrl, headOnly)
+                        val artId = params["a"]?.takeIf { it.isNotBlank() }
+                        handleWrappedSegment(
+                            output,
+                            segUrl,
+                            durationMs,
+                            params["k"] ?: segUrl,
+                            headOnly,
+                            artId,
+                        )
                     }
                 }
                 else -> {
                     val route = path.substring(prefix.length)
-                    if (route.startsWith("live/")) {
+                    if (route.startsWith("art/")) {
+                        handleArtwork(output, route.substring(4), headOnly)
+                    } else if (route.startsWith("live/")) {
                         handleLive(output, route.substring(5), headOnly)
                     } else if (route.startsWith("img/")) {
                         handleImage(output, route.substring(4), headOnly)
@@ -344,12 +397,32 @@ class LocalHttpProxy(private val context: Context) {
         }
     }
 
+    private fun handleArtwork(output: OutputStream, id: String, headOnly: Boolean) {
+        val art = artworkPng(id)
+        if (art == null) {
+            AppLog.w("Proxy", "artwork request for unknown id=$id")
+            writeBytes(output, 404, "Not Found", "text/plain", "No such artwork".toByteArray(), headOnly)
+            return
+        }
+        AppLog.d("Proxy", "served source artwork id=$id len=${art.size}")
+        writeBytes(
+            output,
+            200,
+            "OK",
+            "image/png",
+            art,
+            headOnly,
+            mapOf("Cache-Control" to "public, max-age=86400"),
+        )
+    }
+
     private fun handleProxy(
         output: OutputStream,
         active: Session,
         url: String,
         clientHeaders: Map<String, String>,
         headOnly: Boolean,
+        artworkId: String? = null,
     ) {
         val parsed = url.toHttpUrlOrNull()
         if (parsed == null) {
@@ -415,7 +488,7 @@ class LocalHttpProxy(private val context: Context) {
                     }
                     val playlistText = body.string()
                     val finalUrl = response.request.url.toString()
-                    val wrapped = tryWrapPlaylist(playlistText, finalUrl, active)
+                    val wrapped = tryWrapPlaylist(playlistText, finalUrl, active, artworkId)
                     if (wrapped != null) {
                         val bytes = wrapped.toByteArray(Charsets.UTF_8)
                         AppLog.d("Proxy", "wrapped audio HLS playlist (${bytes.size} bytes) ${AppLog.safeUrl(url)}")
@@ -470,15 +543,20 @@ class LocalHttpProxy(private val context: Context) {
      * Wraps an audio-only HLS playlist (master or media) so segments go through the wrap route
      * (AAC audio + still icon video track). Returns null to fall back to normal HLS rewriting.
      */
-    private fun tryWrapPlaylist(text: String, finalUrl: String, active: Session): String? {
+    private fun tryWrapPlaylist(
+        text: String,
+        finalUrl: String,
+        active: Session,
+        artworkId: String? = null,
+    ): String? {
         if (AudioHlsWrapper.isMasterPlaylist(text)) {
             if (!AudioHlsWrapper.masterIsAudioOnly(text)) return null
-            return HlsPlaylistRewriter.rewrite(text, finalUrl) { child -> active.wrapUrl(child) }
+            return HlsPlaylistRewriter.rewrite(text, finalUrl) { child -> active.wrapUrl(child, artworkId) }
         }
         val playlist = AudioHlsWrapper.parseMediaPlaylist(text, finalUrl) ?: return null
         if (!isAudioOnlySource(playlist)) return null
         return AudioHlsWrapper.wrappedPlaylist(playlist) { segment ->
-            active.wrapSegmentUrl(segment.url, segment.durationMs, finalUrl)
+            active.wrapSegmentUrl(segment.url, segment.durationMs, finalUrl, artworkId)
         }
     }
 
@@ -496,7 +574,13 @@ class LocalHttpProxy(private val context: Context) {
         return audioOnly
     }
 
-    private fun handleWrapPlaylist(output: OutputStream, active: Session, targetUrl: String, headOnly: Boolean) {
+    private fun handleWrapPlaylist(
+        output: OutputStream,
+        active: Session,
+        targetUrl: String,
+        headOnly: Boolean,
+        artworkId: String? = null,
+    ) {
         if (targetUrl.toHttpUrlOrNull() == null) {
             writeBytes(output, 400, "Bad Request", "text/plain", "Invalid url".toByteArray(), headOnly)
             return
@@ -507,7 +591,7 @@ class LocalHttpProxy(private val context: Context) {
             return
         }
         val (finalUrl, text) = fetched
-        val wrapped = tryWrapPlaylist(text, finalUrl, active)
+        val wrapped = tryWrapPlaylist(text, finalUrl, active, artworkId)
         val outputText = wrapped ?: HlsPlaylistRewriter.rewrite(text, finalUrl) { child -> active.proxyUrl(child) }
         val bytes = outputText.toByteArray(Charsets.UTF_8)
         if (wrapped != null) {
@@ -532,13 +616,15 @@ class LocalHttpProxy(private val context: Context) {
         durationMs: Long,
         keyUrl: String,
         headOnly: Boolean,
+        artworkId: String? = null,
     ) {
         if (segUrl.toHttpUrlOrNull() == null) {
             writeBytes(output, 400, "Bad Request", "text/plain", "Invalid url".toByteArray(), headOnly)
             return
         }
-        val cached = synchronized(wrapLock) { wrapCache[segUrl] }
-        val ts = cached ?: buildWrappedSegment(segUrl, durationMs, keyUrl)
+        val cacheKey = "${artworkId.orEmpty()}|$segUrl"
+        val cached = synchronized(wrapLock) { wrapCache[cacheKey] }
+        val ts = cached ?: buildWrappedSegment(segUrl, durationMs, keyUrl, artworkId)
         if (ts == null) {
             writeBytes(output, 502, "Bad Gateway", "text/plain", "Could not wrap audio segment".toByteArray(), headOnly)
             return
@@ -546,7 +632,12 @@ class LocalHttpProxy(private val context: Context) {
         writeBytes(output, 200, "OK", "video/mp2t", ts, headOnly, mapOf("Cache-Control" to "no-store"))
     }
 
-    private fun buildWrappedSegment(segUrl: String, durationMs: Long, keyUrl: String): ByteArray? {
+    private fun buildWrappedSegment(
+        segUrl: String,
+        durationMs: Long,
+        keyUrl: String,
+        artworkId: String? = null,
+    ): ByteArray? {
         val data = fetchUpstreamBytes(segUrl, MAX_WRAP_SOURCE_BYTES) ?: return null
         val audio = AudioHlsWrapper.extractAudio(data)
         if (audio == null) {
@@ -556,7 +647,8 @@ class LocalHttpProxy(private val context: Context) {
         val audioUs = audio.durationUs()
         val targetUs = maxOf(audioUs, durationMs * 1000L)
         val frameCount = ((targetUs + FRAME_INTERVAL_US - 1) / FRAME_INTERVAL_US).toInt().coerceIn(1, 600)
-        val video = IconVideo.encodeFrames(context, frameCount)
+        val artworkPng = artworkPng(artworkId)
+        val video = IconVideo.encodeFrames(context, frameCount, artworkId, artworkPng)
         if (video == null || video.isEmpty()) {
             AppLog.w("Proxy", "wrapped audio segment: icon video encode failed")
             return null
@@ -564,16 +656,18 @@ class LocalHttpProxy(private val context: Context) {
         val videoEndUs = video.last().ptsUs + FRAME_INTERVAL_US
         val spanUs = maxOf(audioUs, videoEndUs)
         val ts: ByteArray
+        val cacheKey = "${artworkId.orEmpty()}|$segUrl"
         synchronized(wrapLock) {
             val start = wrapPts[keyUrl] ?: WRAP_BASE_PTS_90K
             val audioFrames = audio.frames.map { TsMuxer.AudioFrame(it.data, it.samples) }
             ts = TsMuxer.muxSegment(start, video, audioFrames, audio.sampleRate)
             wrapPts[keyUrl] = start + spanUs * 9 / 100
-            wrapCache[segUrl] = ts
+            wrapCache[cacheKey] = ts
         }
         AppLog.d(
             "Proxy",
             "wrapped audio segment audioFrames=${audio.frames.size} videoFrames=${video.size} " +
+                "icon=${if (artworkPng != null) "source" else "headphones"} " +
                 "dur=${audioUs / 1000}ms sr=${audio.sampleRate} len=${ts.size} ${AppLog.safeUrl(segUrl)}",
         )
         return ts
@@ -971,6 +1065,8 @@ class LocalHttpProxy(private val context: Context) {
     }
 
     companion object {
+        private const val MAX_ARTWORK_IMAGES = 16
+        private const val HEX = "0123456789abcdef"
         private const val MAX_PLAYLIST_BYTES = 5L * 1024 * 1024
         private const val MAX_LINE_LENGTH = 16 * 1024
         private const val MAX_WRAP_SOURCE_BYTES = 16L * 1024 * 1024
