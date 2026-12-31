@@ -3,6 +3,69 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 26: Warning to all (and bail) / (keep connection) + stop broadcast
+
+**User request:** offer two warning-to-all options: **send warning message to all (and
+bail)** and **send warning message to all (keep connection)**; with the second, offer an
+option to stop the broadcast to all displays.
+
+**Built:**
+- **Action card (`activity_main.xml`):** replaced `networkWarningAllButton` with two
+  full-width outlined textStart buttons using `ic_warning`: `networkWarningAllBailButton`
+  (`Warning to all (and bail)`) and `networkWarningAllKeepButton` (`Warning to all (keep
+  connection)`). `networkTestAllButton` became a full-width textStart outlined button
+  (`ic_image`). Added `networkStopBroadcastButton` (`Stop broadcast to all displays`, white
+  `Primary.Small` with black `ic_stop`, initially `gone`) under the keep button.
+  `networkStopAllButton`/`networkBlockAllButton` stay as the icon-top tile row; divider and
+  `networkDisconnectButton` unchanged.
+- **MainActivity:** new `networkSendKeepAll` state. `sendWarningToAll(bail)` sets
+  `networkDisconnectSelected = bail`, restyles the toggle, and calls
+  `sendNetworkImage(devices, WARNING, disconnectOverride = bail, keepConnectionAll = !bail)`.
+  Toggle therefore mirrors the last warning-to-all choice and still governs Test image to
+  all and single-display sends. `sendNetworkImage` accepts `disconnectOverride` and
+  `keepConnectionAll`, checks the mode in the coroutine guard, and logs keep/disconnect
+  requests. `updateNetworkActionButtons` shows `networkStopBroadcastButton` only while
+  `networkSendKeepAll && networkSendKind != null` (disabled during the kill switch).
+  `clearNetworkSend` resets `networkSendKeepAll` and refreshes the buttons.
+- **Status / stop:** keep-all success shows `network_warning_kept` / `_many` ("Warning image
+  sent to N display(s). Connections are kept open. Tap Stop broadcast to all displays when
+  done."); partial/failed sends use the existing results. `stopKeptWarningBroadcast()` logs
+  `PageCast: warning image stop kept broadcast displays=N`, stops `pageCast` first so
+  `handlePageCastEnded` sets `network_warning_kept_stopped` ("Stopped the warning broadcast
+  on all displays.") and clears state, then calls `castManager.stop()`. If `pageCast` is not
+  running it still stops casts and sets the cleared/stopped status. Bottom Stop casting also
+  ends the kept warning through the page-cast watchdog and shows the same stopped message.
+  `runKillSwitch` clears the send and hides the stop button.
+- **Strings:** removed `network_warning_all`; added `network_warning_all_bail`,
+  `network_warning_all_keep`, `network_stop_broadcast_all`, `network_warning_kept`,
+  `network_warning_kept_many`, `network_warning_kept_stopped`.
+
+**Verified (S7 edge, debug APK):**
+- Card screenshot viewed: `ALL DISPLAYS`, Test image to all, Warning to all (and bail),
+  Warning to all (keep connection), Stop all casts, Block all displays, Disconnect after
+  sending all readable, single line, not clipped; Stop broadcast to all displays hidden
+  initially. Device list showed 2 displays (Basement TV, Guest Room TV).
+- A Basement-TV-only Warning tap (plus one rescan retry) was attempted for a safe regression
+  check. Both failed before connecting with `Warning image failed on Basement TV: Could not
+  find Basement TV on this network...`; logcat showed `CastV2: mDNS resolve failed <service>
+  code=3` for both Chromecast services and `no mDNS address for Basement TV` (Android NSD
+  resolve failure). Error-panel stop logged `Cast: castv2 stop all (1)`, clearing the failed
+  Basement TV session only. No image loaded; Guest Room TV got no command. The warning-to-all
+  buttons and Stop broadcast button were not tapped because they target every listed display
+  and Session 26 had no Guest Room TV permission.
+- **Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug` -> BUILD SUCCESSFUL; 82
+  tests, 0 failures; lint 0 errors / 23 warnings (`TooManyViews` remains).
+
+**Not verified:** runtime behavior of Warning to all (and bail), Warning to all (keep
+connection), and Stop broadcast to all displays on real TVs; kept confirmation/stopped status
+on screen; AirPlay/DLNA paths; other screen densities/font scales. A future device test of the
+all-to buttons needs the user's one-time permission to include Guest Room TV; the LAN mDNS
+resolve failure also needs to clear first.
+
+**Cleanup:** restored `stay_on_while_plugged_in=0` and `user_rotation=0`; no `adb reverse`
+added; app force-stopped; temp screenshots/dumps removed; Emby pid 6477 alive; port 8099 not
+started. No TV received a cast or stop command.
+
 ## 2026-12-31 — Session 25: All-displays action card, icons, Video/Audio intent split
 
 **User request:** (1) Move the action-to-all buttons to the top of Check this network and give

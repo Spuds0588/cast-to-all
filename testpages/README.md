@@ -204,9 +204,11 @@ start screen shows `No castable displays found on this network.` when no display
 1. Open Cast to All and tap **Check this network**. The summary shows the phone's Wi-Fi name
    and IPv4 address (or a not-on-Wi-Fi hint). When displays are found across Chromecast,
    AirPlay, and DLNA, an `ALL DISPLAYS` card at the top holds icon buttons **Test image to
-   all**, **Warning to all**, **Stop all casts**, **Block all displays**, and **Disconnect
-   after sending**. Below it are the scan status, device rows (each with icon **Test image**
-   and **Warning**), and **Scan again**. Logs: `Ingress: wizard step=network devices=N`.
+   all**, **Warning to all (and bail)**, **Warning to all (keep connection)**, **Stop all
+   casts**, **Block all displays**, and **Disconnect after sending**. A **Stop broadcast to
+   all displays** button appears in the card only while a kept warning broadcast is active.
+   Below it are the scan status, device rows (each with icon **Test image** and **Warning**),
+   and **Scan again**. Logs: `Ingress: wizard step=network devices=N`.
 2. Tap **Scan again**. Logs: `Cast: rescan discovery`; the device list updates when discovery
    finishes.
 3. Tap **Test image** on the test display row (**Basement TV**). Expected logs: `PageCast: test
@@ -232,13 +234,26 @@ start screen shows `No castable displays found on this network.` when no display
    unplugging the device until such updates are done.` Fetch
    the served PNG from the PC (`CastV2: load media ... url=http://<phone-ip>:<port>/...`) to
    check the layout, network name, and text.
-5. **Test image to all** / **Warning to all** send the same image to every display listed
-   (including every Chromecast and DLNA renderer; AirPlay uses the first only). With only one
-   display selected for tests, do not tap these buttons unless the other listed displays are
-   meant to receive the image. The logs show `Cast: cast request displays=N` and one `castv2
-   connect` per Chromecast.
-6. **Disconnect after sending:** tap the toggle before a Test image / Warning send (single or
-   to all). After every target confirms, logs show `PageCast: ... send-and-disconnect
+5. **Test image to all** and the two warning-to-all buttons send the same image to every
+   display listed (including every Chromecast and DLNA renderer; AirPlay uses the first only).
+   With only one display designated for tests, do not tap these buttons unless the other
+   listed displays are meant to receive the image. Logs show `Cast: cast request displays=N`
+   and one `castv2 connect` per Chromecast. The warning buttons work as follows:
+   - **Warning to all (and bail):** sets **Disconnect after sending** on and forces the bail
+     path. Logs: `PageCast: warning image disconnect after send requested displays=N`, then
+     the send-and-disconnect logs. The image stays on screen; connections close.
+   - **Warning to all (keep connection):** sets **Disconnect after sending** off and keeps
+     the connections. Logs: `PageCast: warning image keep connection requested displays=N`.
+     When all targets load, the status says `Warning image sent to N displays. Connections
+     are kept open. Tap Stop broadcast to all displays when done.` and **Stop broadcast to
+     all displays** appears in the card. Tap it to end the broadcast: logs `PageCast: warning
+     image stop kept broadcast displays=N`, `PageCast: warning image stopped (stopped)`, `Cast:
+     castv2 stop all (N)`, `CastV2: stop requested <ip>`, `Proxy: image channel removed`; UI
+     shows `Stopped the warning broadcast on all displays.` and the button hides. Bottom **Stop
+     casting** also ends the kept broadcast and shows the same stopped status.
+6. **Disconnect after sending:** the toggle controls **Test image to all** and single-display
+   Test image / Warning sends (tapping a warning-to-all button also moves it to match that
+   choice). After every target confirms, logs show `PageCast: ... send-and-disconnect
    confirmed=N failed=N` and `Cast: castv2 detach (N) without stop`; the image channel is
    removed 5 s later. UI shows `Sent to <name> and disconnected. The image stays on screen until
    replaced or restarted.` The receiver stays on the image (`PAUSED` in a CASTV2 status probe)
@@ -253,11 +268,12 @@ start screen shows `No castable displays found on this network.` when no display
    block <ip> apps=N blocked=true`; both TVs should show the blocked message and report
    `PAUSED` with that image as contentId. AirPlay targets report `AirPlay displays are not
    supported by Stop all casts.`
-8. Tap **Stop casting** in the bottom panel for a normal send. Expected logs: `PageCast:
-   warning image stopped (stopped)` or `test image stopped (stopped)`, `Proxy: image channel
-   removed`, `Cast: castv2 stop all (N)`, `CastV2: stop requested <ip>`; the UI shows `Warning
-   image stopped.` (or `Test image stopped.`). With Disconnect after sending, the status says it
-   was sent and disconnected instead; Stop all casts can clear the displays later.
+8. Tap **Stop casting** in the bottom panel for a normal (non-kept-all) send. Expected logs:
+   `PageCast: warning image stopped (stopped)` or `test image stopped (stopped)`, `Proxy:
+   image channel removed`, `Cast: castv2 stop all (N)`, `CastV2: stop requested <ip>`; the UI
+   shows `Warning image stopped.` (or `Test image stopped.`). With Disconnect after sending,
+   the status says it was sent and disconnected instead; Stop all casts can clear the displays
+   later. For a kept warning broadcast, see step 5's stop message.
 9. Optional failure check: if no displays appear, the panel explains that the phone and display
    must share Wi-Fi and that guest/hotel/conference Wi-Fi or a VPN can block discovery.
 

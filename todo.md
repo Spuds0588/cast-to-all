@@ -371,6 +371,35 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 14 — Warning to all: bail vs keep connection + stop broadcast (code done, Session 26)
+
+- [x] **Two warning-to-all options:** replaced single Warning to all with **Warning to all
+      (and bail)** (`networkWarningAllBailButton`) and **Warning to all (keep connection)**
+      (`networkWarningAllKeepButton`), both full-width outlined buttons with ic_warning.
+      Test image to all is also a full-width outlined row now. Stop all casts / Block all
+      displays remain the two icon-top tiles.
+- [x] **Bail:** `sendWarningToAll(bail=true)` sets Disconnect after sending on and forces
+      send-and-disconnect (existing detach flow; image stays up). **Keep:** sets the toggle off
+      and calls `sendNetworkImage(..., keepConnectionAll=true)`; success status says
+      connections are kept open and points to the stop button. The toggle also reflects the
+      last warning-to-all choice for Test image to all / single-display sends.
+- [x] **Stop broadcast:** contextual `networkStopBroadcastButton` (**Stop broadcast to all
+      displays**, white Primary.Small + black ic_stop) appears in the card while a kept
+      warning broadcast is active. It stops the page cast, stops active casts, hides itself,
+      and shows `Stopped the warning broadcast on all displays.`; logs `PageCast: warning
+      image stop kept broadcast displays=N`. Bottom Stop casting also ends the kept warning
+      with the same stopped message.
+- [x] **UI verified (S7 edge):** card shows both warning buttons and all labels fit; keep
+      and bail icons visible; Stop broadcast button hidden initially. Screenshot viewed.
+- [x] **Checks:** 82 unit tests pass, `assembleDebug` OK, lint 0 errors / 23 warnings.
+- [ ] **Not verified:** tap and end-to-end run of Warning to all (and bail), Warning to all
+      (keep connection), and Stop broadcast to all displays on the TVs. All-to buttons target
+      both Basement TV and Guest Room TV; no test-round permission was given for Guest Room TV
+      this session. The Basement-only warning cast attempt failed before connecting with
+      Android NSD `mDNS resolve failed ... code=3` (UI `Could not find Basement TV on this
+      network`), so no cast/image/stop path ran. Also untested: AirPlay/DLNA paths, other
+      densities/font scales.
+
 ## Phase 13 — All-displays action card, icons, Video/Audio intent split (done, Session 25)
 
 - [x] **Action card:** moved all-display buttons to the top of Check this network under the

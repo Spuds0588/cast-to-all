@@ -1147,6 +1147,59 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   shared ANY); click-to-play audio pages; other screen densities / font scales for the new
   icon rows and card; casting paths were not re-run because no cast code changed.
 
+## 3n. Warning to All: Bail vs Keep Connection + Stop Broadcast (Session 26)
+
+- **Action card (`activity_main.xml`):** the single `networkWarningAllButton` tile was replaced
+  by two full-width textStart outlined buttons with `ic_warning`: `networkWarningAllBailButton`
+  (`Warning to all (and bail)`) and `networkWarningAllKeepButton` (`Warning to all (keep
+  connection)`). `networkTestAllButton` is now also full-width textStart (`ic_image`). New
+  `networkStopBroadcastButton` (`Stop broadcast to all displays`, `Widget.CastToAll.Button.
+  Primary.Small`, white fill, `ic_stop` tinted black, initially `gone`) sits under the keep
+  button. `networkStopAllButton`/`networkBlockAllButton` stay as the 2-tile icon-top row;
+  divider + `networkDisconnectButton` unchanged. Card grows by about one row plus the stop
+  button when it appears; all labels fit on one line at 720x1280 (screenshot checked).
+- **MainActivity state:** `networkSendKeepAll` (false for all other sends).
+  `sendWarningToAll(bail)` sets `networkDisconnectSelected = bail` and restyles the toggle,
+  then calls `sendNetworkImage(devices, WARNING, disconnectOverride = bail,
+  keepConnectionAll = !bail)`. Thus the toggle shows the last warning-to-all choice and still
+  controls Test image to all and single-display Test image/Warning sends. `sendNetworkImage`
+  gained `disconnectOverride: Boolean?` and `keepConnectionAll: Boolean`; the coroutine guard
+  also checks keep/disconnect mode; logs `PageCast: <kind> keep connection requested
+  displays=N` or `<kind> disconnect after send requested displays=N`. `updateNetworkActionButtons`
+  shows `networkStopBroadcastButton` only when `networkSendKeepAll && networkSendKind != null`
+  and disables it during the kill switch; `clearNetworkSend` resets `networkSendKeepAll` and
+  refreshes the buttons.
+- **Status and stop flow:** keep-all success (`pending <= 0`, confirmed non-empty, no failures)
+  shows `network_warning_kept` / `network_warning_kept_many` ("Warning image sent to N
+  display(s). Connections are kept open. Tap Stop broadcast to all displays when done.");
+  partial/failed sends use the existing result messages and still keep the stop button if
+  connections remain. `stopKeptWarningBroadcast()` logs `PageCast: warning image stop kept
+  broadcast displays=N`, stops the page cast first (so `handlePageCastEnded` sets
+  `network_warning_kept_stopped` "Stopped the warning broadcast on all displays." and clears
+  state) then calls `castManager.stop()`. If `pageCast` is not running, it still calls
+  `castManager.stop()` and forces the cleared/stopped status. The bottom **Stop casting**
+  button also ends a kept warning via the page-cast watchdog and shows the same stopped
+  message. `runKillSwitch` clears the send and hides the stop button.
+- **Strings:** removed `network_warning_all`; added `network_warning_all_bail`,
+  `network_warning_all_keep`, `network_stop_broadcast_all`, `network_warning_kept`,
+  `network_warning_kept_many`, `network_warning_kept_stopped`.
+- **Verified (S7 edge, Session 26):** `testDebugUnitTest` 82 tests / 0 failures;
+  `assembleDebug` OK; `lintDebug` 0 errors / 23 warnings. Screenshot of Check this network
+  viewed: `ALL DISPLAYS`, Test image to all, Warning to all (and bail), Warning to all (keep
+  connection), Stop all casts, Block all displays, Disconnect after sending all readable and
+  not clipped; `Stop broadcast to all displays` stays hidden before a kept broadcast; list
+  shows 2 displays (Basement TV and Guest Room TV). A safe Basement-TV-only Warning tap
+  (plus one rescan retry) failed before any cast with `Could not find Basement TV on this
+  network`; logcat showed `CastV2: mDNS resolve failed <service> code=3` for both Chromecast
+  services and `no mDNS address for Basement TV` (Android NSD resolve failure). The error-panel
+  stop cleared the failed session (`castv2 stop all (1)`); no image was loaded on any TV and
+  Guest Room TV got no command.
+- **Not verified:** runtime of **Warning to all (and bail)**, **Warning to all (keep
+  connection)**, and **Stop broadcast to all displays** (not tapped: all-to buttons include
+  Guest Room TV, and the cast target rule allows Basement TV only without a new one-time
+  permission; the LAN mDNS resolve failure also blocked a Basement-only cast); kept success /
+  stopped status on screen; AirPlay/DLNA paths; other densities/font scales.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
@@ -1198,10 +1251,11 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
   - **CAST TARGET RULE: use only "Basement TV" (the primary test Chromecast) for all
     casting tests. Never cast to any other receiver (including other Chromecasts on the LAN)
     without asking the user first.** The network check list also shows other LAN displays
-    (e.g. Guest Room TV): never tap those rows; tap only Basement TV. Exception on record:
-    Session 21 had one-time user permission to include Guest Room TV for a single test round
-    (test image, test video, test audio); after that round the rule is Basement TV only unless
-    the user allows otherwise again.
+    (e.g. Guest Room TV): never tap those rows; tap only Basement TV. Exceptions on record:
+    Session 21 (test image, test video, test audio) and Session 24 (kill-switch checks) each
+    had one-time user permission to include Guest Room TV for that single test round; after
+    each round the rule returns to Basement TV only unless the user allows it again. Session
+    26 had no such permission, so warning-to-all buttons were not sent.
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
   (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Do not push, force-push, or
   rewrite history without the user's request; never commit `local.properties`, keystores,

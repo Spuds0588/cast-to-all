@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity() {
     private val networkSendFailed = LinkedHashMap<String, String>()
     private var networkDisconnectSelected = false
     private var networkSendDisconnect = false
+    private var networkSendKeepAll = false
     private var networkSendDetached = false
     private var networkSendAirplayKept = false
     private var suppressCastStoppedStatus = false
@@ -488,9 +489,9 @@ class MainActivity : AppCompatActivity() {
         binding.networkTestAllButton.setOnClickListener {
             sendNetworkImage(discoveryUi.devices, NetworkImageKind.TEST)
         }
-        binding.networkWarningAllButton.setOnClickListener {
-            sendNetworkImage(discoveryUi.devices, NetworkImageKind.WARNING)
-        }
+        binding.networkWarningAllBailButton.setOnClickListener { sendWarningToAll(bail = true) }
+        binding.networkWarningAllKeepButton.setOnClickListener { sendWarningToAll(bail = false) }
+        binding.networkStopBroadcastButton.setOnClickListener { stopKeptWarningBroadcast() }
         binding.networkDisconnectButton.setOnClickListener {
             networkDisconnectSelected = !networkDisconnectSelected
             styleToggle(binding.networkDisconnectButton, networkDisconnectSelected)
@@ -498,6 +499,19 @@ class MainActivity : AppCompatActivity() {
         styleToggle(binding.networkDisconnectButton, false)
         binding.networkStopAllButton.setOnClickListener { confirmKillSwitch(blockAll = false) }
         binding.networkBlockAllButton.setOnClickListener { confirmKillSwitch(blockAll = true) }
+    }
+
+    /** Warning to all: bail after sending, or keep the connections and offer a stop button. */
+    private fun sendWarningToAll(bail: Boolean) {
+        if (discoveryUi.devices.isEmpty()) return
+        networkDisconnectSelected = bail
+        styleToggle(binding.networkDisconnectButton, bail)
+        sendNetworkImage(
+            devices = discoveryUi.devices,
+            kind = NetworkImageKind.WARNING,
+            disconnectOverride = bail,
+            keepConnectionAll = !bail,
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -931,6 +945,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateNetworkActionButtons() {
+        val showStopBroadcast = networkSendKeepAll && networkSendKind != null
+        binding.networkStopBroadcastButton.visibility = if (showStopBroadcast) View.VISIBLE else View.GONE
+        binding.networkStopBroadcastButton.isEnabled = showStopBroadcast && !networkKillRunning
         binding.networkStopAllButton.isEnabled = !networkKillRunning
         binding.networkBlockAllButton.isEnabled = !networkKillRunning
     }
@@ -943,7 +960,12 @@ class MainActivity : AppCompatActivity() {
     private fun networkTargetKey(destination: CastDestination): String =
         "${destination.protocol.name}:${destination.device.id.ifBlank { destination.device.name }}"
 
-    private fun sendNetworkImage(devices: List<CastDevice>, kind: NetworkImageKind) {
+    private fun sendNetworkImage(
+        devices: List<CastDevice>,
+        kind: NetworkImageKind,
+        disconnectOverride: Boolean? = null,
+        keepConnectionAll: Boolean = false,
+    ) {
         if (devices.isEmpty()) return
         if (app.pageCast.running.value) {
             val wasNetworkSend = networkSendKind != null
@@ -959,11 +981,20 @@ class MainActivity : AppCompatActivity() {
         networkSendTargets = devices.map { CastDestination(it.protocol, it) }
         networkSendConfirmed.clear()
         networkSendFailed.clear()
-        networkSendDisconnect = networkDisconnectSelected
+        networkSendDisconnect = disconnectOverride ?: networkDisconnectSelected
+        networkSendKeepAll = keepConnectionAll
         networkSendDetached = false
         networkSendAirplayKept = false
+        updateNetworkActionButtons()
+        if (keepConnectionAll) {
+            AppLog.i("PageCast", "${kind.logLabel} keep connection requested displays=${networkSendTargets.size}")
+        } else if (networkSendDisconnect) {
+            AppLog.i("PageCast", "${kind.logLabel} disconnect after send requested displays=${networkSendTargets.size}")
+        }
         setNetworkTestStatus(networkSendingMessage(kind, networkSendTargets))
         val targets = networkSendTargets
+        val keepConnectionRequested = keepConnectionAll
+        val disconnectRequested = networkSendDisconnect
         lifecycleScope.launch {
             val png = withContext(Dispatchers.Default) {
                 runCatching {
@@ -977,7 +1008,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }.getOrNull()
             }
-            if (networkSendKind != kind || networkSendTargets != targets) return@launch
+            if (networkSendKind != kind || networkSendTargets != targets ||
+                networkSendKeepAll != keepConnectionRequested ||
+                networkSendDisconnect != disconnectRequested
+            ) {
+                return@launch
+            }
             if (png == null || png.isEmpty()) {
                 clearNetworkSend()
                 setNetworkTestStatus(
@@ -1104,7 +1140,31 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        setNetworkTestStatus(networkResultMessage(kind, targets))
+        val keptAllClear = networkSendKeepAll && kind == NetworkImageKind.WARNING &&
+            pending <= 0 && networkSendConfirmed.isNotEmpty() && networkSendFailed.isEmpty()
+        val text = if (keptAllClear) {
+            val count = networkSendConfirmed.size
+            getString(
+                if (count == 1) R.string.network_warning_kept else R.string.network_warning_kept_many,
+                count.toString(),
+            )
+        } else {
+            networkResultMessage(kind, targets)
+        }
+        setNetworkTestStatus(text)
+    }
+
+    private fun stopKeptWarningBroadcast() {
+        val kind = networkSendKind ?: return
+        if (!networkSendKeepAll) return
+        AppLog.i("PageCast", "${kind.logLabel} stop kept broadcast displays=${networkSendTargets.size}")
+        val hadPageCast = app.pageCast.running.value
+        if (hadPageCast) app.pageCast.stop()
+        app.castManager.stop()
+        if (!hadPageCast && networkSendKind != null) {
+            clearNetworkSend()
+            setNetworkTestStatus(getString(R.string.network_warning_kept_stopped))
+        }
     }
 
     private fun networkDisconnectedMessage(kind: NetworkImageKind, targets: List<CastDestination>): String {
@@ -1280,8 +1340,10 @@ class MainActivity : AppCompatActivity() {
         networkSendConfirmed.clear()
         networkSendFailed.clear()
         networkSendDisconnect = false
+        networkSendKeepAll = false
         networkSendDetached = false
         networkSendAirplayKept = false
+        if (::binding.isInitialized) updateNetworkActionButtons()
     }
 
     private fun onCastLocationPicked(protocol: CastProtocol, device: CastDevice) {
@@ -2291,6 +2353,8 @@ class MainActivity : AppCompatActivity() {
                 text = networkResultMessage(kind, targets)
             } else if (detached) {
                 text = networkDisconnectedMessage(kind, targets)
+            } else if (networkSendKeepAll && kind == NetworkImageKind.WARNING) {
+                text = getString(R.string.network_warning_kept_stopped)
             } else {
                 text = getString(
                     when (kind) {

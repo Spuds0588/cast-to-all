@@ -482,47 +482,58 @@
                         android:text="@string/network_actions_label"
                         android:textAppearance="@style/TextAppearance.CastToAll.SectionLabel" />
 
-                    <LinearLayout
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkTestAllButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:orientation="horizontal">
+                        android:text="@string/network_test_all"
+                        app:icon="@drawable/ic_image"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/white" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/networkTestAllButton"
-                            style="@style/Widget.CastToAll.Button.Outlined.Small"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:minHeight="64dp"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
-                            android:text="@string/network_test_all"
-                            app:icon="@drawable/ic_image"
-                            app:iconGravity="top"
-                            app:iconPadding="4dp"
-                            app:iconSize="18dp"
-                            app:iconTint="@color/white" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkWarningAllBailButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/network_warning_all_bail"
+                        app:icon="@drawable/ic_warning"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/white" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/networkWarningAllButton"
-                            style="@style/Widget.CastToAll.Button.Outlined.Small"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:minHeight="64dp"
-                            android:paddingTop="8dp"
-                            android:paddingBottom="8dp"
-                            android:text="@string/network_warning_all"
-                            app:icon="@drawable/ic_warning"
-                            app:iconGravity="top"
-                            app:iconPadding="4dp"
-                            app:iconSize="18dp"
-                            app:iconTint="@color/white" />
-                    </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkWarningAllKeepButton"
+                        style="@style/Widget.CastToAll.Button.Outlined.Small"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/network_warning_all_keep"
+                        app:icon="@drawable/ic_warning"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/white" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/networkStopBroadcastButton"
+                        style="@style/Widget.CastToAll.Button.Primary.Small"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/network_stop_broadcast_all"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_stop"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/black" />
 
                     <LinearLayout
                         android:layout_width="match_parent"

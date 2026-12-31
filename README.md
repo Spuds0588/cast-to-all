@@ -87,14 +87,22 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   Chromecast, AirPlay, and DLNA. On a normal app launch, a quick four-second check on the start
   screen shows "No castable displays found on this network." when nothing is found. When
   displays are found, an **All displays** card sits at the top of the panel with icon buttons:
-  **Test image to all** and **Warning to all** send that image to every display currently
-  listed; **Stop all casts** connects once to every listed display and stops running casts
-  (Chromecast receiver apps and DLNA renderers; AirPlay is not supported); **Block all
-  displays** does the same and then shows a 1280x720 **CAST BLOCKED** message saying the
-  previous content is blocked while the administrator regains control, with advice to turn
-  off or unplug the display until it can be secured; and **Disconnect after sending** closes
-  the app's Chromecast/DLNA connections once a test or warning image has loaded, without
-  sending Stop, so the image stays up while the phone leaves the network. The test image is a
+  **Test image to all** sends the test image to every display currently listed. Two warning
+  buttons send the warning image to every listed display: **Warning to all (and bail)** sends
+  the warning and then closes the app's Chromecast/DLNA connections once every target has
+  loaded or failed, without sending Stop, so the image stays up while the phone leaves the
+  network; **Warning to all (keep connection)** keeps the connections open and shows **Stop
+  broadcast to all displays** in the card while the kept broadcast is active. **Stop broadcast
+  to all displays** stops the image cast on every display and closes the connections. **Stop
+  all casts** connects once to every listed display and stops running casts (Chromecast
+  receiver apps and DLNA renderers; AirPlay is not supported); **Block all displays** does the
+  same and then shows a 1280x720 **CAST BLOCKED** message saying the previous content is
+  blocked while the administrator regains control, with advice to turn off or unplug the
+  display until it can be secured; and **Disconnect after sending** closes the app's
+  Chromecast/DLNA connections once **Test image to all** or a single-display Test image/
+  Warning has loaded, without sending Stop, so the image stays up while the phone leaves the
+  network. Tapping a warning-to-all button also updates that toggle to match the choice. The
+  test image is a
   1280x720 black image with the white broadcast-tower logo, "Cast to All", "Test image", and
   "If you can see this, casting works."; the warning image is a 1280x720 black image with an
   outlined box, exclamation icon, **WARNING**, and the warning text naming the Wi-Fi network.
@@ -163,10 +171,14 @@ other supported audio file.
 
 To check whether a room supports casting, choose **Check this network** on the start screen.
 When displays are found, the **All displays** card is at the top of the panel: tap **Test
-image to all** / **Warning to all** for every display listed, or **Disconnect after sending**
-first if you want to send a test or warning image and then stop maintaining connections to
-those displays. Below the card, tap **Test image** or **Warning** on one display. Tap **Scan
-again** to look for displays again, and **Stop casting** in the bottom panel when done.
+image to all**, or tap **Warning to all (and bail)** to send the warning and disconnect
+automatically, or **Warning to all (keep connection)** to keep the connections open. With
+keep connection, **Stop broadcast to all displays** appears in the card; tap it when done to
+stop the broadcast on every display and close the connections. **Disconnect after sending**
+sets the same bail/keep choice for **Test image to all** and single-display sends; tapping a
+warning-to-all button also moves the toggle to show that choice. Below the card, tap **Test
+image** or **Warning** on one display. Tap **Scan again** to look for displays again, and
+**Stop casting** in the bottom panel when done.
 
 For an emergency on the network, the **All displays** card also has **Stop all casts** and
 **Block all displays**. Both ask for confirmation first. **Stop all casts** stops casts on
@@ -200,6 +212,12 @@ reported as failed.
   when the phone is not on Wi-Fi. Test and warning images are still PNGs like page slides and
   are verified on Chromecast; the AirPlay/DLNA image path is wired through the same image
   channel but is untested on real receivers.
+- **Kept warning broadcast:** **Warning to all (keep connection)** keeps the app's
+  Chromecast/DLNA sessions and local image channel open until you tap **Stop broadcast to all
+  displays**, stop from the bottom panel, or kill the app. The image stays on each display when
+  the app leaves or is killed; use **(and bail)** or **Disconnect after sending** when the phone
+  will leave the network. AirPlay connections stay open because disconnecting stops AirPlay
+  playback.
 - **Multiple displays:** casts go out to each display separately over the same Wi-Fi network,
   so screens are not kept in sync (each receiver buffers and starts on its own). Chromecast
   multi-display uses a direct CASTV2 client (TLS, Default Media Receiver) with mDNS discovery
