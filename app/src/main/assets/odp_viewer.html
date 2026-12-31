@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Slides</title>
+<style id="viewer-style">
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: fixed; inset: 0; background: #000; overflow: hidden; touch-action: none; }
+  .odp-slide { display: none; position: absolute; top: 50%; left: 50%; margin: 0 !important; box-shadow: none !important; transform-origin: center center; flex: none !important; }
+  .odp-slide.active { display: block !important; }
+  .odp-deck { display: none !important; }
+  #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #888; font: 14px sans-serif; font-family: sans-serif; text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+<div id="status">Loading slides...</div>
+<div id="stage"></div>
+<script src="odp-engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  var chunks = [];
+  var slideIndex = 0;
+  var tracking = false;
+  var startX = 0;
+  var startY = 0;
+
+  function fit() {
+    var slide = document.querySelector('.odp-slide.active');
+    if (!slide) return;
+    var w = slide.offsetWidth;
+    var h = slide.offsetHeight;
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    if (!w || !h || !vw || !vh) return;
+    var scale = Math.min(vw / w, vh / h);
+    slide.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+  }
+
+  function showSlide(i) {
+    var slides = document.querySelectorAll('.odp-slide');
+    if (!slides.length) return;
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    for (var k = 0; k < slides.length; k++) {
+      slides[k].classList.toggle('active', k === i);
+    }
+    slideIndex = i;
+    fit();
+    console.log('[CastToAll] odp slide ' + (i + 1) + '/' + slides.length);
+  }
+
+  function fail(message) {
+    var status = document.getElementById('status');
+    if (status) {
+      status.style.display = 'flex';
+      status.textContent = message;
+    }
+    console.log('[CastToAll] error ' + message);
+  }
+
+  window.__odpAppendChunk = function (b64) {
+    var bin = atob(b64);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    chunks.push(arr);
+  };
+
+  window.__odpRenderChunks = async function () {
+    try {
+      if (typeof ODP === 'undefined' || !ODP.parseODP) {
+        fail('ODP parser not loaded');
+        return;
+      }
+      var total = 0;
+      for (var i = 0; i < chunks.length; i++) total += chunks[i].length;
+      var bytes = new Uint8Array(total);
+      var off = 0;
+      for (var j = 0; j < chunks.length; j++) {
+        bytes.set(chunks[j], off);
+        off += chunks[j].length;
+      }
+      chunks = [];
+      var deck = await ODP.parseODP(bytes);
+      var doc = new DOMParser().parseFromString(deck.toHTML(), 'text/html');
+      var css = '';
+      var styles = doc.querySelectorAll('style');
+      for (var s = 0; s < styles.length; s++) css += styles[s].textContent + '\n';
+      var styleEl = document.createElement('style');
+      styleEl.textContent = css;
+      document.head.insertBefore(styleEl, document.getElementById('viewer-style'));
+      var slides = doc.querySelectorAll('section.odp-slide');
+      if (!slides.length) {
+        fail('No slides in this file');
+        return;
+      }
+      var html = '';
+      for (var n = 0; n < slides.length; n++) html += slides[n].outerHTML;
+      document.getElementById('stage').innerHTML = html;
+      var status = document.getElementById('status');
+      if (status) status.style.display = 'none';
+      showSlide(0);
+    } catch (e) {
+      fail('Could not read slides: ' + (e && e.message ? e.message : e));
+    }
+  };
+
+  function nextSlide() {
+    var count = document.querySelectorAll('.odp-slide').length;
+    if (count) showSlide((slideIndex + 1) % count);
+  }
+
+  function prevSlide() {
+    var count = document.querySelectorAll('.odp-slide').length;
+    if (count) showSlide((slideIndex + count - 1) % count);
+  }
+
+  window.__odpNext = nextSlide;
+  window.__odpPrev = prevSlide;
+
+  // Swipe only: no on-screen navigation buttons.
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) {
+      tracking = false;
+      return;
+    }
+    tracking = true;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+
+  document.addEventListener('touchend', function (e) {
+    if (!tracking || !e.changedTouches.length) return;
+    tracking = false;
+    var dx = e.changedTouches[0].clientX - startX;
+    var dy = e.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (dx < 0) nextSlide(); else prevSlide();
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchcancel', function () { tracking = false; }, { passive: true });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') nextSlide();
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') prevSlide();
+  });
+
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 50); });
+})();
+</script>
+</body>
+</html>

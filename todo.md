@@ -371,15 +371,53 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 7 — Slides swipe-only, PDF & OpenDocument Impress (done, Session 18)
+
+- [x] **Swipe-only slides:** `testpages/site/pages/slides.html` has no Previous/Next buttons
+      (5 full-screen slides, dots, swipe left = next / right = previous, wraps); ODP viewer and
+      PDF preview are also swipe-only.
+- [x] **Slides or PDF source (`sourceSlidesRow`, Session 18):** fifth title row between Whole
+      web page and Local file, opens DocumentsUI filtered to PDF + ODP MIME; source rows now
+      inflated from `item_source_row.xml` into `sourceRowsContainer` with stable IDs in
+      `values/ids.xml`; `activity_main.xml` has 65 views.
+- [x] **PDF slides:** `openDocumentPreview` detects PDF/ODP by MIME or extension; PDF rendered
+      with Android `PdfRenderer` at up to 1600 px into `pdfPageView` (fitCenter on black) inside
+      `pageCastOverlay`; horizontal swipe (dx > 60 px) flips pages and wraps; `closePdfRenderer`
+      releases renderer/FD/bitmap; logs `pdf preview open ... pages=N`, `pdf page X/Y`.
+- [x] **ODP slides:** bundled `assets/odp-engine.js` (OpenDocument-Engine-Suite, MIT, license in
+      `assets/odp-engine-LICENSE.txt`) + `assets/odp_viewer.html`; bytes uploaded in 192 KiB
+      base64 chunks (`__odpAppendChunk` -> `__odpRenderChunks`), `ODP.parseODP` -> `deck.toHTML()`,
+      one slide fitted to the viewport, swipe-only; only `[CastToAll]` console messages relayed
+      as `PageCast: viewer ...`; logs `odp preview open`, `odp read bytes=...`, `viewer odp
+      slide X/N`.
+- [x] **Cast/title/teardown:** `SlideSource { NONE, WEB, PDF, ODP }`; PDF/ODP media title is
+      the file name (`Cast "file.pdf"`), web remains `Page · host`; PixelCopy snapshots send
+      each swipe as a new image generation; teardown releases PDF, clears doc state, restores
+      WebView and portrait; manifest accepts SEND/VIEW for PDF and ODP MIME.
+- [x] **Verified on S7 edge (Basement TV only, Session 18):** 5 homepage rows; PDF preview + swipes (`pdf page 1/5`..`3/5`), cast gen=1 23149 B
+      and swipe gen=2 20578 B / gen=3 15136 B, each served twice + load accepted, state 5->3,
+      Back stop clean; ODP preview rendered slide 1/5, swipe 2/5 and back to 1/5, cast gen=1
+      21520 B and swipe gen=2 22503 B served twice + load accepted, state 3, Back stop clean;
+      web `slides.html` preview swipe-only, cast gen=1 15157 B and swipe gen=2 13260 B, state 3,
+      Back stop clean; VIEW content URI with grant opens PDF and ODP previews directly; source
+      row routing regression clean. 75 tests pass, assembleDebug OK, lint 0 errors / 21
+      warnings.
+- [ ] Not verified: TV picture by eye (camera off); SEND (`EXTRA_STREAM`) PDF/ODP with a real
+      sender URI grant (adb limitation; VIEW with grant passed); multi-chunk ODP upload (test
+      deck 2.2 KB = one chunk); ODP embedded video/audio/OLE/charts (skipped by the engine);
+      AirPlay/DLNA rows (Chromecast only by design).
+
 ## Phase 6 — Wizard UI (done, Sessions 16–17)
 
-- [x] **Source step (`sourcePanel`, Session 17):** four title rows (18sp title, 13sp subtitle,
-      chevron, divider — no buttons): **Video or audio** (`sourceStreamRow`, sniff streams from
-      a page/link), **Whole web page** (`sourcePageRow`, page cast slides, Chromecast only),
-      **Local file** (`sourceFileRow`), **Share screen** (`sourceScreenRow`). Top bar = back
-      arrow (only when a previous step exists) + dynamic title (`Cast to All` / `Video or
-      audio` / `Whole web page` / `Choose a video` / `Cast options`) + Logs; global status line
-      hidden when empty.
+- [x] **Source step (`sourcePanel`, Session 17; refactored Session 18):** title rows (18sp
+      title, 13sp subtitle, chevron, divider — no buttons) inflated from
+      `item_source_row.xml` into `sourceRowsContainer`: **Video or audio**
+      (`sourceStreamRow`, sniff streams from a page/link), **Whole web page** (`sourcePageRow`,
+      page cast slides, Chromecast only), **Slides or PDF** (`sourceSlidesRow`, Session 18,
+      PDF/ODP slides, Chromecast only), **Local file** (`sourceFileRow`), **Share screen**
+      (`sourceScreenRow`). Top bar = back arrow (only when a previous step exists) + dynamic
+      title (`Cast to All` / `Video or audio` / `Whole web page` / `Choose a video` / `Cast
+      options`) + Logs; global status line hidden when empty.
 - [x] **Stream step (`WebMode.STREAMS`):** URL + UA rows (normal only), `Sign in to page`,
       clickable whole-card stream candidates (chevron, no per-row buttons). No Cast page button.
 - [x] **Whole page step (`WebMode.PAGE`, Session 17):** hint + URL row (`Paste web page link`)
@@ -450,9 +488,9 @@ third-party dependencies where possible.
   that requests landscape); screen share TV picture/audio not heard or seen (camera off, logs
   only; decoded frames checked); NPR live audio-only HLS wrapper verified by logs only (camera
   was off); slide cast TV picture not visually confirmed;
-  bare/local PDF files are not rendered (WebView has no PDF viewer) — a PDF slide mode with
-  `PdfRenderer` is a possible follow-up; an off-screen renderer is a possible follow-up for
-  animation without the phone staying on the page.
+  local PDF and ODP slides are now supported via **Slides or PDF** (Session 18: `PdfRenderer`
+  and bundled `odp-engine`); web PDF links still need a web viewer. An off-screen renderer is
+  still a possible follow-up for animation without the phone staying on the page.
 
 - AirPlay (discovery, connect, playback, PIN/password prompt, media3 notification/background) and
   DLNA playback are not yet tested against a real receiver. No AirPlay or DLNA renderer was

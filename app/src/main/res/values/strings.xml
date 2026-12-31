@@ -16,6 +16,8 @@
     <string name="source_stream_desc">Find a video or audio stream on a page or link.</string>
     <string name="source_page_title">Whole web page</string>
     <string name="source_page_desc">Show a page on the TV as slides. Chromecast only.</string>
+    <string name="source_slides_title">Slides or PDF</string>
+    <string name="source_slides_desc">Show a PDF or OpenOffice Impress file on the TV. Swipe to flip slides.</string>
     <string name="source_file_title">Local file</string>
     <string name="source_file_desc">Play a video or audio file from this phone.</string>
     <string name="source_screen_title">Share screen</string>
@@ -40,6 +42,9 @@
     <string name="status_need_page">Load a web page first, then sign in.</string>
     <string name="status_need_page_cast">Load a web page first, then cast it.</string>
     <string name="status_page_cast_denied">Screen capture permission was denied.</string>
+    <string name="status_unsupported_document">Choose a PDF or OpenOffice Impress (.odp) file.</string>
+    <string name="status_could_not_open_file">Could not open this file.</string>
+    <string name="slides_label">Slides</string>
     <string name="status_page_cast_failed">Could not cast the page.</string>
     <string name="status_page_cast_stopped">Page cast stopped.</string>
     <string name="status_page_cast_needs_chromecast">Page cast works on Chromecast only. Use Share screen for AirPlay or DLNA.</string>

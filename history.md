@@ -3,6 +3,106 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 18: Slides swipe-only, local PDF and OpenDocument Impress (.odp) slides
+
+**User feedback:** slides must have no Previous/Next buttons on the screen — flip through them
+with swipes only; add PDF support; use the user's OpenDocument-Engine-Suite library to show
+OpenOffice Impress (`.odp`) slides.
+
+**Built:**
+- **Swipe-only test slides:** `testpages/site/pages/slides.html` removed the Previous/Next
+  buttons and bottom bar. Full-screen 5-slide page with dots; touch swipe left = next, right =
+  previous (wraps; `touch-action: none`, no scrolling); keyboard arrows kept for desktop.
+  ODP viewer and app PDF preview also have no navigation buttons — swipes only.
+- **Fifth source row "Slides or PDF"** (`sourceSlidesRow`, subtitle "Show a PDF or OpenOffice
+  Impress file on the TV. Swipe to flip slides.") between Whole web page and Local file;
+  opens DocumentsUI filtered to `application/pdf` + `application/vnd.oasis.opendocument.presentation`.
+  Source rows refactored from inline XML into `item_source_row.xml`, inflated into
+  `sourceRowsContainer`; stable IDs set in code from `values/ids.xml` (`sourceStreamRow`,
+  `sourcePageRow`, `sourceSlidesRow`, `sourceFileRow`, `sourceScreenRow`); last row hides its
+  divider and gets 16dp bottom padding. `activity_main.xml` drops from 79 to 65 views (lint
+  `TooManyViews` headroom).
+- **PDF preview (`PdfRenderer`, no new dependency):** `openDocumentPreview(uri)` detects
+  PDF/ODP by MIME or file extension; PDF opens with `contentResolver.openFileDescriptor(uri,
+  "r")` + `PdfRenderer`, page count logged, each page rendered ARGB_8888 up to 1600 px on the
+  long side (white background, `RENDER_MODE_FOR_DISPLAY`) into a new `pdfPageView` ImageView in
+  `pageCastOverlay` (black background, fitCenter; `pageWebView` hidden). Swipe left/right
+  (dx > 60 px and horizontal) changes page and wraps; `pdf page X/N` logged. `closePdfRenderer`
+  closes the renderer and file descriptor, clears the ImageView and recycles the bitmap on
+  close, new document and `onDestroy`.
+- **ODP preview (bundled `odp-engine`):** copied
+  `packages/odp-engine/dist/global.js` (from `https://github.com/Spuds0588/OpenDocument-Engine-Suite`,
+  MIT, Copyright (c) 2026 Corey Burns) to `app/src/main/assets/odp-engine.js` with the license
+  header, plus `odp-engine-LICENSE.txt`. New `odp_viewer.html` loads the engine, receives the
+  file bytes in 192 KiB base64 chunks via `evaluateJavascript` (`__odpAppendChunk`, then
+  `__odpRenderChunks`), calls `ODP.parseODP(Uint8Array)` -> `deck.toHTML()`, inserts the deck
+  `<style>` before the viewer style and the `section.odp-slide` elements into a stage, shows
+  one slide fitted to the viewport, swipe-only navigation (left = next, right = previous),
+  and logs `[CastToAll] odp slide X/N`. The preview's `WebChromeClient` relays only console
+  messages starting with `[CastToAll]` as `PageCast: viewer ...`. Upload starts from asset
+  `onPageFinished` once bytes are ready; logs `odp preview open name=...`, `odp read bytes=...`.
+- **Overlay / cast reuse:** `SlideSource { NONE, WEB, PDF, ODP }`, `docTitle`, `docLoadToken`,
+  PDF fields and `odpBytes`/`odpViewerReady`. `prepareSlideOverlay()` shared by page preview
+  (WEB) and docs; web preview resets source/doc state, shows `pageWebView`, uses `Page · host`
+  title; PDF/ODP use the file name as media title in `startPageCastFlow` (`Cast "file.pdf"`
+  sheet). PixelCopy still snapshots the whole decor view, so PDF/ODP changes produce new slide
+  PNG generations through `PageSnapshotGate`. Teardown cancels upload, releases PDF resources,
+  resets source/doc state, restores `pageWebView` visible and portrait orientation; an open
+  ODP viewer is cleared with `about:blank`.
+- **Ingress:** manifest adds SEND and VIEW filters for `application/pdf` and
+  `application/vnd.oasis.opendocument.presentation`; `handleIntent` routes shared/opened docs
+  (`isDocumentShare`, generic MIME/extension fallback) through `openDocumentPreview` so the
+  preview opens directly. Media share/VIEW paths are unchanged.
+- **Strings:** `source_slides_title` "Slides or PDF", `source_slides_desc`,
+  `status_unsupported_document`, `status_could_not_open_file`, `slides_label`.
+- **Tests/build:** 75 unit tests pass; `assembleDebug` OK; lint 0 errors / 21 warnings
+  (baseline). Session test fixtures (not committed): 5-page PDF generated with ghostscript and
+  5-slide ODP built with the library's `test/helpers/odf.js` `buildOdf`.
+
+**Device verification (S7 edge API 26, Basement TV only, camera off, logs + screenshots):**
+- Home shows the 5 title rows including Slides or PDF. Filtered DocumentsUI picker listed both
+  `cta_test.pdf` and `cta_test.odp` (MediaStore MIME for `.odp` is NULL on this phone, but
+  DocumentsUI shows it by extension).
+- **PDF:** picker -> `pdf preview open name=cta_test.pdf pages=5`, `pdf page 1/5`; landscape
+  preview titled `cta_test.pdf` with Cancel/Cast only, no Prev/Next buttons, page 1 visible.
+  Injected swipes logged `pdf page 2/5` -> `1/5` -> `2/5` -> `3/5` (screenshots of pages 1
+  and 2 checked). Cast -> `Cast "cta_test.pdf"` sheet -> Basement TV: `slide sent gen=1
+  bytes=23149`, image served twice len=23149, load accepted, state 5 -> 3. Swipes while
+  casting sent `gen=2 bytes=20578` and `gen=3 bytes=15136`, each served twice and load accepted,
+  state 3. (Extra page turns in the log were real touchscreen touches on the test phone, not
+  injected input; each injected swipe changed one page.) Back: `page cast stopped`, image
+  channel removed gen=3, `page preview closed`, stop, `session ended error=2161`; Samsung had
+  persisted `user_rotation=1`, reset to 0.
+- **ODP:** picker -> `odp preview open name=cta_test.odp`, `odp read bytes=2265`, `viewer odp
+  slide 1/5`; screenshot shows ODP Slide 1 + accent bar rendered by the bundled engine. Swipe
+  -> `viewer odp slide 2/5` (screenshot ODP Slide 2); swipe right -> `1/5`. Cast ->
+  `Cast "cta_test.odp"` -> Basement TV: `slide sent gen=1 bytes=21520`, served twice, load
+  accepted, state 3; swipe during cast -> `viewer odp slide 2/5` then `slide sent gen=2
+  bytes=22503` served twice / load accepted / state 3. Back stopped clean (`session ended
+  error=2161`).
+- **Web slides:** Whole web page -> `slides.html` opened the preview automatically; screenshot
+  shows slide 1 with no buttons (dots only). Swipe -> slide 2 (`SLIDE TWO`); cast -> `Cast "Page
+  · 127.0.0.1"`, gen=1 bytes=15157 served twice / load accepted / state 3; swipe -> slide 3
+  full-screen, gen=2 bytes=13260 served twice / load accepted / state 3; Back stopped clean.
+- **Share/VIEW:** `ACTION_VIEW` content URI with grant (`-f 0x1`) for PDF (MediaStore id
+  80189) and ODP (id 80190) opened the previews directly (`document chosen
+  name=cta_test.pdf`, `pdf preview open ... pages=5`; `document chosen name=cta_test.odp`,
+  `odp preview open ...`, `viewer odp slide 1/5`). Plain SEND `--eu EXTRA_STREAM` still lacks a
+  URI read grant under adb on API 26 (known adb limitation, same as media shares); SEND uses
+  the same `isDocumentShare` -> `openDocumentPreview` path.
+- **Regression:** SEND `text/plain` page URL -> shared stream step `Choose a video`; source rows
+  Video or audio -> stream step, Share screen -> CAST panel with Basement TV, Local file ->
+  DocumentsUI picker; back chain returns to source. No personal media selected or changed.
+- **Cleanup:** test files deleted from `/sdcard/Download`, test server stopped, adb reverse
+  removed, temp files removed, `stay_on_while_plugged_in=0`, `user_rotation=0`, app
+  force-stopped, Emby pid alive, 0 notifications.
+
+**Unverified:** TV picture by eye (camera off; verified via screenshots plus receiver load
+accepted); SEND (`EXTRA_STREAM`) PDF/ODP with a real sender URI grant (adb limitation, VIEW
+with grant verified); multi-chunk ODP upload (test deck 2.2 KB = one chunk); ODP embedded
+video/audio, OLE objects and charts (skipped by `odp-engine`); AirPlay/DLNA (these sources are
+Chromecast-only by design).
+
 ## 2026-12-31 — Session 17: Split stream vs whole-page sources; title-style source list
 
 **User feedback:** the wizard combined web page and link into one option, so it was not clear

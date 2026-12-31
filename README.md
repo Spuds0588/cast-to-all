@@ -10,15 +10,20 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 - **Three-step wizard** — Normal launch starts with your casting sources as a short title list:
   **Video or audio** (find a video or audio stream on a page or link), **Whole web page** (show
-  a page on the TV as slides, Chromecast only), **Local file**, and **Share screen**. After you
+  a page on the TV as slides, Chromecast only), **Slides or PDF** (show a local PDF or
+  OpenOffice Impress file as slides, swipe to flip, Chromecast only), **Local file**, and
+  **Share screen**. After you
   choose a source and what to cast, the app moves on to cast options and the list of cast
   locations. When you share a link or file to the app, the source step is skipped: a page link
   opens the stream picker (`Choose a video`), and a direct media link or shared file goes
   straight to cast options and locations.
 - **Share sheet ingress** — Share a page link from Chrome, Firefox, Brave, or any app with a
   browser; Cast to All sniffs the page for streams. Share a local video or audio file directly.
+  Share or open a PDF or OpenDocument Impress (`.odp`) file to open the slides preview
+  directly.
 - **URL bar and file picker** — Paste a video/audio page or stream URL in **Video or audio**,
-  paste a page link in **Whole web page**, or pick a local file in **Local file**.
+  paste a page link in **Whole web page**, pick a PDF or `.odp` file in **Slides or PDF**, or
+  pick a local video/audio file in **Local file**.
 - **Stream sniffer** — A hidden WebView loads the page, watches network requests, and lists
   detected streams (`.m3u8`, `.mp4`, `.webm`, `.mkv`, `.mpd`, audio formats) without duplicates.
   Switch between Mobile and Desktop user agent per page.
@@ -44,6 +49,13 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   cast and return to the portrait main screen. Real web pages work: the preview loads the page
   in the app's WebView, casts it as a 1280x720 image, and sends a new image when you scroll or
   change slides. Page cast is Chromecast-only; for AirPlay or DLNA use Share screen.
+- **PDF and OpenOffice Impress slides** — Choose **Slides or PDF** and pick a `.pdf` or `.odp`
+  file (or share/open one). It opens in the same landscape preview overlay, with **no
+  Previous/Next buttons**: swipe left for the next slide and right for the previous one. PDFs
+  are rendered on the phone with Android `PdfRenderer`; OpenOffice Impress decks are rendered
+  with the bundled [OpenDocument-Engine-Suite](https://github.com/Spuds0588/OpenDocument-Engine-Suite)
+  `odp-engine` (MIT). Tap **Cast** and pick a Chromecast; each swipe sends a new slide image.
+  Chromecast only.
 - **Share screen (live)** — The catch-all cast when no stream or page cast works. Choose
   **Share screen** on the start screen, pick a device from the Cast to list, allow audio access,
   and accept the screen-capture prompt.
@@ -79,14 +91,16 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 
 ## Usage
 
-1. Open the app normally and pick a source: **Video or audio**, **Whole web page**, **Local
-   file**, or **Share screen**. (Or share a video page or local file to Cast to All from another
-   app: sharing a page link skips straight to **Choose a video**, and a direct media link or
-   shared file goes straight to **Cast options**.)
+1. Open the app normally and pick a source: **Video or audio**, **Whole web page**, **Slides or
+   PDF**, **Local file**, or **Share screen**. (Or share a video page, local media file, PDF,
+   or `.odp` file to Cast to All from another app: sharing a page link skips straight to
+   **Choose a video**, a direct media link or media file goes straight to **Cast options**, and
+   a PDF or `.odp` opens the slides preview.)
 2. For **Video or audio**, paste the page or stream link and tap the load button, then wait
    for the stream list to fill and tap the stream card you want. For **Whole web page**, paste
-   the page link and tap the go arrow; the page opens in a landscape preview. For **Local
-   file**, pick the file in the file picker.
+   the page link and tap the go arrow; the page opens in a landscape preview. For **Slides or
+   PDF**, pick a `.pdf` or `.odp` file; the slides open in the landscape preview and you swipe
+   left or right to flip them. For **Local file**, pick the file in the file picker.
 3. On **Cast options** (or **Cast** in the page preview), check the selected item, switch
    **Proxy** / **Direct** if needed (or **Open in another app**), then pick a location from
    **Cast to** (Chromecast, AirPlay, or DLNA). For **Share screen**, just pick a device from
@@ -134,8 +148,14 @@ or other supported audio file.
   landscape preview page (preview bar and phone status bar hidden while casting). Each slide
   change loads a new PNG, so there can be a short gap between slides and there is no animation
   (use **Share screen** for animated content). The preview loads a web page in the app's
-  WebView; a bare PDF link does not render there (Android WebView has no PDF viewer), so use a
-  slide deck or PDF shown by a web viewer.
+  WebView; a bare PDF link does not render there (Android WebView has no PDF viewer). To show
+  a local PDF or OpenOffice Impress deck, use **Slides or PDF** instead.
+- **PDF / OpenOffice Impress slides** — Chromecast only still images like page cast, with no
+  Previous/Next buttons (swipe left/right in the preview). PDF pages are rendered with Android
+  `PdfRenderer` at up to 1600 px. `.odp` files are rendered on the phone by the bundled
+  `odp-engine` library; its static renderer supports text, shapes and images and skips embedded
+  video/audio, OLE objects and charts. Web links to PDFs still need a web viewer inside
+  **Whole web page** (or share/open the file itself).
 - **Screen share** streams the whole display (including system and app UI) over live HLS with a
   rolling window of 16 segments (2 s each, ~30 s) and a few seconds of startup latency. The
   stream starts in the phone's current orientation and follows rotation: when the phone display
@@ -192,9 +212,9 @@ limitations); the `blob:` page is not castable and lists no streams.
 
 ## Roadmap
 
-- **Next ideas:** show a local PDF as slides (page renderer in the app), and an off-screen
-  renderer that does not need the phone to stay on the page. Page casting (slides PNG) and live
-  screen share are done — see `todo.md` (Phase 5).
+- **Next ideas:** an off-screen renderer that does not need the phone to stay on the page.
+  Page casting (slides PNG), local PDF/ODP slides (Session 18) and live screen share are done —
+  see `todo.md` (Phases 5 and 7).
 
 ## Project layout
 
@@ -210,6 +230,7 @@ app/src/main/java/dev/casttoall/app/
   live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet
   util/                  AppLog, NetworkUtils, MediaTypes (matcher/MIME helpers)
+app/src/main/assets/   odp-engine.js + odp_viewer.html (OpenDocument-Engine-Suite, MIT)
 
 testpages/               Synthetic test server, pages, and media generator (not in the APK)
 ```
@@ -217,6 +238,9 @@ testpages/               Synthetic test server, pages, and media generator (not 
 ## Third-party components
 
 - [airkast](https://github.com/aivanyuk/airkast) (Apache-2.0) — AirPlay 2 sender
+- [OpenDocument-Engine-Suite](https://github.com/Spuds0588/OpenDocument-Engine-Suite) `odp-engine`
+  (MIT, Copyright (c) 2026 Corey Burns) — OpenOffice Impress (`.odp`) slide rendering in the
+  bundled assets; license text in `app/src/main/assets/odp-engine-LICENSE.txt`
 - Google Cast SDK, AndroidX / Material Components, OkHttp, Kotlin Coroutines
 
 AirPlay is a trademark of Apple Inc. Cast to All is not affiliated with, endorsed by, or

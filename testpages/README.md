@@ -46,7 +46,7 @@ only need to reach the phone's proxy on the Wi-Fi LAN. (Direct mode cannot reach
 | `/pages/audio.html` | Two progressive audio streams (M4A + MP3); audio icon + generated artwork |
 | `/pages/audio-hls.html` | Audio-only HLS (AAC in MPEG-TS segments); the proxy wraps it with an icon video track |
 | `/pages/slideshow.html` | Live clock/colour page with no media streams (animated page for screen share tests) |
-| `/pages/slides.html` | Static 5-slide page with Previous/Next buttons (for page cast slides) |
+| `/pages/slides.html` | Static 5-slide page, swipe left/right only (no buttons; for page cast slides) |
 | `/pages/click-to-play.html` | Media loads only after clicking Play (auto-click) |
 | `/pages/hotlink.html` | HLS requires a `Referer` from this page (else 403) |
 | `/pages/token.html` | HLS requires `?token=SECRET123` on manifest and every child URL |
@@ -105,24 +105,51 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 
 ### Slides (PNG images, Chromecast only)
 
-1. Share `http://127.0.0.1:8099/pages/slides.html`. The page has no media streams; it shows
-   slide 1 of 5 with **Previous** / **Next** buttons.
+1. Open `http://127.0.0.1:8099/pages/slides.html` (or share the link). The page has no media
+   streams; it shows slide 1 of 5 with **no Previous/Next buttons** — swipe left for the next
+   slide and right for the previous one (wraps around).
 2. In Cast to All choose **Whole web page** on the start screen, enter the page link and tap
    the go arrow (sharing the page link to the app opens `Choose a video` for streams only). A
    landscape preview overlay opens with the page, **Cancel** and **Cast**.
-3. Tap **Cast**, pick a Chromecast. No screen-capture consent dialog appears.
+3. Swipe left/right in the preview to confirm the slides flip without any on-screen buttons.
+   Tap **Cast**, pick a Chromecast. No screen-capture consent dialog appears.
 4. After a few seconds the TV shows the page. Expected logs: `slide cast requested`,
    `image channel created`, `slide cast channel ready`, `slide sent gen=1 bytes=...`,
    `load media mime=image/png image=true`, `image served id=... gen=1 len=...` (twice),
    `load accepted by receiver`, media status `state=5` then `state=3` (PAUSED, image shown).
    While casting the phone shows only the page: the preview bar and status bar are hidden
    (WebView `[0,0][1280,720]`).
-5. Tap **Next** on the phone: within about a second the logs show `slide sent gen=2`, session
+5. Swipe left on the phone: within about a second the logs show `slide sent gen=2`, session
    reuse, `load accepted by receiver`, and the proxy serves `gen=2`. No `slide sent` lines
    appear while the page is unchanged.
 6. Tap **Back** (or **Stop** in the Cast notification): logs show `page cast stopped`,
    `image channel removed id=... gen=N`, `session ended error=2161`, `page preview closed`;
    the overlay closes, the phone returns to portrait and the status reads "Page cast stopped.".
+
+### PDF and OpenOffice Impress slides (local files, Chromecast only)
+
+1. Put a test `.pdf` and `.odp` on the phone (for example `adb push test.pdf test.odp
+   /sdcard/Download/` and pull-to-refresh Downloads), or share/open one with a URI read grant.
+2. On the start screen tap **Slides or PDF** and pick the PDF (the picker is filtered to PDF
+   and OpenDocument presentation files). The landscape preview opens directly with the file
+   name as title, **Cancel** / **Cast**, and no Previous/Next buttons. Swipe left for the next
+   page and right for the previous one.
+   - PDF logs: `document chosen name=...`, `pdf preview open name=... pages=N`,
+     `pdf page 1/N`; each swipe logs `pdf page X/N`.
+   - ODP logs: `document chosen name=...`, `odp preview open name=...`, `odp read bytes=...`,
+     `viewer odp slide 1/N`; each swipe logs `viewer odp slide X/N`.
+3. Tap **Cast**, pick a Chromecast (sheet title is the file name, e.g. `Cast "test.pdf"`).
+   Logs: `slide cast requested`, `slide sent gen=1 bytes=...`, `image served ... gen=1`,
+   `load accepted by receiver`, media status `state=5` -> `state=3`; swiping logs
+   `slide sent gen=2 bytes=...` (new image served and load accepted).
+4. Tap **Back** (or **Stop**): `page cast stopped`, `image channel removed ... gen=N`,
+   `page preview closed`, `session ended error=2161`; the overlay closes and the phone returns
+   to portrait.
+5. Adb share check on API 26 (direct VIEW with a read grant; plain `--eu EXTRA_STREAM` does
+   not grant URI read under adb): `adb shell am start -f 0x1 -a android.intent.action.VIEW -d
+   content://media/external/file/<id> -t application/pdf -n dev.casttoall.app/.MainActivity`
+   (use `-t application/vnd.oasis.opendocument.presentation` for an `.odp`). The slides
+   preview opens directly.
 
 ## Live screen share test (phone)
 

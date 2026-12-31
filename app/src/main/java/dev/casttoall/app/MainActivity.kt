@@ -15,15 +15,19 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.pdf.PdfRenderer
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.util.Base64
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
@@ -31,7 +35,9 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -47,6 +53,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
@@ -67,6 +74,7 @@ import dev.casttoall.app.databinding.ActivityMainBinding
 import dev.casttoall.app.databinding.DialogSignInBinding
 import dev.casttoall.app.databinding.ItemCandidateBinding
 import dev.casttoall.app.databinding.ItemDeviceBinding
+import dev.casttoall.app.databinding.ItemSourceRowBinding
 import dev.casttoall.app.pagecast.PageSnapshotGate
 import dev.casttoall.app.sniffer.MediaCandidate
 import dev.casttoall.app.sniffer.SniffEvent
@@ -82,6 +90,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
@@ -98,6 +107,8 @@ class MainActivity : AppCompatActivity() {
 
     private enum class WebMode { STREAMS, PAGE }
 
+    private enum class SlideSource { NONE, WEB, PDF, ODP }
+
     private var wizardStep = WizardStep.SOURCE
     private var castTarget: CastTarget? = null
     private var castBackStep: WizardStep? = null
@@ -111,6 +122,18 @@ class MainActivity : AppCompatActivity() {
     private var askedNotificationPermission = false
     private var lastActive: ActiveCast? = null
     private var lastPageUrl: String? = null
+    private var slideSource = SlideSource.NONE
+    private var docTitle: String? = null
+    private var docLoadToken = 0
+    private var pdfRenderer: PdfRenderer? = null
+    private var pdfPfd: ParcelFileDescriptor? = null
+    private var pdfPageCount = 0
+    private var pdfPageIndex = -1
+    private var pdfBitmap: Bitmap? = null
+    private var pdfTouchStartX = 0f
+    private var pdfTouchStartY = 0f
+    private var odpBytes: ByteArray? = null
+    private var odpViewerReady = false
     private var pendingScreenDevice: CastDevice? = null
     private var pendingScreenTitle: String? = null
     private var slidesCasting = false
@@ -137,6 +160,10 @@ class MainActivity : AppCompatActivity() {
             val candidate = addLocalFile(uri)
             showCastStep(CastTarget.Candidate(candidate), WizardStep.SOURCE)
         }
+    }
+
+    private val docPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) openDocumentPreview(uri)
     }
 
     private val notificationPermission =
@@ -264,6 +291,8 @@ class MainActivity : AppCompatActivity() {
         secretDialog?.dismiss()
         secretDialog = null
         stopSlideCapture()
+        docLoadToken++
+        if (::binding.isInitialized) closePdfRenderer()
         if (app.pageCast.running.value) app.pageCast.stop()
         app.pageCast.onEnded = null
         app.screenShare.onEnded = null
@@ -282,22 +311,52 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupSourcePanel() {
-        binding.sourceStreamRow.setOnClickListener {
+        addSourceRow(R.id.sourceStreamRow, R.string.source_stream_title, R.string.source_stream_desc) {
             setStatus("")
             if (candidates.removeAll { it.isLocal }) renderCandidates()
             showWebStep(share = false, mode = WebMode.STREAMS)
         }
-        binding.sourcePageRow.setOnClickListener {
+        addSourceRow(R.id.sourcePageRow, R.string.source_page_title, R.string.source_page_desc) {
             setStatus("")
             showWebStep(share = false, mode = WebMode.PAGE)
         }
-        binding.sourceFileRow.setOnClickListener {
+        addSourceRow(R.id.sourceSlidesRow, R.string.source_slides_title, R.string.source_slides_desc) {
+            setStatus("")
+            runCatching {
+                docPicker.launch(arrayOf(PDF_MIME, ODP_MIME))
+            }.onFailure { AppLog.w("Ingress", "slides picker failed: ${it.message}") }
+        }
+        addSourceRow(R.id.sourceFileRow, R.string.source_file_title, R.string.source_file_desc) {
             runCatching { filePicker.launch(arrayOf("video/*", "audio/*")) }
                 .onFailure { AppLog.w("Ingress", "file picker failed: ${it.message}") }
         }
-        binding.sourceScreenRow.setOnClickListener {
+        addSourceRow(
+            R.id.sourceScreenRow,
+            R.string.source_screen_title,
+            R.string.source_screen_desc,
+            last = true,
+        ) {
             showCastStep(CastTarget.ScreenShare, WizardStep.SOURCE)
         }
+    }
+
+    private fun addSourceRow(
+        rowId: Int,
+        titleRes: Int,
+        descRes: Int,
+        last: Boolean = false,
+        onClick: () -> Unit,
+    ) {
+        val row = ItemSourceRowBinding.inflate(layoutInflater, binding.sourceRowsContainer, false)
+        row.root.id = rowId
+        row.sourceTitle.setText(titleRes)
+        row.sourceSubtitle.setText(descRes)
+        if (last) {
+            row.sourceDivider.visibility = View.GONE
+            row.root.setPadding(row.root.paddingLeft, row.root.paddingTop, row.root.paddingRight, dp(16))
+        }
+        row.root.setOnClickListener { onClick() }
+        binding.sourceRowsContainer.addView(row.root)
     }
 
     private fun setupWebPanel() {
@@ -316,6 +375,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupPageCast() {
         binding.pageCastCancelButton.setOnClickListener {
             if (app.pageCast.running.value) {
@@ -326,6 +386,35 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.pageCastCastButton.setOnClickListener { startPageCastFlow() }
+        binding.pdfPageView.setOnTouchListener { _, event ->
+            if (slideSource != SlideSource.PDF) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pdfTouchStartX = event.x
+                    pdfTouchStartY = event.y
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.x - pdfTouchStartX
+                    val dy = event.y - pdfTouchStartY
+                    if (abs(dx) > SWIPE_MIN_PX && abs(dx) > abs(dy) * 1.5f) {
+                        showPdfPage(pdfPageIndex + if (dx < 0f) 1 else -1)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
+        binding.pageWebView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                val message = consoleMessage.message().orEmpty()
+                if (message.startsWith(VIEWER_LOG_PREFIX)) {
+                    AppLog.i("PageCast", "viewer ${message.removePrefix(VIEWER_LOG_PREFIX).trim()}")
+                }
+                return true
+            }
+        }
     }
 
     private fun setupIngress() {
@@ -553,6 +642,10 @@ class MainActivity : AppCompatActivity() {
             Intent.ACTION_SEND -> {
                 val type = intent.type.orEmpty().lowercase(Locale.US)
                 val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (stream != null && isDocumentShare(stream, type)) {
+                    openDocumentPreview(stream)
+                    return
+                }
                 if ((type.startsWith("video/") || type.startsWith("audio/")) && stream != null) {
                     openSharedLocalFile(stream, intent.type)
                     return
@@ -580,7 +673,12 @@ class MainActivity : AppCompatActivity() {
                 val uri = intent.data ?: return
                 val scheme = uri.scheme?.lowercase(Locale.US)
                 if (scheme == "content" || scheme == "file") {
-                    openSharedLocalFile(uri, intent.type)
+                    val mime = intent.type.orEmpty().lowercase(Locale.US)
+                    if (isDocumentShare(uri, mime)) {
+                        openDocumentPreview(uri)
+                    } else {
+                        openSharedLocalFile(uri, intent.type)
+                    }
                 } else if (scheme == "http" || scheme == "https") {
                     val url = uri.toString()
                     binding.urlInput.setText(url)
@@ -612,6 +710,25 @@ class MainActivity : AppCompatActivity() {
         candidates.clear()
         val candidate = addLocalFile(uri, mimeFromIntent = mimeFromIntent)
         showCastStep(CastTarget.Candidate(candidate), back = null)
+    }
+
+    private fun isDocumentMime(mime: String?): Boolean {
+        val value = mime.orEmpty().lowercase(Locale.US)
+        return value == PDF_MIME || value == ODP_MIME
+    }
+
+    private fun looksLikeDocument(uri: Uri): Boolean {
+        if (isDocumentMime(contentResolver.getType(uri))) return true
+        val lower = displayName(uri).lowercase(Locale.US)
+        return lower.endsWith(".pdf") || lower.endsWith(".odp")
+    }
+
+    private fun isDocumentShare(uri: Uri, mime: String?): Boolean {
+        if (isDocumentMime(mime)) return true
+        val value = mime.orEmpty().lowercase(Locale.US)
+        val generic = value.isEmpty() || value == "*/*" ||
+            value == "application/octet-stream" || value == "application/zip"
+        return generic && looksLikeDocument(uri)
     }
 
     private fun handleUrlInput() {
@@ -1124,6 +1241,186 @@ class MainActivity : AppCompatActivity() {
         return candidate.headers + ("Cookie" to cookie)
     }
 
+    // ---------------------------------------------------------------- slides (PDF/ODP) preview
+
+    private fun openDocumentPreview(uri: Uri) {
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val name = displayName(uri)
+        val mime = contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
+        val lowerName = name.lowercase(Locale.US)
+        AppLog.i("PageCast", "document chosen name=${name.take(80)}")
+        when {
+            mime == PDF_MIME || lowerName.endsWith(".pdf") -> openPdfPreview(uri, name)
+            mime == ODP_MIME || lowerName.endsWith(".odp") -> openOdpPreview(uri, name)
+            else -> setStatus(getString(R.string.status_unsupported_document))
+        }
+    }
+
+    private fun prepareSlideOverlay() {
+        binding.pageCastTitle.text = docTitle
+        binding.pageWebView.stopLoading()
+        updatePageCastUi(casting = false)
+        binding.pageCastOverlay.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        pageCastBackCallback.isEnabled = true
+        setPageCastSystemBarsHidden(true)
+    }
+
+    private fun openPdfPreview(uri: Uri, name: String) {
+        val pfd = runCatching { contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        if (pfd == null) {
+            AppLog.w("PageCast", "pdf open failed: no descriptor")
+            setStatus(getString(R.string.status_could_not_open_file))
+            return
+        }
+        val renderer = runCatching { PdfRenderer(pfd) }.getOrNull()
+        if (renderer == null) {
+            runCatching { pfd.close() }
+            AppLog.w("PageCast", "pdf open failed: unreadable")
+            setStatus(getString(R.string.status_could_not_open_file))
+            return
+        }
+        val count = runCatching { renderer.pageCount }.getOrDefault(0)
+        if (count <= 0) {
+            runCatching { renderer.close() }
+            runCatching { pfd.close() }
+            AppLog.w("PageCast", "pdf open failed: no pages")
+            setStatus(getString(R.string.status_could_not_open_file))
+            return
+        }
+        closePdfRenderer()
+        docLoadToken++
+        odpBytes = null
+        odpViewerReady = false
+        pdfRenderer = renderer
+        pdfPfd = pfd
+        pdfPageCount = count
+        pdfPageIndex = -1
+        docTitle = name.trim().ifEmpty { getString(R.string.slides_label) }
+        slideSource = SlideSource.PDF
+        binding.pageWebView.visibility = View.GONE
+        binding.pdfPageView.visibility = View.VISIBLE
+        prepareSlideOverlay()
+        AppLog.i("PageCast", "pdf preview open name=${docTitle.orEmpty().take(80)} pages=$count")
+        showPdfPage(0)
+    }
+
+    private fun showPdfPage(index: Int) {
+        val renderer = pdfRenderer ?: return
+        if (pdfPageCount <= 0) return
+        val target = ((index % pdfPageCount) + pdfPageCount) % pdfPageCount
+        if (target == pdfPageIndex) return
+        val page = runCatching { renderer.openPage(target) }.getOrNull()
+        if (page == null) {
+            AppLog.w("PageCast", "pdf page open failed index=$target")
+            return
+        }
+        try {
+            val width: Int
+            val height: Int
+            if (page.width >= page.height) {
+                width = PDF_RENDER_MAX_DIM
+                height = (PDF_RENDER_MAX_DIM.toLong() * page.height / page.width).toInt().coerceAtLeast(1)
+            } else {
+                height = PDF_RENDER_MAX_DIM
+                width = (PDF_RENDER_MAX_DIM.toLong() * page.width / page.height).toInt().coerceAtLeast(1)
+            }
+            val bitmap = createBitmap(width, height)
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val old = pdfBitmap
+            pdfBitmap = bitmap
+            binding.pdfPageView.setImageBitmap(bitmap)
+            old?.recycle()
+            pdfPageIndex = target
+            AppLog.i("PageCast", "pdf page ${target + 1}/$pdfPageCount")
+        } catch (e: Exception) {
+            AppLog.w("PageCast", "pdf render failed: ${e.message}")
+        } finally {
+            runCatching { page.close() }
+        }
+    }
+
+    private fun closePdfRenderer() {
+        runCatching { pdfRenderer?.close() }
+        pdfRenderer = null
+        runCatching { pdfPfd?.close() }
+        pdfPfd = null
+        pdfPageCount = 0
+        pdfPageIndex = -1
+        binding.pdfPageView.setImageDrawable(null)
+        val bitmap = pdfBitmap
+        pdfBitmap = null
+        bitmap?.recycle()
+    }
+
+    private fun openOdpPreview(uri: Uri, name: String) {
+        closePdfRenderer()
+        docLoadToken++
+        val token = docLoadToken
+        odpBytes = null
+        odpViewerReady = false
+        docTitle = name.trim().ifEmpty { getString(R.string.slides_label) }
+        slideSource = SlideSource.ODP
+        binding.pdfPageView.visibility = View.GONE
+        binding.pageWebView.visibility = View.VISIBLE
+        configurePageWebView()
+        binding.pageCastTitle.text = docTitle
+        prepareSlideOverlay()
+        AppLog.i("PageCast", "odp preview open name=${docTitle.orEmpty().take(80)}")
+        binding.pageWebView.loadUrl(ODP_VIEWER_URL)
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                }.getOrNull()
+            }
+            if (token != docLoadToken || slideSource != SlideSource.ODP) return@launch
+            if (bytes == null || bytes.isEmpty()) {
+                AppLog.w("PageCast", "odp read failed")
+                setStatus(getString(R.string.status_could_not_open_file))
+                teardownPageCastPreview()
+                return@launch
+            }
+            AppLog.i("PageCast", "odp read bytes=${bytes.size}")
+            odpBytes = bytes
+            uploadOdpToViewerIfReady()
+        }
+    }
+
+    private fun uploadOdpToViewerIfReady() {
+        val bytes = odpBytes ?: return
+        if (!odpViewerReady || slideSource != SlideSource.ODP) return
+        odpBytes = null
+        val token = docLoadToken
+        lifecycleScope.launch {
+            var offset = 0
+            while (offset < bytes.size) {
+                if (token != docLoadToken || slideSource != SlideSource.ODP) return@launch
+                val end = minOf(offset + ODP_CHUNK_BYTES, bytes.size)
+                val chunk = bytes.copyOfRange(offset, end)
+                val b64 = withContext(Dispatchers.Default) {
+                    Base64.encodeToString(chunk, Base64.NO_WRAP)
+                }
+                if (token != docLoadToken || slideSource != SlideSource.ODP) return@launch
+                binding.pageWebView.evaluateJavascript(
+                    "window.__odpAppendChunk && window.__odpAppendChunk('$b64');",
+                    null,
+                )
+                offset = end
+            }
+            if (token == docLoadToken && slideSource == SlideSource.ODP) {
+                binding.pageWebView.evaluateJavascript(
+                    "window.__odpRenderChunks && window.__odpRenderChunks();",
+                    null,
+                )
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- page as video
 
     private fun startPageCastOverlay(urlOverride: String? = null) {
@@ -1132,14 +1429,17 @@ class MainActivity : AppCompatActivity() {
             setStatus(getString(R.string.status_need_page_cast))
             return
         }
+        closePdfRenderer()
+        docLoadToken++
+        slideSource = SlideSource.WEB
+        docTitle = null
+        odpBytes = null
+        odpViewerReady = false
+        binding.pdfPageView.visibility = View.GONE
+        binding.pageWebView.visibility = View.VISIBLE
         binding.pageCastTitle.text = getString(R.string.page_cast_title_host, hostOf(url))
         configurePageWebView()
-        updatePageCastUi(casting = false)
-        binding.pageCastOverlay.visibility = View.VISIBLE
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        pageCastBackCallback.isEnabled = true
-        setPageCastSystemBarsHidden(true)
+        prepareSlideOverlay()
         AppLog.i("PageCast", "page preview open ${AppLog.safeUrl(url)}")
         binding.pageWebView.loadUrl(url)
     }
@@ -1160,17 +1460,30 @@ class MainActivity : AppCompatActivity() {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
         }
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (slideSource == SlideSource.ODP && url?.endsWith("odp_viewer.html") == true) {
+                    odpViewerReady = true
+                    uploadOdpToViewerIfReady()
+                }
+            }
+        }
     }
 
     private fun startPageCastFlow() {
         if (app.pageCast.running.value) return
-        val url = signInTargetUrl()
-        if (url == null) {
-            setStatus(getString(R.string.status_need_page_cast))
-            return
+        val source = slideSource
+        val mediaTitle = if (source == SlideSource.PDF || source == SlideSource.ODP) {
+            docTitle ?: getString(R.string.slides_label)
+        } else {
+            val url = signInTargetUrl()
+            if (url == null) {
+                setStatus(getString(R.string.status_need_page_cast))
+                return
+            }
+            getString(R.string.page_cast_media_title, hostOf(url))
         }
-        val mediaTitle = getString(R.string.page_cast_media_title, hostOf(url))
         val sheet = DevicePickerSheet(
             activity = this,
             castManager = app.castManager,
@@ -1212,9 +1525,22 @@ class MainActivity : AppCompatActivity() {
     private fun teardownPageCastPreview() {
         binding.root.removeCallbacks(rehideBarsRunnable)
         stopSlideCapture()
+        docLoadToken++
+        val wasOdp = slideSource == SlideSource.ODP
+        slideSource = SlideSource.NONE
+        docTitle = null
+        odpBytes = null
+        odpViewerReady = false
+        closePdfRenderer()
+        binding.pdfPageView.visibility = View.GONE
+        binding.pageWebView.visibility = View.VISIBLE
         pageCastBackCallback.isEnabled = false
         binding.pageCastOverlay.visibility = View.GONE
-        binding.pageWebView.stopLoading()
+        if (wasOdp) {
+            binding.pageWebView.loadUrl("about:blank")
+        } else {
+            binding.pageWebView.stopLoading()
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setPageCastSystemBarsHidden(false)
         // Some devices (e.g. Samsung) persist the activity-forced landscape as the system
@@ -1540,5 +1866,12 @@ class MainActivity : AppCompatActivity() {
         private const val IMMERSIVE_REHIDE_MS = 750L
         private const val SLIDES_POLL_MS = 500L
         private const val SLIDES_FIRST_DELAY_MS = 300L
+        private const val SWIPE_MIN_PX = 60f
+        private const val PDF_RENDER_MAX_DIM = 1600
+        private const val ODP_CHUNK_BYTES = 192 * 1024
+        private const val PDF_MIME = "application/pdf"
+        private const val ODP_MIME = "application/vnd.oasis.opendocument.presentation"
+        private const val ODP_VIEWER_URL = "file:///android_asset/odp_viewer.html"
+        private const val VIEWER_LOG_PREFIX = "[CastToAll]"
     }
 }

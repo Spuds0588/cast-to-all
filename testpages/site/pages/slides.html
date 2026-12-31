@@ -2,50 +2,98 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Page Cast Slides — Cast to All</title>
+<link rel="stylesheet" href="/style.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #fff; color: #111; font-family: sans-serif; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #fff; color: #111; font-family: sans-serif; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
   #slide { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; }
-  #num { font-size: 22vw; font-weight: 800; line-height: 1; }
-  #sub { font-size: 4vw; }
-  .nav { position: absolute; bottom: 0; height: 14vh; width: 50%; border: 0; margin: 0; font-size: 4vh; font-family: sans-serif; background: #111; color: #fff; }
-  #prev { left: 0; }
-  #next { left: 50%; }
-  .nav:active { background: #555; }
+  #num { font-size: 30vw; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  #label { font-size: 5vw; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.8; }
+  #dots { position: absolute; left: 0; right: 0; bottom: 4vh; display: flex; justify-content: center; gap: 1.6vh; }
+  .dot { width: 1.4vh; height: 1.4vh; border-radius: 50%; background: #ccc; }
+  .dot.active { background: #111; }
 </style>
 </head>
 <body>
 <div id="slide">
   <div id="num">1</div>
-  <div id="sub">Slide One</div>
+  <div id="label">Slide One</div>
 </div>
-<button class="nav" id="prev">Previous</button>
-<button class="nav" id="next">Next</button>
+<div id="dots"></div>
 <script>
   var slides = [
-    { name: 'One', bg: '#ffffff', fg: '#111111' },
-    { name: 'Two', bg: '#111111', fg: '#ffffff' },
-    { name: 'Three', bg: '#1b3a5c', fg: '#ffffff' },
-    { name: 'Four', bg: '#f2c200', fg: '#111111' },
-    { name: 'Five', bg: '#0f2a1f', fg: '#ffffff' }
+    { num: '1', label: 'Slide One', bg: '#ffffff', fg: '#111111' },
+    { num: '2', label: 'Slide Two', bg: '#111111', fg: '#ffffff' },
+    { num: '3', label: 'Slide Three', bg: '#f2f2f2', fg: '#111111' },
+    { num: '4', label: 'Slide Four', bg: '#1b1b1b', fg: '#ffffff' },
+    { num: '5', label: 'Slide Five', bg: '#ffffff', fg: '#111111' }
   ];
   var current = 0;
-  function show() {
-    var s = slides[current];
-    document.body.style.background = s.bg;
-    document.getElementById('slide').style.color = s.fg;
-    document.getElementById('num').textContent = String(current + 1);
-    document.getElementById('sub').textContent = s.name + ' — slide ' + (current + 1) + ' of ' + slides.length;
+  var dots = document.getElementById('dots');
+
+  function renderDots() {
+    dots.innerHTML = '';
+    for (var i = 0; i < slides.length; i++) {
+      var dot = document.createElement('div');
+      dot.className = 'dot' + (i === current ? ' active' : '');
+      dots.appendChild(dot);
+    }
   }
-  document.getElementById('prev').onclick = function () {
-    current = (current + slides.length - 1) % slides.length;
-    show();
-  };
-  document.getElementById('next').onclick = function () {
+
+  function show() {
+    var slide = slides[current];
+    var slideEl = document.getElementById('slide');
+    slideEl.style.background = slide.bg;
+    slideEl.style.color = slide.fg;
+    document.getElementById('num').textContent = slide.num;
+    document.getElementById('label').textContent = slide.label;
+    document.body.style.background = slide.bg;
+    renderDots();
+  }
+
+  function next() {
     current = (current + 1) % slides.length;
     show();
-  };
+  }
+
+  function prev() {
+    current = (current + slides.length - 1) % slides.length;
+    show();
+  }
+
+  // Swipe only: no Previous/Next buttons on the page.
+  var startX = 0;
+  var startY = 0;
+  var tracking = false;
+
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) {
+      tracking = false;
+      return;
+    }
+    tracking = true;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+  }, { passive: true });
+
+  document.addEventListener('touchend', function (e) {
+    if (!tracking || !e.changedTouches.length) return;
+    tracking = false;
+    var dx = e.changedTouches[0].clientX - startX;
+    var dy = e.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (dx < 0) next(); else prev();
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchcancel', function () { tracking = false; }, { passive: true });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') next();
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') prev();
+  });
+
   show();
 </script>
 </body>

@@ -263,13 +263,14 @@
 
 ## 3e. Page Cast (Slides PNG), Live Screen Share & Audio-Only HLS Wrapper (Phase 5, verified)
 
-- **Page cast flow (slides only, Session 14; source split Session 17):** SOURCE row
-  `sourcePageRow` (`Whole web page`) -> PAGE step (`webMode = PAGE`) -> enter a page link and
-  tap go/Enter -> `MainActivity.openPagePreview(url)` -> `startPageCastOverlay(url)` opens a
-  fullscreen landscape overlay (`pageCastOverlay` in `activity_main.xml`: preview WebView,
-  `pageCastBar` with title + Cancel/Stop + Cast). There is no Cast page button in the stream
-  step (Session 17 removed `pageCastButton`). Cast -> `DevicePickerSheet` (title `Page ·
-  <host>`). The page-cast video
+- **Page cast flow (slides only, Session 14; source split Session 17; PDF/ODP Session 18):**
+  SOURCE row `sourcePageRow` (`Whole web page`) -> PAGE step (`webMode = PAGE`) -> enter a page
+  link and tap go/Enter -> `MainActivity.openPagePreview(url)` -> `startPageCastOverlay(url)`
+  opens the fullscreen landscape overlay (`pageCastOverlay` in `activity_main.xml`: preview
+  `pageWebView`, PDF `pdfPageView` ImageView, and `pageCastBar` with title + Cancel/Stop +
+  Cast; see 3g for the `sourceSlidesRow` PDF/ODP path). There is no Cast page button in the
+  stream step (Session 17 removed `pageCastButton`). Cast -> `DevicePickerSheet` (title `Page ·
+  <host>` for web pages, or the file name for PDF/ODP). The page-cast video
   mode, `Slides`/`Video` toggle, `castHeartbeat` view and animator, `PageCastMode`,
   `PageCastEncoder` and `PageCastService` were removed in Session 14 (live screen share
   replaces video mode). Page cast is Chromecast only; picking AirPlay/DLNA shows
@@ -444,22 +445,28 @@
 - PDF note: the preview is an Android WebView, which does not render bare PDF files; slide
   decks / PDFs must be shown by a web page (web viewer). No PDF renderer in the app.
 
-## 3f. Wizard UI (Sessions 16–17, verified)
+## 3f. Wizard UI (Sessions 16–17, updated Session 18, verified)
 
 - **Layout (`activity_main.xml`):** top bar = `navBackButton` (hidden when no back), dynamic
   `titleText` (`Cast to All` / `Video or audio` / `Whole web page` / `Choose a video` /
   `Cast options`), `logButton`. Global `statusText` below the top bar is `GONE` when blank
   (`setStatus("")`). Old top-bar Sign in / Cast page / Share screen / Cast route buttons are
-  removed. Layout has 79 views (lint TooManyViews limit 80) — keep new views out of this file
-  or extract a child layout if adding more.
+  removed. Layout has 65 views (Session 18; lint TooManyViews limit 80): the source rows live
+  in `item_source_row.xml` and are inflated into `sourceRowsContainer` in
+  `setupSourcePanel()`/`addSourceRow()`, with stable row ids from `values/ids.xml`.
 - **Steps (panels in one ScrollView):**
-  - `sourcePanel` (SOURCE): `What do you want to cast?` + four clickable title rows (18sp
-    title, 13sp subtitle, compound chevron `ic_chevron_right` via `app:drawableEndCompat` /
-    `app:drawableTint`, 1dp divider, no buttons):
+  - `sourcePanel` (SOURCE): `What do you want to cast?` + five clickable title rows inflated
+    from `item_source_row.xml` (18sp title, 13sp subtitle, chevron `ic_chevron_right` via
+    `app:drawableEndCompat`/`app:drawableTint`, 1dp divider inside each row except the last;
+    no buttons; row background is `android:foreground="?attr/selectableItemBackground"` to
+    avoid overdraw):
     - `sourceStreamRow` — `Video or audio` / `Find a video or audio stream on a page or link.`
       -> `showWebStep(share = false, mode = WebMode.STREAMS)`.
     - `sourcePageRow` — `Whole web page` / `Show a page on the TV as slides. Chromecast only.`
       -> `showWebStep(share = false, mode = WebMode.PAGE)`.
+    - `sourceSlidesRow` (Session 18) — `Slides or PDF` / `Show a PDF or OpenOffice Impress file
+      on the TV. Swipe to flip slides.` -> `docPicker.launch(arrayOf(PDF_MIME, ODP_MIME))`
+      (DocumentsUI filtered to PDF + ODP) -> `openDocumentPreview(uri)` (see 3g).
     - `sourceFileRow` — `Local file` / `Play a video or audio file from this phone.` -> file
       picker -> CAST candidate back = SOURCE.
     - `sourceScreenRow` — `Share screen` / `Mirror this phone's screen with audio.` -> CAST
@@ -478,12 +485,16 @@
     `castDevicesStatus` rendered from `castManager.discovery` with `ItemDeviceBinding`.
     `ScreenShare` selection shows `Screen share` / `Whole screen with audio`.
 - **State (`MainActivity`):** `WizardStep { SOURCE, WEB, CAST }`, `WebMode { STREAMS, PAGE }`,
-  `CastTarget { Candidate(candidate), ScreenShare }`, `castTarget`, `castBackStep`,
-  `sharedWeb`, `webMode`, `discoveryUi`. Methods: `showSourceStep()`, `showWebStep(share,
-  mode)`, `showCastStep(target, back)`, `selectCandidate()`, `updateWizardChrome()`,
-  `handleWizardBack()`, `renderCastTarget()`, `renderCastDevices(ui)`,
+  `SlideSource { NONE, WEB, PDF, ODP }`, `CastTarget { Candidate(candidate), ScreenShare }`,
+  `castTarget`, `castBackStep`, `sharedWeb`, `webMode`, `discoveryUi`, `slideSource`,
+  `docTitle`, `docLoadToken`, PDF (`pdfRenderer`, `pdfPfd`, `pdfPageCount`, `pdfPageIndex`,
+  `pdfBitmap`), ODP (`odpBytes`, `odpViewerReady`). Methods: `showSourceStep()`,
+  `showWebStep(share, mode)`, `showCastStep(target, back)`, `selectCandidate()`,
+  `updateWizardChrome()`, `handleWizardBack()`, `renderCastTarget()`, `renderCastDevices(ui)`,
   `onCastLocationPicked()`, `startScreenShareToDevice(device)`, `openSharedLocalFile()`,
-  `normalizeHttpUrl(raw)`, `openPagePreview(url)`, `startPageCastOverlay(urlOverride)`.
+  `normalizeHttpUrl(raw)`, `openPagePreview(url)`, `startPageCastOverlay(urlOverride)`,
+  `openDocumentPreview(uri)`, `openPdfPreview`, `showPdfPage`, `closePdfRenderer`,
+  `openOdpPreview`, `uploadOdpToViewerIfReady`, `prepareSlideOverlay`.
   `updateProxied` updates both the candidate list and the active `castTarget`.
   `sourceStreamRow` drops leftover local candidates; `openUrl` clears all candidates then
   either shows CAST (direct media, back = WEB) or sniffs the page in STREAMS mode.
@@ -503,7 +514,10 @@
 - **Ingress routing:** page URL share/VIEW -> `openUrl(url)` then `showWebStep(share = true)`
   (always STREAMS, title `Choose a video`); direct media URL share/VIEW -> clear candidates,
   `addDirectCandidate`, CAST back = null; shared local file / VIEW content|file -> clear
-  candidates, `addLocalFile`, CAST back = null; invalid shared text -> `showSourceStep()` +
+  candidates, `addLocalFile`, CAST back = null; shared/VIEW PDF or ODP (SEND or VIEW, MIME
+  `application/pdf` / `application/vnd.oasis.opendocument.presentation`, or generic MIME/zip/
+  octet-stream with `.pdf`/`.odp` name via `isDocumentShare`) -> `openDocumentPreview(uri)`
+  (slides preview opens directly, no cast step); invalid shared text -> `showSourceStep()` +
   invalid-link status. Normal launch calls `showSourceStep()` then `handleIntent(intent)`.
   Logs: `Ingress: wizard step=source`, `wizard step=web shared=<bool> mode=<streams|page>`,
   `wizard step=cast target=<title|screen>`, `page source <url>`.
@@ -517,6 +531,8 @@
   to cast.`, `status_stream_added` = `Stream ready. Choose where to cast.`,
   `status_local_added` = `Local file ready.`. `title_stream` `Video or audio`, `title_page`
   `Whole web page`, `title_choose_video` `Choose a video`, `title_cast` `Cast options`.
+  Session 18 adds `source_slides_title` `Slides or PDF`, `source_slides_desc`,
+  `status_unsupported_document`, `status_could_not_open_file`, `slides_label` `Slides`.
   Removed `title_web`, `source_web/file/screen`, `action_page_cast`.
 - **Verified (S7 edge + Basement TV):**
   - Session 16: normal source screen; WEB -> multi page -> card -> CAST (Proxy/Direct toggle,
@@ -533,6 +549,74 @@
     both back to source. First page-cast attempt hit the known transient `session ended
     error=2156` and the 25 s watchdog closed the preview with `Could not cast the page.`; the
     retry succeeded. Keep retry in mind for any Cast test right after another session ends.
+  - Session 18: five title-row source screen; filtered DocumentsUI picker lists test PDF and
+    ODP; PDF preview + swipes (`pdf page X/N`), ODP preview rendered by `odp-engine` + swipes
+    (`viewer odp slide X/N`), web `slides.html` swipe-only (no buttons); each source cast to
+    Basement TV with gen=1 then gen=2 after a swipe (served twice, load accepted, state 3),
+    Back stop clean; VIEW content URI with grant opens PDF and ODP previews directly. Details
+    in 3g.
+
+## 3g. Slides: Swipe-Only Pages, PDF & OpenDocument Impress (Session 18, verified)
+
+- **User request:** no Previous/Next buttons on slides — swipe to flip them; add PDF support;
+  use the user's `Spuds0588/OpenDocument-Engine-Suite` library for OpenOffice Impress (`.odp`).
+- **Swipe-only slides:** `testpages/site/pages/slides.html` has no buttons; 5 full-screen slides,
+  dot indicators, `touch-action: none`, touch swipe left = next / right = previous (wraps,
+  > 40 px horizontal with 1.5x dominance; keyboard arrows kept for desktop). PDF preview
+  (`pdfPageView` touch listener, dx > 60 px and horizontal > 1.5x dy) and ODP viewer
+  (`odp_viewer.html`, same threshold as slides.html) are swipe-only. The only overlay controls
+  are Cancel/Stop and Cast in `pageCastBar` (hidden while casting).
+- **PDF pipeline:** `openDocumentPreview(uri)` (after DocumentsUI `docPicker` or doc share/
+  VIEW) calls `takePersistableUriPermission` best-effort, logs `document chosen name=...`,
+  detects PDF by MIME or `.pdf` name, opens `contentResolver.openFileDescriptor(uri, "r")` +
+  `PdfRenderer`, logs `pdf preview open name=... pages=N`, sets `slideSource = PDF`, hides
+  `pageWebView`, shows `pdfPageView` (ImageView fitCenter on black inside `pageCastOverlay`).
+  `showPdfPage(index)` wraps modulo page count, opens one page at a time, renders ARGB_8888 up
+  to `PDF_RENDER_MAX_DIM = 1600` px on the long side (`createBitmap(w,h)`, white background,
+  `RENDER_MODE_FOR_DISPLAY`), swaps the bitmap, recycles the old one, logs `pdf page X/N`;
+  page closed in `finally`. `closePdfRenderer()` closes renderer + PFD, clears image, recycles
+  bitmap; called on new document, teardown and `onDestroy`.
+- **ODP pipeline:** assets `odp-engine.js` (copy of
+  `packages/odp-engine/dist/global.js` from
+  https://github.com/Spuds0588/OpenDocument-Engine-Suite with MIT header; Copyright (c) 2026
+  Corey Burns; original license in `assets/odp-engine-LICENSE.txt`) and `odp_viewer.html`.
+  `openOdpPreview(uri, name)` sets `slideSource = ODP`, configures `pageWebView` (file access to
+  assets works with default settings; JS/DOM storage on), loads
+  `file:///android_asset/odp_viewer.html`, reads the URI bytes on `Dispatchers.IO` (logs
+  `odp read bytes=N`). On `WebViewClient.onPageFinished` for `odp_viewer.html` and ODP bytes
+  ready, `uploadOdpToViewerIfReady()` encodes 192 KiB raw chunks to base64 (`Base64.NO_WRAP`)
+  on `Dispatchers.Default` and calls `evaluateJavascript("window.__odpAppendChunk('...')")`,
+  then `window.__odpRenderChunks()`. Viewer: `atob` -> Uint8Array chunks -> concat ->
+  `ODP.parseODP(bytes)` -> `deck.toHTML()` -> DOMParser -> deck `<style>` inserted before the
+  viewer style -> `section.odp-slide` elements into `#stage` -> show one slide, `fit()` scales
+  via transform to fit viewport (`resize`/`orientationchange`); navigation functions
+  `__odpNext/__odpPrev` + touch swipe; logs `[CastToAll] odp slide X/N` and
+  `[CastToAll] error ...`. `WebChromeClient` relays only console messages starting with
+  `[CastToAll]` as `PageCast: viewer ...` (all other console messages are dropped).
+  Requires WebView with `DecompressionStream('deflate-raw')` (phone Chrome 138 supports it).
+- **Overlay/cast integration:** `prepareSlideOverlay()` shared by web/PDF/ODP (title, stop
+  loading, `updatePageCastUi(false)`, show overlay, keep screen on, landscape, back callback,
+  immersive bars). `startPageCastOverlay(url)` (web) closes PDF, increments `docLoadToken`,
+  sets `slideSource = WEB`, `docTitle = null`, hides `pdfPageView`, shows `pageWebView`,
+  title `Page · host`. `startPageCastFlow()` picks `docTitle` (file name) for PDF/ODP else
+  `Page · host`; `DevicePickerSheet` title then becomes `Cast "<file>"`. Snapshots still use
+  `PixelCopy` of the whole decor view, so swipes produce new slide generations automatically.
+  `teardownPageCastPreview()` cancels upload (`docLoadToken++`), clears source/doc/ODP flags,
+  closes PDF, hides `pdfPageView`, shows `pageWebView`, loads `about:blank` if ODP else
+  `stopLoading()`, clears keep-screen-on, restores portrait. Manifest adds SEND and VIEW
+  filters for `application/pdf` and `application/vnd.oasis.opendocument.presentation`.
+- **Logs (module `PageCast`):** `document chosen name=...`, `pdf preview open name=... pages=N`,
+  `pdf page X/N`, `pdf open failed: ...`, `pdf render failed: ...`, `odp preview open name=...`,
+  `odp read bytes=N`, `odp read failed`, `viewer odp slide X/N`, `viewer error ...`.
+- **Test notes:** DocumentsUI on the S7 edge shows `.odp` in the filtered picker even when
+  MediaStore MIME is NULL; plain SEND `--eu EXTRA_STREAM` still lacks a URI grant under adb
+  (use `am start -f 0x1 -a VIEW -d content://media/external/file/<id> -t <mime>`); test PDF
+  from ghostscript and ODP from the library's `test/helpers/odf.js` `buildOdf`, push to
+  `/sdcard/Download/` and delete after; physical touchscreen touches can add extra page turns
+  while testing, check injected swipe timestamps vs `InputReader` if logs look noisy.
+- **Limits:** ODP engine is a static renderer (text, shapes, images; skips video/audio, OLE,
+  charts); test deck was 2.2 KB (single chunk), multi-chunk upload untested; cast is
+  Chromecast-only still images like page cast; TV picture not viewed by camera.
 
 ## 4. Logging & Diagnostics Rules
 
