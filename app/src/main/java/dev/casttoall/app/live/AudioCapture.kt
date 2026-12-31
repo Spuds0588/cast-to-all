@@ -27,6 +27,7 @@ import dev.casttoall.app.util.AppLog
 class AudioCapture(
     private val context: Context,
     private val projection: MediaProjection?,
+    private val logTag: String = "ScreenShare",
     private val onFrame: (ByteArray) -> Unit,
 ) {
     enum class Mode { PLAYBACK, MICROPHONE }
@@ -49,12 +50,12 @@ class AudioCapture(
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            AppLog.w("ScreenShare", "audio capture skipped: RECORD_AUDIO not granted")
+            AppLog.w(logTag, "audio capture skipped: RECORD_AUDIO not granted")
             return false
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && projection != null) {
             if (startRecord(playback = true)) return true
-            AppLog.w("ScreenShare", "audio playback capture failed; trying microphone")
+            AppLog.w(logTag, "audio playback capture failed; trying microphone")
         }
         return startRecord(playback = false)
     }
@@ -67,7 +68,7 @@ class AudioCapture(
         val sr = SAMPLE_RATE
         val minBuffer = AudioRecord.getMinBufferSize(sr, channelMask, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuffer <= 0) {
-            AppLog.w("ScreenShare", "audio record unsupported for sr=$sr channels=$useChannels")
+            AppLog.w(logTag, "audio record unsupported for sr=$sr channels=$useChannels")
             return false
         }
         val chunkBytes = CHUNK_FRAMES * BYTES_PER_SAMPLE * useChannels
@@ -88,15 +89,15 @@ class AudioCapture(
                 buildMicRecord(format, bufferBytes)
             }
         } catch (e: Exception) {
-            AppLog.w("ScreenShare", "audio record init failed (${if (playback) "playback" else "mic"}): ${e.javaClass.simpleName}: ${e.message}")
+            AppLog.w(logTag, "audio record init failed (${if (playback) "playback" else "mic"}): ${e.javaClass.simpleName}: ${e.message}")
             return false
         }
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            AppLog.w("ScreenShare", "audio record not initialized (${if (playback) "playback" else "mic"})")
+            AppLog.w(logTag, "audio record not initialized (${if (playback) "playback" else "mic"})")
             runCatching { rec.release() }
             return false
         }
-        val aac = AacEncoder(sr, useChannels, onFrame)
+        val aac = AacEncoder(sr, useChannels, onFrame, logTag = logTag)
         if (!aac.start()) {
             runCatching { rec.release() }
             return false
@@ -105,7 +106,7 @@ class AudioCapture(
             rec.startRecording()
             rec.recordingState == AudioRecord.RECORDSTATE_RECORDING
         } catch (e: Exception) {
-            AppLog.w("ScreenShare", "audio record start failed: ${e.javaClass.simpleName}: ${e.message}")
+            AppLog.w(logTag, "audio record start failed: ${e.javaClass.simpleName}: ${e.message}")
             false
         }
         if (!started) {
@@ -123,7 +124,7 @@ class AudioCapture(
         thread = t
         t.start()
         AppLog.i(
-            "ScreenShare",
+            logTag,
             "audio capture started mode=${if (playback) "playback" else "microphone"} " +
                 "sampleRate=$sr channels=$useChannels bitrate=$AUDIO_BITRATE buffer=$bufferBytes",
         )
@@ -161,7 +162,7 @@ class AudioCapture(
             while (running) {
                 val read = rec.read(buffer, 0, buffer.size)
                 if (read <= 0) {
-                    if (read < 0 && running) AppLog.w("ScreenShare", "audio read failed code=$read")
+                    if (read < 0 && running) AppLog.w(logTag, "audio read failed code=$read")
                     if (read < 0) break
                     continue
                 }
@@ -171,11 +172,11 @@ class AudioCapture(
                 chunks++
             }
         } catch (e: Exception) {
-            if (running) AppLog.w("ScreenShare", "audio capture stopped: ${e.javaClass.simpleName}: ${e.message}")
+            if (running) AppLog.w(logTag, "audio capture stopped: ${e.javaClass.simpleName}: ${e.message}")
         }
         if (running) {
             running = false
-            AppLog.w("ScreenShare", "audio capture loop ended early chunks=$chunks")
+            AppLog.w(logTag, "audio capture loop ended early chunks=$chunks")
         }
     }
 
@@ -192,7 +193,7 @@ class AudioCapture(
         t?.let { runCatching { it.join(800) } }
         runCatching { rec?.release() }
         runCatching { aac?.release() }
-        AppLog.i("ScreenShare", "audio capture stopped")
+        AppLog.i(logTag, "audio capture stopped")
     }
 
     companion object {

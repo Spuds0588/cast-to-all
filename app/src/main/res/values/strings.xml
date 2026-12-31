@@ -29,6 +29,8 @@
     <string name="source_file_desc">Play a video or audio file from this phone.</string>
     <string name="source_screen_title">Share screen</string>
     <string name="source_screen_desc">Mirror this phone\'s screen with audio.</string>
+    <string name="source_camera_title">Camera</string>
+    <string name="source_camera_desc">Stream live video and microphone audio from this phone.</string>
     <string name="source_network_title">Check this network</string>
     <string name="source_network_desc">See castable displays here, then send one a test image.</string>
     <string name="network_heading">Can you cast here?</string>
@@ -154,6 +156,10 @@
     <string name="cast_option_hint">Proxy sends the stream through this phone (adds page headers and rewrites HLS). Direct sends the link as-is.</string>
     <string name="cast_selected_candidate">%1$s · %2$s</string>
     <string name="cast_screen_subtitle">Whole screen with audio</string>
+    <string name="camera_share_label">Camera &amp; microphone</string>
+    <string name="camera_share_subtitle">Phone camera with microphone</string>
+    <string name="camera_share_title">Camera live</string>
+    <string name="camera_share_target_count">%1$s displays</string>
     <string name="action_open_external">Open in another app</string>
     <string name="page_cast_title_host">Page · %1$s</string>
     <string name="page_cast_media_title">Page · %1$s</string>
@@ -175,6 +181,12 @@
     <string name="status_screen_share_stopped">Screen share stopped.</string>
     <string name="status_screen_share_running">Screen share is already running. Stop it from the notification.</string>
     <string name="status_screen_share_audio_denied">Audio permission is needed to share the screen. Allow microphone access and try again.</string>
+    <string name="status_camera_share_started">Sharing camera to %1$s. Stop from the notification.</string>
+    <string name="status_camera_share_failed">Could not start the camera.</string>
+    <string name="status_camera_share_stopped">Camera share stopped.</string>
+    <string name="status_camera_share_running">Camera share is already running. Stop it from the notification.</string>
+    <string name="status_camera_share_permissions_denied">Camera and microphone permissions are needed to share the camera. Allow both and try again.</string>
+    <string name="status_camera_share_unavailable">This phone has no camera available.</string>
 
     <!-- Ingress -->
     <string name="url_hint">Paste video, audio or page URL</string>
@@ -283,6 +295,8 @@
     <string name="notif_casting_text">Streaming to %1$s</string>
     <string name="notif_screen_share_title">Sharing screen</string>
     <string name="notif_screen_share_text">Sharing screen to %1$s</string>
+    <string name="notif_camera_share_title">Sharing camera</string>
+    <string name="notif_camera_share_text">Camera live to %1$s</string>
     <string name="notif_stop">Stop</string>
     <string name="notif_guard_channel_name">Cast blocking service</string>
     <string name="notif_guard_channel_desc">Shows when the stop or block service is on</string>

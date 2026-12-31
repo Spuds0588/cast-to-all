@@ -12,8 +12,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
   each with an icon: **Video** (find video files and HLS/DASH streams on a page or link),
   **Audio** (find audio files on a page or link), **Whole web page** (show a page on the TV as
   slides, Chromecast only), **Slides or PDF** (show a local PDF or OpenOffice Impress file as
-  slides, swipe to flip, Chromecast only), **Local file**, **Share screen**, and **Check this
-  network** (see below). The top bar shows the broadcast-tower logo. After you choose a source
+  slides, swipe to flip, Chromecast only), **Local file**, **Share screen**, **Camera** (live phone camera and microphone), and **Check
+  this network** (see below). The top bar shows the broadcast-tower logo. After you choose a source
   and what to cast, the app moves on to cast options and the list of cast locations. When you
   share a link or file to the app, the source step is skipped: a page link opens the stream
   picker (`Choose video or audio`, or narrower when the share names video or audio), and a
@@ -55,8 +55,8 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 - **Cast to several displays at once** — On **Cast options**, tap any number of Chromecast and
   DLNA displays (the list shows check marks and a **Cast to N displays** button), then cast one
   stream to all of them. **Whole web page** and **Slides or PDF** pickers also accept several
-  Chromecasts. Displays are not kept in sync. **Share screen** and AirPlay stay single-display
-  (tap one AirPlay receiver at a time). Chromecast casting connects directly to each display
+  Chromecasts, and **Camera** also accepts several displays. Displays are not kept in sync.
+  **Share screen** and AirPlay stay single-display (tap one AirPlay receiver at a time). Chromecast casting connects directly to each display
   over CASTV2 (the Cast SDK is used only to discover routes), so several sessions can run at
   once.
 - **Cast a web page to the TV** — Choose **Whole web page**, paste the page link and tap the
@@ -159,7 +159,7 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
 ## Usage
 
 1. Open the app normally and pick a source: **Video**, **Audio**, **Whole web page**, **Slides
-   or PDF**, **Local file**, **Share screen**, or **Check this network**. (Or share a video
+   or PDF**, **Local file**, **Share screen**, **Camera**, or **Check this network**. (Or share a video
    page, local media file, PDF, or `.odp` file to Cast to All from another app: sharing a page
    link skips straight to **Choose video or audio**, a direct media link or media file goes
    straight to **Cast options**, and a PDF or `.odp` opens the slides preview.)
@@ -171,9 +171,9 @@ Cast to All is a lean, ad-free Android utility for dark-theme power users. It do
    left or right to flip them. For **Local file**, pick the file in the file picker.
 3. On **Cast options** (or **Cast** in the page preview), check the selected item, switch
    **Proxy** / **Direct** if needed (or **Open in another app**), then tap one or more locations
-   from **Cast to** (Chromecast, AirPlay, or DLNA) and tap **Cast to N displays** (AirPlay and
-   **Share screen** use one display at a time). For **Share screen**, just pick a device from
-   **Cast to**.
+   from **Cast to** (Chromecast, AirPlay, or DLNA) and tap **Cast to N displays** (AirPlay
+   uses one display at a time; **Camera** supports several displays). For **Share screen**, just
+   pick a device from **Cast to**.
 4. Control playback from the panel at the bottom. For AirPlay receivers that ask for a code,
    enter the PIN or password shown on the TV.
 5. If the page needs a login: tap **Sign in to page** in the **Video**, **Audio**, or **Whole
@@ -306,6 +306,20 @@ return.
   records the microphone, so the phone and TV can pick up room sound. Screen share works on
   Chromecast (verified with logs); AirPlay and DLNA screen share are untested. The phone's status
   bar shows the sharing notification; stop from there while another app is on screen.
+- **Camera live (phone camera + microphone)** — Choose **Camera** on the start screen, tap one
+  or more displays under **Cast to** (the same multi-select as streams; AirPlay stays one
+  display at a time), then tap **Cast to N displays**. Allow camera and microphone access (and
+  notifications on Android 13+). The app prefers the back camera and falls back to the front
+  camera (mirrored) when no back camera is available. Video is encoded at 1280x720, 30 fps,
+  3 Mbps with 44.1 kHz mono AAC microphone audio and served as live HLS through the local proxy
+  (same 2 s segments and ~30 s window as screen share; first start takes a few seconds). Phone
+  display rotations update the renderer live: portrait camera frames are centered with black
+  bars and landscape frames fill the 1280x720 output, with no stream restart or TV reload. A
+  **Sharing camera** foreground notification (camera + microphone type) has a **Stop** action;
+  the Cast notification and **Stop casting** also stop it, and it stops when the cast ends.
+  Verified on Chromecast (Basement TV, back camera and front fallback); decoded stream segments
+  contain H.264 1280x720 video and AAC 44.1 kHz mono audio, and live rotation changes the frame
+  shape without restarting the encoder.
 - **Send and disconnect / kill switch:** verified on Chromecast (Default Media Receiver).
   **Disconnect after sending** serves the image for 5 more seconds so receivers can finish
   fetching it, then closes the app's Chromecast sockets without Stop and drops DLNA session
@@ -356,6 +370,15 @@ return.
   audio-only speakers use the same Default Media Receiver (`CC1AD845`) path as Chromecast;
   modern Sonos models that advertise AirPlay 2 can also appear through the existing AirPlay
   discovery path (untested).
+- **Camera live:** verified on Basement TV (Chromecast) with the back camera and with the front
+  camera fallback. Phone display rotation updates live without a stream restart; decoded frames
+  show portrait camera content centered with black bars and full-width landscape content. The
+  TV screen itself was not photographed (the camera pointed at a dark surface), and
+  front-camera mirroring was not viewed. AirPlay and DLNA camera casts and simultaneous camera
+  casts to several displays are untested; only the multi-select UI was checked. The test phone
+  is Android 8, so the Android 13+ notification permission request combined with
+  camera/microphone and the Android 10+ foreground service types were not device-tested.
+  Background use in another app, permission denial, and long runs were not device-tested.
 - **Audio artwork on receivers:** verified with a camera pointed at a Chromecast TV for
   progressive audio (M4A, MP3, local MP3) showing the headphones artwork, and on Basement TV
   for source favicon artwork (page icon, `favicon.ico`, and audio-only HLS wrapper frames;
@@ -408,8 +431,9 @@ limitations); the `blob:` page is not castable and lists no streams.
 ## Roadmap
 
 - **Next ideas:** an off-screen renderer that does not need the phone to stay on the page.
-  Page casting (slides PNG), local PDF/ODP slides, multi-display casting and the warning image
-  (Session 20) and live screen share are done — see `todo.md` (Phases 5 and 7–9).
+  Page casting (slides PNG), local PDF/ODP slides, multi-display casting, the warning image
+  (Session 20), live screen share and live camera share are done — see `todo.md`
+  (Phases 5, 7–9 and 17).
 
 ## Project layout
 
@@ -422,6 +446,7 @@ app/src/main/java/dev/casttoall/app/
   cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, services
   pagecast/              PageCastController (slides, test/warning/blocked images), PageSnapshotGate, TestImage, WarningImage, BlockedImage
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
+  camera/                CameraShareController, CameraShareService, CameraRenderer (EGL), CameraGeometry
   live/                  LiveEncoder, LiveSegmenter, AudioCapture, AacEncoder
   ui/                    DevicePickerSheet
   util/                  AppLog, NetworkUtils, MediaTypes, AudioArtwork, PageIcons, SourceArtwork

@@ -16,6 +16,7 @@ class AacEncoder(
     private val channels: Int,
     private val onFrame: (ByteArray) -> Unit,
     private val bitrate: Int = 128_000,
+    private val logTag: String = "ScreenShare",
 ) {
     private var codec: MediaCodec? = null
     private val bufferInfo = MediaCodec.BufferInfo()
@@ -29,13 +30,13 @@ class AacEncoder(
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_BYTES)
             }
         } catch (e: Exception) {
-            AppLog.e("ScreenShare", "cannot build AAC format", e)
+            AppLog.e(logTag, "cannot build AAC format", e)
             return false
         }
         val localCodec = try {
             MediaCodec.createEncoderByType(MIME)
         } catch (e: Exception) {
-            AppLog.w("ScreenShare", "no AAC encoder available: ${e.javaClass.simpleName}: ${e.message}")
+            AppLog.w(logTag, "no AAC encoder available: ${e.javaClass.simpleName}: ${e.message}")
             return false
         }
         return try {
@@ -44,7 +45,7 @@ class AacEncoder(
             codec = localCodec
             true
         } catch (e: Exception) {
-            AppLog.w("ScreenShare", "AAC encoder start failed: ${e.javaClass.simpleName}: ${e.message}")
+            AppLog.w(logTag, "AAC encoder start failed: ${e.javaClass.simpleName}: ${e.message}")
             runCatching { localCodec.release() }
             false
         }
@@ -70,7 +71,7 @@ class AacEncoder(
             drain(c)
         } catch (e: Exception) {
             failed = true
-            AppLog.w("ScreenShare", "AAC encode failed: ${e.javaClass.simpleName}: ${e.message}")
+            AppLog.w(logTag, "AAC encode failed: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 

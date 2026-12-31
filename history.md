@@ -3,6 +3,90 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2026-12-31 — Session 29: Live phone camera + microphone source
+
+**User request:** add the phone camera and microphone as a live video source for casting to one
+or multiple displays.
+
+**Built:**
+- **New `camera/` package:** `CameraGeometry` (back rotation `sensor - display`, front
+  `sensor + display`, normalized 0–359; aspect-fit `halfWidth`/`halfHeight`),
+  `CameraRenderer` (EGL14 on `CameraShareGL`, OES `SurfaceTexture` from Camera2 at preview
+  size, fixed 1280x720 output, paced 30 fps, rotation + optional front mirror + aspect-fit
+  quad, `eglPresentationTimeANDROID`, logs `CameraShare`), `CameraShareController` (Camera2
+  back preferred with front fallback; preview size closest to 1280x720; 30 fps AE range;
+  `TEMPLATE_PREVIEW` + continuous-video AF when supported; existing `LiveEncoder` 1280x720 /
+  30 fps / 3 Mbps / 1 s I-frame, `LiveSegmenter`, `LiveHlsChannel`; microphone through
+  `AudioCapture(app, projection = null, logTag = "CameraShare")`; `CastManager.castMany` live
+  HLS `application/x-mpegurl` title "Camera live"; display listener updates renderer
+  transform live without restarting encoder/channel; 25 s watchdog and cleanup),
+  `CameraShareService` (foreground `camera|microphone`, notification ID 4205/channel
+  `casting`, title "Sharing camera", text "Camera live to <target>", Stop action, content
+  intent opens MainActivity; API 30+ `CAMERA|MICROPHONE` type else 0; `START_NOT_STICKY`).
+- **Live classes:** `LiveEncoder`, `LiveSegmenter`, `AudioCapture`, `AacEncoder` gained an
+  optional `logTag` defaulting to `ScreenShare`; screen-share callers unchanged.
+- **UI/manifest/resources:** `CastToAllApp.cameraShare`; SOURCE row `sourceCameraRow`
+  ("Camera" / "Stream live video and microphone audio from this phone.") -> `CastTarget.CameraShare`
+  -> CAST step selected card "Camera & microphone" + multi-select devices (tap displays,
+  **Cast to N displays**; AirPlay one-display guard; Screen share stays single-tap);
+  `CAMERA` + `RECORD_AUDIO` permission request (with `POST_NOTIFICATIONS` on API 33+ in the
+  same request), status strings, `ic_camera`; manifest `CAMERA`,
+  `FOREGROUND_SERVICE_CAMERA`, optional `android.hardware.camera.any` feature,
+  `.camera.CameraShareService` (`camera|microphone`); Screen share/camera mutual running
+  guards. New unit test `CameraGeometryTest`.
+- **Checks:** 92 unit tests / 0 failures; `assembleDebug` OK; lint 0 errors / 23 warnings.
+
+**Verified (S7 edge, API 26, debug APK, Session 29; casts only to Basement TV; Guest Room TV
+never received media or commands):**
+- Home **Camera** row, selected **Camera & microphone** card, check marks and
+  `Cast to 2 displays` / `Cast to 1 display` button verified; Guest Room TV was selected only
+  to check the multi-select button text, then deselected before any cast. Camera permission
+  dialog shown; both permissions granted (`CameraShare: camera permissions camera=true
+  audio=true`; `RECORD_AUDIO` was already granted from earlier sessions).
+- Cast to Basement TV: logs `CameraShare: camera share requested displays=1
+  targets=Basement TV`, `encoder started 1280x720 bitrate=3000000 fps=30 repeatUs=33333`,
+  `camera renderer started 1280x720 fps=30 preview=1280x720`, `audio capture started
+  mode=microphone sampleRate=44100 channels=1 ...`, `camera opened id=0 facing=back
+  sensor=90 rotation=90 preview=1280x720`, `camera share started url=...<token>...`, 2 s
+  segments `frames=63..82 fps=31..41 audio=62..92 ... bytes=...`, `camera frames drawn=300`,
+  and `Cast: castv2 Basement TV status=PLAYING`. Pause/resume logged `PAUSED` / `PLAYING`.
+- Proxy HLS playlists/segments fetched directly over the LAN (raw token kept out of docs) and
+  decoded with `ffprobe`/`ffmpeg`: H.264 1280x720 + AAC 44100 Hz mono; audio had nonzero RMS;
+  decoded portrait frame showed the camera picture centered with pillarbox bars (~405 px
+  wide at 1280x720).
+- Live rotation: `user_rotation=1` logged `CameraShare: camera rotation=0 display=90
+  sensor=90` and the decoded frame filled 1280 width; `user_rotation=0` restored `camera
+  rotation=90 display=0 sensor=90`; stream URL/channel did not restart.
+- Stop: in-app **Stop casting** and **STOP** in the **Sharing camera** notification both
+  logged `camera share stopped (stopped)`, `audio capture stopped`, `camera renderer stopped
+  frames=N`; CameraShareService and its notification were removed; CastKeepAliveService also
+  ended.
+- Front camera fallback: temporary preference-override build (reverted before final build and
+  install) opened `id=1 facing=front sensor=270 rotation=270` and reached `status=PLAYING`.
+
+**Findings / notes:**
+- Rotation is handled by updating the renderer texture matrix and fit quad; the 1280x720
+  encoder and live URL stay the same, so there is no screen-share-style stream restart or TV
+  reload. Verified via decoded frame shape; front mirror direction and the TV screen itself
+  were not viewed (camera pointed at a dark surface).
+- Temporary debug logging of the raw stream URL was used only during local verification and
+  removed; final code logs `AppLog.safeUrl` with `<token>` redaction only.
+- Android 13+ notification permission is requested in the same `RequestMultiplePermissions`
+  call as camera/microphone to avoid two concurrent permission activities; permission denial,
+  background use in another app, and Android 10+ FGS type constants were not device-tested
+  (phone is API 26).
+
+**Not verified:** camera live over AirPlay/DLNA (no receiver on LAN); simultaneous camera cast
+  to 2+ displays (Guest Room TV not permitted); TV picture/audio by eye (decoded TS only);
+  front-camera mirroring by eye; permission denial UI; background casting in another app;
+  Android 13+ combined permission flow; Android 10+ FGS types on hardware; long runs.
+
+**Cleanup:** stopped cast and force-stopped debug app; restored
+`stay_on_while_plugged_in=0` and `user_rotation=0` (`accelerometer_rotation` unchanged at 0);
+removed adb forward/reverse and `/sdcard/window.xml`; deleted `/tmp/cta_*` and temporary local
+DLNA test files/process (port 18090 closed); confirmed Emby pid 6477 alive and phone port 8099
+closed.
+
 ## 2026-12-31 — Session 28: Display audit log + Sonos / audio-only casting support
 
 **User request:** see and generate a log of what is displayed or cast on each display on the

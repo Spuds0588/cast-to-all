@@ -23,6 +23,7 @@ class LiveSegmenter(
     private val channel: LiveHlsChannel,
     private val fps: Int,
     private val audioSampleRate: Int = 44_100,
+    private val logTag: String = "ScreenShare",
 ) {
     private class Pending(val annexB: ByteArray, val relUs: Long)
 
@@ -97,7 +98,7 @@ class LiveSegmenter(
                 publishLocked(endRelUs = endRel)
             }
             AppLog.i(
-                "ScreenShare",
+                logTag,
                 "segmenter finished segments=${channel.segmentCount} dropped=$droppedTotal " +
                     "audioFrames=$audioPublishedTotal droppedAudio=$droppedAudioTotal",
             )
@@ -128,7 +129,7 @@ class LiveSegmenter(
         val seq = channel.publishSegment(ts, SEGMENT_DURATION_MS.toLong())
         val slotStartRel = segmentIndex * SEGMENT_DURATION_US
         AppLog.d(
-            "ScreenShare",
+            logTag,
             "segment seq=$seq idx=$segmentIndex frames=${frames.size} " +
                 "fps=${frames.size * 1000 / SEGMENT_DURATION_MS} audio=${audio.size} " +
                 "dur=${SEGMENT_DURATION_MS}ms wall=${wallMs}ms content=${spanUs / 1000}ms " +

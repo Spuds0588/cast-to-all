@@ -23,6 +23,7 @@ class LiveEncoder(
     private val bitrate: Int,
     private val fps: Int,
     private val repeatIntervalUs: Long = 1_000_000L / fps.coerceAtLeast(1),
+    private val logTag: String = "ScreenShare",
     private val onAccessUnit: (TsMuxer.VideoFrame, Boolean) -> Unit,
 ) {
     private var codec: MediaCodec? = null
@@ -48,13 +49,13 @@ class LiveEncoder(
                 setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, repeatIntervalUs)
             }
         } catch (e: Exception) {
-            AppLog.e("ScreenShare", "cannot build encoder format", e)
+            AppLog.e(logTag, "cannot build encoder format", e)
             return false
         }
         val localCodec = try {
             MediaCodec.createEncoderByType(MIME)
         } catch (e: Exception) {
-            AppLog.e("ScreenShare", "no H.264 encoder available", e)
+            AppLog.e(logTag, "no H.264 encoder available", e)
             return false
         }
         return try {
@@ -69,7 +70,7 @@ class LiveEncoder(
             t.start()
             true
         } catch (e: Exception) {
-            AppLog.e("ScreenShare", "encoder start failed", e)
+            AppLog.e(logTag, "encoder start failed", e)
             runCatching { localCodec.release() }
             false
         }
@@ -84,7 +85,7 @@ class LiveEncoder(
                 val index = try {
                     localCodec.dequeueOutputBuffer(info, 50_000)
                 } catch (e: Exception) {
-                    if (running) AppLog.w("ScreenShare", "encoder dequeue failed: ${e.javaClass.simpleName}: ${e.message}")
+                    if (running) AppLog.w(logTag, "encoder dequeue failed: ${e.javaClass.simpleName}: ${e.message}")
                     break
                 }
                 when {
@@ -132,7 +133,7 @@ class LiveEncoder(
                 }
             }
         } catch (e: Exception) {
-            if (running) AppLog.w("ScreenShare", "encoder drain stopped: ${e.javaClass.simpleName}: ${e.message}")
+            if (running) AppLog.w(logTag, "encoder drain stopped: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 

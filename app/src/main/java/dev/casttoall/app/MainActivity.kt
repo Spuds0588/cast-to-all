@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity() {
     private sealed class CastTarget {
         data class Candidate(val candidate: MediaCandidate) : CastTarget()
         object ScreenShare : CastTarget()
+        object CameraShare : CastTarget()
     }
 
     private enum class WebMode { STREAMS, PAGE }
@@ -180,6 +181,8 @@ class MainActivity : AppCompatActivity() {
     private var odpViewerReady = false
     private var pendingScreenDevice: CastDevice? = null
     private var pendingScreenTitle: String? = null
+    private var pendingCameraDestinations: List<CastDestination> = emptyList()
+    private var pendingCameraTitle: String? = null
     private var slidesCasting = false
     private var snapshotToken = 0
     private val snapshotHandler = Handler(Looper.getMainLooper())
@@ -235,6 +238,11 @@ class MainActivity : AppCompatActivity() {
             handleAudioPermission(granted)
         }
 
+    private val cameraPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            handleCameraPermissions()
+        }
+
     private val auditSaveLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             handleAuditSaveResult(uri)
@@ -274,6 +282,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, pageCastBackCallback)
         app.pageCast.onEnded = { message -> handlePageCastEnded(message) }
         app.screenShare.onEnded = { message -> handleScreenShareEnded(message) }
+        app.cameraShare.onEnded = { message -> handleCameraShareEnded(message) }
         setDesktopMode(false, reload = false)
         renderCandidates()
         showSourceStep()
@@ -413,6 +422,7 @@ class MainActivity : AppCompatActivity() {
         if (app.pageCast.running.value) app.pageCast.stop()
         app.pageCast.onEnded = null
         app.screenShare.onEnded = null
+        app.cameraShare.onEnded = null
         binding.pageWebView.stopLoading()
         binding.pageWebView.destroy()
         binding.snifferWebView.stopLoading()
@@ -486,6 +496,16 @@ class MainActivity : AppCompatActivity() {
             R.drawable.ic_screen_share,
         ) {
             showCastStep(CastTarget.ScreenShare, WizardStep.SOURCE)
+        }
+        addSourceRow(
+            R.id.sourceCameraRow,
+            R.string.source_camera_title,
+            R.string.source_camera_desc,
+            R.drawable.ic_camera,
+        ) {
+            setStatus("")
+            selectedLocations.clear()
+            showCastStep(CastTarget.CameraShare, WizardStep.SOURCE)
         }
         addSourceRow(
             R.id.sourceNetworkRow,
@@ -785,6 +805,7 @@ class MainActivity : AppCompatActivity() {
         val label = when (target) {
             is CastTarget.Candidate -> target.candidate.title
             CastTarget.ScreenShare -> "screen"
+            CastTarget.CameraShare -> "camera"
         }
         AppLog.i("Ingress", "wizard step=cast target=$label")
     }
@@ -891,12 +912,20 @@ class MainActivity : AppCompatActivity() {
                 binding.castOptionsHint.visibility = View.GONE
                 binding.castModeRow.visibility = View.GONE
             }
+
+            CastTarget.CameraShare -> {
+                binding.castSelectedTitle.setText(R.string.camera_share_label)
+                binding.castSelectedSubtitle.setText(R.string.camera_share_subtitle)
+                binding.castOptionsLabel.visibility = View.GONE
+                binding.castOptionsHint.visibility = View.GONE
+                binding.castModeRow.visibility = View.GONE
+            }
         }
     }
 
     private fun renderCastDevices(ui: DiscoveryUiState) {
         binding.castDevicesContainer.removeAllViews()
-        val selectable = castTarget is CastTarget.Candidate
+        val selectable = castTarget is CastTarget.Candidate || castTarget is CastTarget.CameraShare
         if (selectable) {
             val validKeys = ui.devices.map { locationKey(it.protocol, it) }.toSet()
             selectedLocations.retainAll(validKeys)
@@ -950,7 +979,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCastSelectionUi() {
         val show = wizardStep == WizardStep.CAST &&
-            castTarget is CastTarget.Candidate &&
+            (castTarget is CastTarget.Candidate || castTarget is CastTarget.CameraShare) &&
             selectedLocations.isNotEmpty()
         binding.castSelectedButton.visibility = if (show) View.VISIBLE else View.GONE
         if (show) {
@@ -963,7 +992,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun castSelectedLocations() {
-        val target = castTarget as? CastTarget.Candidate ?: return
+        val candidate = (castTarget as? CastTarget.Candidate)?.candidate
+        val camera = castTarget is CastTarget.CameraShare
+        if (candidate == null && !camera) return
         val destinations = discoveryUi.devices
             .filter { locationKey(it.protocol, it) in selectedLocations }
             .map { CastDestination(it.protocol, it) }
@@ -974,7 +1005,11 @@ class MainActivity : AppCompatActivity() {
         }
         selectedLocations.clear()
         renderCastDevices(discoveryUi)
-        castCandidateToDestinations(target.candidate, destinations)
+        if (camera) {
+            startCameraShareToDestinations(destinations)
+        } else if (candidate != null) {
+            castCandidateToDestinations(candidate, destinations)
+        }
     }
 
     private fun renderNetworkDevices(ui: DiscoveryUiState) {
@@ -1394,6 +1429,7 @@ class MainActivity : AppCompatActivity() {
             is CastTarget.Candidate ->
                 castCandidateToDestinations(target.candidate, listOf(CastDestination(protocol, device)))
             CastTarget.ScreenShare -> startScreenShareToDevice(device)
+            CastTarget.CameraShare -> Unit
             null -> Unit
         }
     }
@@ -2609,6 +2645,10 @@ class MainActivity : AppCompatActivity() {
             setStatus(getString(R.string.status_screen_share_running))
             return
         }
+        if (app.cameraShare.running.value) {
+            setStatus(getString(R.string.status_camera_share_running))
+            return
+        }
         val mediaTitle = getString(R.string.screen_share_label)
         pendingScreenDevice = device
         pendingScreenTitle = mediaTitle
@@ -2683,6 +2723,94 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleScreenShareEnded(message: String?) {
         setStatus(message ?: getString(R.string.status_screen_share_stopped))
+    }
+
+    // ---------------------------------------------------------------- live camera share
+
+    private fun startCameraShareToDestinations(destinations: List<CastDestination>) {
+        if (destinations.isEmpty()) return
+        if (app.cameraShare.running.value) {
+            setStatus(getString(R.string.status_camera_share_running))
+            return
+        }
+        if (app.screenShare.running.value) {
+            setStatus(getString(R.string.status_screen_share_running))
+            return
+        }
+        pendingCameraDestinations = destinations
+        pendingCameraTitle = getString(R.string.camera_share_title)
+        val missing = ArrayList<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.CAMERA)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            missing.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !askedNotificationPermission &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            askedNotificationPermission = true
+            missing.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (missing.isEmpty()) {
+            launchCameraShare()
+        } else {
+            runCatching { cameraPermissions.launch(missing.toTypedArray()) }
+                .onFailure {
+                    clearPendingCamera()
+                    setStatus(getString(R.string.status_camera_share_permissions_denied))
+                }
+        }
+    }
+
+    private fun handleCameraPermissions() {
+        if (pendingCameraDestinations.isEmpty()) return
+        val cameraOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        val audioOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        AppLog.i("CameraShare", "camera permissions camera=$cameraOk audio=$audioOk")
+        if (cameraOk && audioOk) {
+            launchCameraShare()
+        } else {
+            clearPendingCamera()
+            setStatus(getString(R.string.status_camera_share_permissions_denied))
+        }
+    }
+
+    private fun launchCameraShare() {
+        val destinations = pendingCameraDestinations
+        val title = pendingCameraTitle
+        clearPendingCamera()
+        if (destinations.isEmpty() || title == null) return
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            setStatus(getString(R.string.status_camera_share_unavailable))
+            return
+        }
+        if (!app.cameraShare.requestStart(destinations, title)) {
+            setStatus(getString(R.string.status_camera_share_running))
+            return
+        }
+        val label = if (destinations.size == 1) {
+            destinations.first().device.name
+        } else {
+            getString(R.string.camera_share_target_count, destinations.size.toString())
+        }
+        setStatus(getString(R.string.status_camera_share_started, label))
+    }
+
+    private fun clearPendingCamera() {
+        pendingCameraDestinations = emptyList()
+        pendingCameraTitle = null
+    }
+
+    private fun handleCameraShareEnded(message: String?) {
+        setStatus(message ?: getString(R.string.status_camera_share_stopped))
     }
 
     private fun setPageCastSystemBarsHidden(hidden: Boolean) {

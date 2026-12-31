@@ -367,6 +367,42 @@ phone (Android 8) records the microphone because system audio capture needs Andr
    `https://news.ycombinator.com/`), tap the go arrow, cast to a Chromecast, then scroll the
    preview: the TV updates with each new image (`slide sent gen=2...`).
 
+## Live camera test (phone)
+
+1. Open Cast to All and scroll to **Camera**; tap it. **Cast options** shows the selected
+   **Camera & microphone** card (`Phone camera with microphone`) and the Cast to list.
+   Select only the test display (**Basement TV**) for routine tests; the button reads
+   `Cast to 1 display`. Other displays must not be selected without permission.
+2. Tap **Cast to 1 display**. Allow camera and microphone access when asked (and notifications
+   on Android 13+). Status reads `Sharing camera to Basement TV. Stop from the notification.`
+   A **Sharing camera** notification shows `Camera live to Basement TV` with a **STOP**
+   action; the Cast notification shows `Camera live` / `Streaming to Basement TV`.
+3. Expected logs: `CameraShare: camera share requested displays=1 targets=Basement TV`,
+   `CameraShare: encoder started 1280x720 bitrate=3000000 fps=30 repeatUs=33333`,
+   `CameraShare: camera renderer started 1280x720 fps=30 preview=1280x720`,
+   `CameraShare: audio capture started mode=microphone sampleRate=44100 channels=1 ...`,
+   `CameraShare: camera opened id=... facing=back sensor=... rotation=... preview=...`,
+   `CameraShare: camera share started url=http://<host>/<token>/live/<id>/index.m3u8 ...`, and
+   `Cast: castv2 Basement TV status=PLAYING`. Every 2 s:
+   `CameraShare: segment seq=N idx=N frames=... fps=... audio=... dur=2000ms ... bytes=...`.
+4. Optional stream check: fetch the live playlist and a segment from the phone's local proxy on
+   the LAN (never copy the raw token into logs or docs). `ffprobe` shows H.264 1280x720 video
+   and AAC 44100 Hz mono audio; a decoded frame shows the camera picture centered with black
+   bars in portrait.
+5. Rotation: while sharing, turn the display between portrait and landscape (auto-rotate or
+   `adb shell settings put system user_rotation 1` then `0`). Expected log:
+   `CameraShare: camera rotation=R display=D sensor=S`; the stream URL and encoder do not
+   restart. Decoded frames show a portrait centered picture in a 1280x720 frame and a
+   full-width landscape picture after rotation. Restore `user_rotation=0` after the test.
+6. Pause/play from the bottom panel changes the receiver state (`PAUSED` / `PLAYING`). Stop
+   from the **Sharing camera** notification **STOP** action or the app's **Stop casting**
+   button. Expected logs: `CameraShare: camera share stopped (stopped)`,
+   `CameraShare: audio capture stopped`, `CameraShare: camera renderer stopped frames=...`;
+   no CameraShare notification or service remains.
+7. If a phone has no back camera, the app falls back to the front camera (`facing=front`,
+   mirrored). Camera live AirPlay/DLNA casts and simultaneous multi-display camera casts are
+   not tested here.
+
 ## Display audit test (phone)
 
 1. On **Check this network**, the **All displays** card has **Audit displays** above the

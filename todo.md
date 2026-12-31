@@ -371,6 +371,55 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 17 — Live phone camera + microphone source (done, Session 29)
+
+- [x] **New `camera/` package:** `CameraGeometry` (rotation = back `sensor - display`,
+      front `sensor + display`, normalized 0–359; aspect-fit `halfWidth`/`halfHeight`),
+      `CameraRenderer` (EGL14 on `CameraShareGL`, OES `SurfaceTexture`, fixed 1280x720
+      output, paced 30 fps, rotation + mirror + aspect-fit quad, `eglPresentationTimeANDROID`,
+      logs `CameraShare`, unit-tested geometry), `CameraShareController`, and
+      `CameraShareService` (foreground `camera|microphone`, notification ID 4205, channel
+      `casting`, title "Sharing camera", text "Camera live to <target>", Stop action).
+- [x] **Live pipeline:** prefers the back camera and falls back to the front camera; picks
+      the preview size closest to 1280x720 and a 30 fps AE range; Camera2 `TEMPLATE_PREVIEW`
+      with continuous-video AF when supported feeds the renderer; existing `LiveEncoder`
+      (1280x720, 30 fps, 3 Mbps, 1 s I-frame) + `LiveSegmenter` + `LiveHlsChannel`; microphone
+      via `AudioCapture(app, projection = null, logTag = "CameraShare")` (44.1 kHz mono AAC);
+      `CastManager.castMany` loads the live playlist on one or more displays (AirPlay still
+      one display at a time). Live classes gained optional `logTag` (default `ScreenShare`).
+- [x] **UI/permissions:** SOURCE row `sourceCameraRow` ("Camera" / "Stream live video and
+      microphone audio from this phone."); `CastTarget.CameraShare`; CAST step shows the selected
+      **Camera & microphone** card and multi-select device list; `CAMERA` + `RECORD_AUDIO`
+      runtime permissions (and `POST_NOTIFICATIONS` on API 33+ in the same request) requested
+      before start; manifest adds `CAMERA`, `FOREGROUND_SERVICE_CAMERA`, optional
+      `android.hardware.camera.any` feature, and `.camera.CameraShareService`
+      (`camera|microphone`); status/stop logs use `CameraShare`; Screen share/camera mutual
+      running guards.
+- [x] **Live rotation:** `DisplayManager.DisplayListener` on the default display updates
+      `renderer.setTransform()` without restarting the encoder, segmenter, or live channel;
+      log `camera rotation=R display=D sensor=S`.
+- [x] **Checks:** 92 unit tests / 0 failures (new `CameraGeometryTest`: rotation back/front
+      and aspect-fit cases); `assembleDebug` OK; lint 0 errors / 23 warnings.
+- [x] **Verified on S7 edge (debug APK, Session 29; casts only to Basement TV; Guest Room TV
+      never received media/commands):** home row, selected card, multi-select check marks and
+      `Cast to 2 displays`/`Cast to 1 display` button verified (Guest Room TV deselected before
+      casting); camera permission dialog shown and both permissions granted; Basement TV cast
+      `PLAYING` with `CameraShare: camera opened id=0 facing=back sensor=90 rotation=90`,
+      encoder/renderer/audio logs, 2 s segments (~35–40 fps, audio 80–92), and `camera frames
+      drawn`; direct proxy HLS fetch decoded with `ffprobe`/`ffmpeg` as H.264 1280x720 + AAC
+      44.1 kHz mono (nonzero audio RMS); portrait decoded frame showed centered picture with
+      pillarbox bars; `user_rotation=1` logged `camera rotation=0 display=90 sensor=90` and
+      decoded frame filled 1280 width, then `user_rotation=0` restored `rotation=90 display=0`;
+      pause/resume/stop from the app and **STOP** from the **Sharing camera** notification
+      cleaned up (audio/renderer stopped, service and notifications gone); front fallback
+      (`facing=front sensor=270 rotation=270`) started and reached `PLAYING` in a temporary
+      preference-override build (reverted; shipped build prefers back).
+- [ ] **Not verified:** camera over AirPlay/DLNA (no receiver on LAN); simultaneous camera
+      cast to 2+ displays (Guest Room TV not permitted); TV picture/audio by eye (decoded TS
+      frames/audio only; frame was dark); front mirror direction by eye; permission denial UI
+      and background casting in another app on device; Android 10+ FGS type values and
+      Android 13+ combined notification/camera permission flow (phone is API 26); long runs.
+
 ## Phase 16 — Display audit log + Sonos / audio-only support (done, Session 28)
 
 - [x] **Display audit model (`cast/DisplayAudit.kt`):** `AuditFormat.cleanText`,
@@ -849,9 +898,9 @@ third-party dependencies where possible.
   AirPlay, warning/test images over DLNA/AirPlay, and the warning image on 2+ displays remain
   untested (no DLNA/AirPlay receivers on the LAN; Session 21 allowed only the test image, test
   video and test audio on Guest Room TV for that round). Displays are not synchronized (each
-  receiver buffers and starts independently). Raw CASTV2 seek was not exercised. Keep the UI
-  to one AirPlay receiver and single-display Share screen.
-- 20 lint warnings accepted for v1 (dependency/tool updates, UseKtx style suggestions,
+  receiver buffers and starts independently). Raw CASTV2 seek was not exercised.   Keep the UI to one AirPlay receiver
+  and single-display Share screen; Camera live supports several displays.
+- 23 lint warnings accepted for v1 (dependency/tool updates, UseKtx style suggestions,
   targetSdk notice, overdraw, plurals, locked orientation); revisit only if moving to release
   hardening.
 - `CastKeepAliveService` foreground notification verified with Google Cast only (AirPlay uses

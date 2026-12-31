@@ -7,6 +7,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dev.casttoall.app.cast.AirPlayPlaybackService
+import dev.casttoall.app.camera.CameraShareController
 import dev.casttoall.app.cast.CastManager
 import dev.casttoall.app.pagecast.PageCastController
 import dev.casttoall.app.proxy.LocalHttpProxy
@@ -57,6 +58,8 @@ class CastToAllApp : Application() {
     val pageCast: PageCastController by lazy { PageCastController(this) }
 
     val screenShare: ScreenShareController by lazy { ScreenShareController(this) }
+
+    val cameraShare: CameraShareController by lazy { CameraShareController(this) }
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
 

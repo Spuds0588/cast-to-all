@@ -1406,12 +1406,102 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   implemented but was not exercised); audit error and `left the network` branches on device;
   save-log with the redacted token was not re-run on device after the token-redaction change.
 
+## 3q. Live Camera + Microphone Share (Session 29, verified on Chromecast)
+
+- **Flow (`MainActivity`):** SOURCE row `sourceCameraRow` ("Camera" / "Stream live video and
+  microphone audio from this phone.") -> `CastTarget.CameraShare` -> wizard CAST step (selected
+  **Camera & microphone** card, Cast options/cast mode hidden, same inline device list) ->
+  multi-select like candidates (tap displays, **Cast to N displays**; AirPlay one-display guard
+  in `castSelectedLocations`) -> `startCameraShareToDestinations` -> runtime permissions
+  (`CAMERA` + `RECORD_AUDIO`, plus `POST_NOTIFICATIONS` on API 33+ in the same
+  `RequestMultiplePermissions` request; `askedNotificationPermission` set when included) ->
+  `packageManager.hasSystemFeature(FEATURE_CAMERA_ANY)` check -> `app.cameraShare.requestStart`
+  -> `CameraShareService.launch`. Screen share and camera block each other while running
+  (`status_camera_share_running` / `status_screen_share_running`); camera keeps the existing
+  AirPlay multi guard.
+- **Manifest/service:** permissions `CAMERA`, `FOREGROUND_SERVICE_CAMERA`, `RECORD_AUDIO`,
+  `FOREGROUND_SERVICE_MICROPHONE`; optional `android.hardware.camera.any` feature;
+  `.camera.CameraShareService` with `foregroundServiceType="camera|microphone"`,
+  `exported=false`. Service is `START_NOT_STICKY`, notification ID 4205/channel `casting`,
+  title `Sharing camera` (`notif_camera_share_title`), text `Camera live to <target>`
+  (`notif_camera_share_text`; target is `<N> displays` for multiple), ongoing/silent/public,
+  content intent opens `MainActivity` (`SINGLE_TOP|CLEAR_TOP`), one **STOP** action
+  (`ACTION_STOP` PendingIntent.getService). `ServiceCompat.startForeground` uses
+  `FOREGROUND_SERVICE_TYPE_CAMERA or FOREGROUND_SERVICE_TYPE_MICROPHONE` on API 30+ and type 0
+  below (lint `InlinedApi` avoided); start failure calls `cameraShare.fail(startEpoch, ...)`.
+  Service Stop calls `cameraShare.stop()` + `castManager.stop()`; `onDestroy` stops a still
+  running session. A second CastKeepAlive notification (`Camera live` / `Streaming to
+  <target>`) is posted by the existing cast keep-alive service, as with screen share.
+- **Controller pipeline (`camera/CameraShareController.kt`):** `CastToAllApp.cameraShare`
+  singleton. Fixed output 1280x720, 30 fps, 3 Mbps H.264, 1 s I-frame,
+  `REPEAT_INTERVAL_US=33333`; reuses `LiveEncoder` + `LiveSegmenter(ch, 30, 44100, "CameraShare")`
+  + `LiveHlsChannel`; microphone audio via `AudioCapture(app, projection = null,
+  logTag = "CameraShare")` (always microphone mode, 44.1 kHz mono AAC 128 kbps, buffer 8192);
+  `CastMedia(url, "application/x-mpegurl", title = "Camera live", isHls = true)` through
+  `CastManager.castMany(destinations, media)`. Camera2: back camera preferred, first camera
+  fallback (front); preview size closest to 1280x720 from `SCALER_STREAM_CONFIGURATION_MAP`
+  `getOutputSizes(SurfaceTexture)` (landscape preferred); AE range containing 30 with smallest
+  span, else max upper <=30, else min upper; `TEMPLATE_PREVIEW` target the renderer surface,
+  continuous-video AF if supported; Camera2 callbacks on main Handler and guarded by session
+  epoch. The existing live classes (`LiveEncoder`, `LiveSegmenter`, `AudioCapture`,
+  `AacEncoder`) gained optional `logTag` defaulting to `ScreenShare`; screen-share callers are
+  unchanged.
+- **Renderer/geometry (`camera/CameraRenderer.kt`, `camera/CameraGeometry.kt`):** EGL14
+  context on thread `CameraShareGL`; `SurfaceTexture` OES external texture with default buffer
+  size preview WxH, `HandlerThread` frame listener sets an atomic flag; loop paced at 30 fps
+  with `LockSupport.parkNanos`; clears black, draws a quad fitted by `CameraGeometry.fit
+  (inputW, inputH, rotation, 1280, 720)`; texture matrix combines SurfaceTexture matrix with
+  `T(0.5)*rotate(deg)*scale(-1,1 if front)*T(-0.5)`; `eglPresentationTimeANDROID` monotonic ns;
+  swap interval 0. Logs `camera renderer started WxH fps=30 preview=WxH`, debug
+  `camera frames drawn=N` every 300 frames, `camera renderer stopped frames=N`;
+  `eglSwapBuffers` failure logged. `CameraGeometry.rotationDegrees` is back
+  `sensorOrientation - displayRotation` and front `sensorOrientation + displayRotation`
+  (normalized 0..359); `fit` swaps width/height for odd 90-degree rotations and returns
+  centered NDC half-extents (portrait camera in 1280x720 -> pillarbox, landscape -> full).
+  `CameraGeometryTest` covers back/front rotations and fit cases.
+- **Live rotation:** `DisplayManager.DisplayListener` on `Display.DEFAULT_DISPLAY` ->
+  `updateRotation` -> `renderer.setTransform(rotation, frontFacing)`; encoder, segmenter,
+  channel and URL stay unchanged. Logs `camera rotation=R display=D sensor=S`.
+- **Stop/cleanup:** watchdog polls `castManager.actives` every 500 ms (matching protocol and
+  device id or name and title); all matching ERROR -> finish with error and stop own casts only;
+  session disappears after being seen -> clean stop; 25 s start timeout -> error/stop own casts.
+  `finishInternal` cancels watchdog, unregisters display listener, stops/closes camera session
+  and device on main, stops service, then on IO stops audio, releases renderer, finishes
+  segmenter, releases encoder, removes the live channel, and invokes `onEnded` on main only if
+  no newer session started. Cast notification Stop / in-app Stop / cast ended / notification
+  Stop all converge here. Logs: `camera share requested displays=N targets=...`,
+  `encoder started ...`, `camera opened id=... facing=back|front sensor=S rotation=R
+  preview=WxH`, `camera share started url=...` (redacted), `camera share stopped (...)`,
+  `audio capture stopped`, `camera renderer stopped frames=N`, `segmenter finished ...`,
+  `cast session ended; stopping camera share`.
+- **Verified (S7 edge, API 26, debug APK, Session 29; casts only to Basement TV; Guest Room TV
+  never received media/commands):** 92 tests / 0 failures; `assembleDebug` OK; lint 0 errors /
+  23 warnings. UI: home **Camera** row, `Camera & microphone` selected card, multi-select
+  check marks and `Cast to 2 displays`/`Cast to 1 display` verified (Guest Room TV selected
+  only to check the button text, then deselected before casting); camera permission dialog
+  shown and both permissions granted (`camera permissions camera=true audio=true`). Back
+  camera cast to Basement TV: `camera opened id=0 facing=back sensor=90 rotation=90
+  preview=1280x720`, encoder/renderer/audio logs, segments `frames=63..82 fps=31..41 audio=62..92
+  bytes=...` (2 s), receiver `status=PLAYING`; pause -> `PAUSED`, resume -> `PLAYING`; in-app
+  Stop and notification **STOP** action both logged stop/cleanup and left no CameraShare
+  service or notifications. Direct proxy HLS fetch decoded with `ffprobe`/`ffmpeg`: H.264
+  1280x720 + AAC 44100 mono, nonzero audio RMS; decoded portrait frame had centered picture
+  with pillarbox bars (~405 px wide). Rotation: `user_rotation=1` -> `camera rotation=0
+  display=90 sensor=90`, decoded frame filled 1280 width; `user_rotation=0` -> `camera
+  rotation=90 display=0 sensor=90`. Front fallback checked in a temporary preference-override
+  build (reverted): `camera opened id=1 facing=front sensor=270 rotation=270` and `PLAYING`.
+- **Not verified:** camera over AirPlay/DLNA; simultaneous camera cast to several displays;
+  TV picture/audio by eye (decoded TS frames/audio only; frame was dark); front mirror
+  direction by eye; permission denial and background casting in another app on device;
+  Android 13+ combined notification/camera permission flow; Android 10+ FGS type constants on
+  hardware (phone API 26 uses type 0); long runs.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
-- Module tags: `Ingress`, `Sniffer`, `Proxy`, `Cast`, `CastV2`, `AirPlay`, `DLNA`, `PageCast`,
-  `ScreenShare`, `Audit`. Format: `CastToAll:<Module>`.
+- Module tags:   `Ingress`, `Sniffer`, `Proxy`, `Cast`, `CastV2`, `AirPlay`, `DLNA`, `PageCast`,
+  `ScreenShare`, `Audit`, `CameraShare`. Format: `CastToAll:<Module>`.
 - `AppLog.safeUrl` and `AuditFormat.safeUrl` remove query strings and fragments and replace
   local proxy token path segments with `<token>`; display audit logs/saved reports never
   include raw proxy tokens, cookies, PINs, or media data. Source artwork logs host names, dimensions, ids
@@ -1464,7 +1554,9 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
     Session 21 (test image, test video, test audio) and Session 24 (kill-switch checks) each
     had one-time user permission to include Guest Room TV for that single test round; after
     each round the rule returns to Basement TV only unless the user allows it again. Session
-    26 had no such permission, so warning-to-all buttons were not sent.
+    26 had no such permission, so warning-to-all buttons were not sent. Session 29 had no
+    Guest Room TV cast permission; it selected Guest Room TV only to check the camera
+    multi-select button text, then deselected it before casting.
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
   (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Do not push, force-push, or
   rewrite history without the user's request; never commit `local.properties`, keystores,
