@@ -33,9 +33,9 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   with an icon, a short title, and one line of description: **Video** (find video on a page or
   link), **Audio** (find audio on a page or link), **Web page** (web page as slides,
   Chromecast only), **Slides / PDF** (show a PDF, PowerPoint, or slides file), **Images**
-  (show photos as a gallery), **Local file** (play a file from this phone), **Share screen**
-  (mirror the screen to a TV), **Camera** (stream camera and microphone live), and **Check
-  network** (find displays and send a test image). The top bar
+  (show photos as a gallery), **Videos** (play videos as a gallery), **Local file** (play a
+  file from this phone), **Share screen** (mirror the screen to a TV), **Camera** (stream
+  camera and microphone live), and **Check network** (find displays and send a test image). The top bar
   shows the broadcast-tower logo. After you choose a source
   and what to cast, the app moves on to cast options and the list of cast locations. When you
   share a link or file to the app, the source step is skipped: a page link opens the stream
@@ -45,11 +45,12 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   browser; Cast to All sniffs the page for streams. Share a local video or audio file directly.
   Share or open a PDF, OpenDocument Impress (`.odp`), or PowerPoint (`.pptx`, `.ppsx`, `.pptm`)
   file to open the slides preview directly. Share or open an image to open the image preview;
-  share several images at once to open the gallery directly.
+  share several images at once to open the gallery directly. Share several videos at once to
+  open cast options for a video gallery; a single shared video opens its cast options.
 - **URL bar and file picker** — Paste a video page or stream URL in **Video**, an audio page or
   stream URL in **Audio**, a page link in **Web page**, pick a PDF, PowerPoint, or `.odp` file
-  in **Slides / PDF**, pick one or more photos in **Images**, or pick a local video/audio file
-  in **Local file**.
+  in **Slides / PDF**, pick one or more photos in **Images**, pick one or more videos in
+  **Videos**, or pick a local video/audio file in **Local file**.
 
 ### Video and audio streams
 
@@ -97,7 +98,7 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   Video/Audio URL bar: the app fills the share dialog and connects. Credentials stay out of
   logs and URLs.
 
-### Web pages, slides and images
+### Web pages, slides, images and videos
 
 - **Cast a web page to the TV** — Choose **Web page**, paste the page link and tap the
   go arrow to open a landscape preview
@@ -131,6 +132,19 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   images. Images are decoded on the phone at up to 1600 px on the long side and rotated to
   match EXIF orientation; an image that cannot be decoded is skipped. Tap **Cast** and pick
   one or more Chromecasts; each flip sends a new image. Chromecast only.
+- **Videos and video gallery** — Choose **Videos** and pick one or more videos from the phone
+  (or share several videos at once from another app). One video opens **Cast options** as a
+  normal local video. Two or more videos show the title `Gallery · N videos` and the subtitle
+  `Auto-play gallery · plays in order · Chromecast only`. Select one or more Chromecast
+  displays and tap **Cast**: the first video plays on the TV, and when every selected display
+  reports that it finished, the next video loads on the same displays. After the last video
+  the gallery starts again from the first video. The now-playing panel shows the title of the
+  video that is playing. The gallery keeps playing while the app is in the background. Stop
+  it from the notification, the now-playing Stop button, or by casting something else. If a
+  selected display stops casting or the connection closes, that display is removed from the
+  gallery; the gallery ends when no displays remain. A video that cannot play stops the
+  gallery and shows a message. Video galleries cast to Chromecast only; for AirPlay or DLNA,
+  cast one video at a time.
 
 ### Live sources
 
@@ -266,12 +280,13 @@ tokens are shown only as `<token>`.
 ## Using the app
 
 1. Open the app normally and pick a source card: **Video**, **Audio**, **Web page**, **Slides
-   / PDF**, **Images**, **Local file**, **Share screen**, **Camera**, or **Check network**. (Or
-   share a video page, local media file, PDF, `.odp`, or PowerPoint file to Cast to All from
-   another app: sharing a page link skips straight to **Choose video or audio**, a direct media
-   link or media file goes straight to **Cast options**, a PDF, `.odp`, or PowerPoint file
-   opens the slides preview, a single image opens the image preview, and several shared images
-   open the gallery.)
+   / PDF**, **Images**, **Videos**, **Local file**, **Share screen**, **Camera**, or **Check
+   network**. (Or share a video page, local media file, PDF, `.odp`, or PowerPoint file to Cast
+   to All from another app: sharing a page link skips straight to **Choose video or audio**, a
+   direct media link or media file goes straight to **Cast options**, a PDF, `.odp`, or
+   PowerPoint file opens the slides preview, a single image opens the image preview, several
+   shared images open the image gallery, and several shared videos open cast options for a
+   video gallery.)
 2. For **Video** or **Audio**, paste the page or stream link and tap the load button, then wait
    for the stream list to fill and tap the stream card you want. **Video** lists video files
    and HLS/DASH streams; **Audio** lists audio files only. For **Web page**, paste the
@@ -279,7 +294,9 @@ tokens are shown only as `<token>`.
    PDF**, pick a `.pdf`, `.pptx`, `.ppsx`, `.pptm`, or `.odp` file; the slides open in the
    landscape preview and you swipe left or right to flip them. For **Images**, pick one or more
    photos; swipe to flip through them, and use **Auto-play off / Auto-play on** for a
-   multi-image gallery. For **Local file**, pick the file in the file picker. For a
+   multi-image gallery. For **Videos**, pick one or more videos: one opens **Cast options** as
+   a local video, and two or more open **Cast options** as a `Gallery · N videos` auto-play
+   gallery. For **Local file**, pick the file in the file picker. For a
    network share, tap **Network share** under the Video/Audio URL bar, enter the server,
    share, and login, browse to the file, and tap it. For **Camera**, pick a camera and
    Horizontal or Vertical in the live preview, then tap **Choose displays**.
@@ -446,6 +463,15 @@ Use these tools only on networks and displays that you own or have permission to
   only while the preview is in the foreground, and wraps around at the end. The preview, swipe,
   auto-play and share-sheet behavior were checked on the test phone (Android 8); casting the
   gallery to a TV was not re-verified in the new build.
+- **Videos and video gallery** — Chromecast only for a gallery (two or more videos); a single
+  video casts to Chromecast, AirPlay, and DLNA like **Local file**. A gallery relies on the
+  Chromecast `idleReason FINISHED` status to move to the next video, so it does not run on
+  AirPlay or DLNA. Videos play in the order selected, one full video at a time; there are no
+  skip or previous controls, and the gallery loops back to the first video after the last one.
+  If any selected display reports a playback error, the gallery stops. Formats depend on what
+  the Chromecast supports (for example MP4, WebM, and some MKV files); there is no transcoding.
+  The video gallery flow was checked on the test phone; casting a video gallery to a TV was not
+  re-verified in the new build.
 - **Screen share** streams the whole display (including system and app UI) over live HLS with a
   rolling window of 16 segments (2 s each, ~30 s) and a few seconds of startup latency. The
   stream starts in the phone's current orientation and follows rotation: when the phone display
@@ -594,7 +620,8 @@ adb reverse tcp:8099 tcp:8099        # with the phone connected via USB
 ```
 
 See [testpages/README.md](testpages/README.md) for the page list, the login test steps, the
-local SMB test-share steps, the PowerPoint slide test, and the image gallery test steps.
+local SMB test-share steps, the PowerPoint slide test, and the image and video gallery test
+steps.
 The phone's proxy reaches the test server through the USB tunnel, so a Chromecast only needs
 to reach the phone on the LAN.
 
@@ -610,8 +637,8 @@ limitations); the `blob:` page is not castable and lists no streams.
 
 - **Next ideas:** an off-screen renderer that does not need the phone to stay on the page.
   Page casting (slides PNG), local PDF/PowerPoint/ODP slides, the image gallery with auto-play,
-  multi-display casting, the warning image (Session 20), live screen share and live camera
-  share are done — see `todo.md` (Phases 5, 7–9, 17 and 25).
+  the video gallery with auto-play, multi-display casting, the warning image (Session 20), live
+  screen share and live camera share are done — see `todo.md` (Phases 5, 7–9, 17, 25 and 26).
 
 ## Project layout
 
@@ -621,7 +648,7 @@ app/src/main/java/dev/casttoall/app/
   MainActivity.kt        Wizard UI (source -> streams -> cast options/locations), ingress, sniffer, now-playing panel, logs
   sniffer/               Hidden WebView sniffer + MediaCandidate
   proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
-  cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, services
+  cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, VideoGalleryCastController, services
   pagecast/              PageCastController (slides, test/warning/blocked images), PageSnapshotGate, TestImage, WarningImage, BlockedImage
   slides/                PptxDeck/PptxParser and PptxRenderer (built-in .pptx/.ppsx/.pptm rendering)
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)

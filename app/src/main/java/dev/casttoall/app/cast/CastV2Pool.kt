@@ -83,6 +83,7 @@ class CastV2Pool(
                                 status = PlaybackStatus.LOADING,
                                 mediaTitle = media.title,
                                 error = null,
+                                finished = false,
                             )
                             existing.add(session to media)
                         }
@@ -177,6 +178,7 @@ class CastV2Pool(
                 positionMs = state.positionMs ?: old.positionMs,
                 durationMs = state.durationMs ?: old.durationMs,
                 error = state.error,
+                finished = state.finished,
             )
             if (state.ended) {
                 ended = true

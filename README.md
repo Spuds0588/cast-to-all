@@ -2,9 +2,9 @@
 
 **Cast anything from your phone. Use the TV you already have.**
 
-Cast video, audio, web pages, slides, photo galleries, your screen, live camera and network
-files from Android to **Chromecast**, **AirPlay 2**, and **DLNA** displays. No app on the TV.
-No account. No ads.
+Cast video, audio, web pages, slides, photo and video galleries, your screen, live camera and
+network files from Android to **Chromecast**, **AirPlay 2**, and **DLNA** displays. No app on
+the TV. No account. No ads.
 
 [Download v1.0.0 APK](https://github.com/Spuds0588/cast-to-all/releases/download/v1.0.0/cast-to-all-v1.0.0.apk)
 · [Home page](https://spuds0588.github.io/cast-to-all/)
@@ -18,8 +18,8 @@ No account. No ads.
   through a local proxy, add the right headers, and sign in to protected pages.
 - **Cast the whole room.** Send one stream to several Chromecast and DLNA displays at once.
 - **Present from your phone.** Turn web pages, PDF and PowerPoint files, and OpenOffice
-  Impress slides into slides on the TV, or show photos as a gallery that flips by swipe or
-  plays on its own.
+  Impress slides into slides on the TV, show photos as a gallery that flips by swipe or plays
+  on its own, or play several videos as an auto-play gallery.
 - **Go live.** Mirror your screen with sound, or stream the camera and microphone with a live
   preview.
 - **Play your own files.** Cast local media, or browse an SMB2/SMB3 network share on a
@@ -39,6 +39,7 @@ No account. No ads.
 | **Web page** | Show a web page on the TV as slides (Chromecast) |
 | **Slides / PDF** | Show a PDF, PowerPoint, or OpenOffice Impress file as slides (Chromecast) |
 | **Images** | Show one photo or a gallery with swipe and auto-play (Chromecast) |
+| **Videos** | Play several videos as an auto-play gallery (Chromecast) |
 | **Local file** | Play a video or audio file from this phone |
 | **Share screen** | Mirror the phone screen with sound |
 | **Camera** | Stream the camera and microphone live |
@@ -48,7 +49,7 @@ You can also share a link or file to Cast to All from Chrome, Firefox, Brave, or
 
 ## Get started in three steps
 
-1. **Pick a source.** Open the app and choose one of the nine source cards, or share a link
+1. **Pick a source.** Open the app and choose one of the ten source cards, or share a link
    or file to Cast to All from another app.
 2. **Choose what to cast.** Paste a page or stream link, pick a file, browse a network share, or
    set up the camera preview. The app lists the streams it finds.

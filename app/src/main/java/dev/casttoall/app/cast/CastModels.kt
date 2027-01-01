@@ -95,6 +95,8 @@ data class ActiveCast(
     val mediaTitle: String?,
     val prompt: SecretPrompt?,
     val error: String?,
+    /** Chromecast reported that the current video played to the end (idleReason FINISHED). */
+    val finished: Boolean = false,
 )
 
 /** Pure helpers that decide whether a network display has an active cast. */

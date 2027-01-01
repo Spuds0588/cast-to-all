@@ -1956,12 +1956,55 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   feature copy; `docs/llms.txt`; `docs/screenshot-home.png` refreshed; todo.md Phase 25;
   history.md Session 38; this section.
 
+## 3z. Videos Source & Auto-Play Video Gallery (Session 39, cast-failure path verified on phone)
+
+- User request: share or open several videos from the device and share them as an auto-play
+  gallery.
+- Videos source: new **Videos** card (`sourceVideosRow`, `ic_video`,
+  `OpenMultipleDocuments("video/*")`). One picked video goes to the normal local-file cast
+  options; two or more go to `CastTarget.VideoGallery` cast options titled
+  `Gallery · N videos` with `Auto-play gallery · plays in order · Chromecast only`, no
+  proxy/direct/open controls, and inline display selection. Non-Chromecast picks are rejected
+  with `status_video_gallery_needs_chromecast` before the cast starts.
+- Ingress/manifest: `ACTION_SEND_MULTIPLE` `video/*` filter added. `handleIntent` sends
+  `SEND_MULTIPLE` lists to `openVideoSelection(streams, back = null)` when
+  `isVideoShareList` (MIME `video/*` or every URI looks like video) and otherwise keeps the
+  image gallery path. Single-video SEND/VIEW is unchanged (local-file cast options).
+- Gallery cast: `cast/VideoGalleryCastController.kt` (`GalleryVideo`, `VideoGalleryLogic`,
+  `VideoGalleryCastController`) is owned by `CastToAllApp.videoGallery` and survives activity
+  destroy. `CastV2State` and `ActiveCast` gain `finished` (Chromecast `MEDIA_STATUS`
+  `playerState=IDLE` + `idleReason=FINISHED`); `CastV2Pool` resets it on each new load.
+  The controller resolves local proxy URLs once, loads the current video with
+  `CastManager.castMany`, and waits until every destination reports FINISHED (only after that
+  destination reported PLAYING/PAUSED for the current video, so a stale FINISHED during a
+  load is ignored). It then loads the next video in order and wraps to the first after the
+  last until stopped or replaced. Displays that disappear or show another title beyond the
+  8 s transition grace are removed; the gallery ends when none remain. A playback ERROR logs
+  and stops the gallery with `status_video_gallery_failed` (pending message handling in
+  `MainActivity` replaces the generic cast-stopped text). Logs use tag `VideoGallery` with
+  counts, display names, and video titles only (no URIs, tokens, or file paths).
+- Tests: `VideoGalleryLogicTest` (4 tests: finish gated on played state, transition
+  grace/replaced/gone/error states, destination match/key, played states).
+- Phone verification (S7 edge, release build): Videos card; 2-video picker gallery cast
+  options; 1-video picker cast options; `SEND_MULTIPLE video/mp4` resolves to
+  `MainActivity`; cast attempt to Basement TV failed with `ENETUNREACH` at 192.168.1.3:8009
+  and showed `The video gallery stopped because a video could not play.` with logs
+  `gallery video failed index=1/2 display=Basement TV` and `gallery stopped (...)`.
+- Not verified: TV playback and automatic next-video advance (receiver unreachable from the
+  phone, same `ENETUNREACH` as Session 38), multi-display advance, background advance,
+  AirPlay/DLNA rejection on a real device, and ACTION_SEND_MULTIPLE from another app's share
+  sheet.
+- Docs/site: README, USER_GUIDE, testpages README, `docs/index.html` (meta, JSON-LD, 10 FAQ
+  items with visible == JSON-LD, ten-card phone mock-up), `docs/llms.txt`,
+  `docs/screenshot-home.png` refreshed, todo.md Phase 26, history.md Session 39, this section.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
   shown in the in-app Logs dialog with Copy / Clear.
 - Module tags:   `Ingress`, `Sniffer`, `Proxy`, `Cast`, `CastV2`, `AirPlay`, `DLNA`, `PageCast`,
-  `ScreenShare`, `Audit`, `CameraShare`, `CameraPreview`, `Update`. Format: `CastToAll:<Module>`.
+  `ScreenShare`, `Audit`, `CameraShare`, `CameraPreview`, `Update`, `VideoGallery`. Format:
+  `CastToAll:<Module>`.
   SMB browsing and proxy reads log under `Proxy` (`Proxy: smb 206 len=...`); credentials,
   server paths, and share URLs are never logged.
 - `AppLog.safeUrl` and `AuditFormat.safeUrl` remove query strings and fragments and replace

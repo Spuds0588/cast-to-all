@@ -371,6 +371,35 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 26 — Videos source and auto-play video gallery (done; TV playback not re-verified, Session 39)
+
+- [x] **Videos source:** new **Videos** card (`sourceVideosRow`) with
+      `OpenMultipleDocuments("video/*")`; one video opens normal local cast options, two or more
+      open cast options titled `Gallery · N videos` with `Auto-play gallery · plays in order ·
+      Chromecast only`.
+- [x] **Share ingress:** manifest `ACTION_SEND_MULTIPLE` `video/*` filter; `handleIntent` routes
+      multi-video shares to the video gallery cast options and keeps image shares in the image
+      gallery; single-video SEND/VIEW stays on the local-file path.
+- [x] **Auto-play gallery:** `VideoGalleryCastController` (app-wide) casts local videos to
+      Chromecast displays through `CastManager.castMany`; adds `finished` (Chromecast
+      `idleReason FINISHED`) to `CastV2State`/`ActiveCast`; waits for every display to finish,
+      loads the next video, and wraps after the last; drops displays that stop or are replaced;
+      stops with a message on a playback error or when no displays remain; keeps running in the
+      background and ends when the cast stops.
+- [x] **Tests:** `VideoGalleryLogicTest` (finish gating, transition grace, replaced/gone
+      displays, error, key/match, played states).
+- [x] **Device checks (S7 edge, release build):** Videos card on the home screen; 2-video picker
+      gallery cast options (`Gallery · 2 videos`); single-video picker cast options;
+      `SEND_MULTIPLE video/mp4` activity resolution; a cast attempt to Basement TV reached the
+      gallery controller and showed the failure message after `ENETUNREACH`; phone test files
+      removed.
+- [ ] **Not verified:** TV playback and automatic next-video advance on a Chromecast (cast
+      connection to Basement TV failed with network unreachable); multi-display advance;
+      background advance; AirPlay/DLNA rejection on a real device; ACTION_SEND_MULTIPLE from
+      another app's share sheet; starting a gallery while another cast is active.
+- [x] **Docs:** README, USER_GUIDE, testpages README, `docs/index.html` (FAQ parity),
+      `docs/llms.txt`, `docs/screenshot-home.png`, agents.md 3z, todo.md, history.md.
+
 ## Phase 25 — PowerPoint slides, images source and gallery (done; TV cast not re-verified, Session 38)
 
 - [x] **Built-in PowerPoint rendering:** `PptxParser`/`PptxRenderer` for `.pptx`, `.ppsx`,

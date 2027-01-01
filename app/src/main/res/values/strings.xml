@@ -27,6 +27,8 @@
     <string name="source_slides_desc">Show PDF, PowerPoint, or slides.</string>
     <string name="source_images_title">Images</string>
     <string name="source_images_desc">Show photos as a gallery.</string>
+    <string name="source_videos_title">Videos</string>
+    <string name="source_videos_desc">Play videos as a gallery.</string>
     <string name="source_file_title">Local file</string>
     <string name="source_file_desc">Play a file from this phone.</string>
     <string name="source_screen_title">Share screen</string>
@@ -204,7 +206,12 @@
     <string name="status_could_not_open_file">Could not open this file.</string>
     <string name="slides_label">Slides</string>
     <string name="image_label">Image</string>
+    <string name="video_label">Video</string>
     <string name="gallery_title_count">Gallery · %1$d images</string>
+    <string name="video_gallery_title_count">Gallery · %1$d videos</string>
+    <string name="video_gallery_subtitle">Auto-play gallery · plays in order · Chromecast only</string>
+    <string name="status_video_gallery_needs_chromecast">Video galleries cast to Chromecast only. For AirPlay or DLNA, cast one video at a time.</string>
+    <string name="status_video_gallery_failed">The video gallery stopped because a video could not play.</string>
     <string name="gallery_auto_play_off">Auto-play off</string>
     <string name="gallery_auto_play_on">Auto-play on</string>
     <string name="status_page_cast_failed">Could not cast the page.</string>

@@ -98,6 +98,7 @@ import dev.casttoall.app.cast.CastMedia
 import dev.casttoall.app.cast.CastProtocol
 import dev.casttoall.app.cast.DisplayAuditSnapshot
 import dev.casttoall.app.cast.DiscoveryUiState
+import dev.casttoall.app.cast.GalleryVideo
 import dev.casttoall.app.cast.PlaybackStatus
 import dev.casttoall.app.cast.SecretKind
 import dev.casttoall.app.databinding.ActivityMainBinding
@@ -162,6 +163,7 @@ class MainActivity : AppCompatActivity() {
 
     private sealed class CastTarget {
         data class Candidate(val candidate: MediaCandidate) : CastTarget()
+        data class VideoGallery(val videos: List<GalleryVideo>) : CastTarget()
         object ScreenShare : CastTarget()
         object CameraShare : CastTarget()
     }
@@ -211,6 +213,7 @@ class MainActivity : AppCompatActivity() {
     private var startupCheckJob: Job? = null
     private var startupNoDevicesShown = false
     private var lastActives: List<ActiveCast> = emptyList()
+    private var videoGalleryEndMessage: String? = null
     private var lastPageUrl: String? = null
     private var slideSource = SlideSource.NONE
     private var docTitle: String? = null
@@ -300,6 +303,11 @@ class MainActivity : AppCompatActivity() {
             if (uris.isNotEmpty()) openImageGallery(uris)
         }
 
+    private val videoPicker =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty()) openVideoSelection(uris, WizardStep.SOURCE)
+        }
+
     private val galleryAutoRunnable = object : Runnable {
         override fun run() {
             if (slideSource != SlideSource.IMAGES || !galleryAutoPlay || galleryUris.size <= 1) return
@@ -375,6 +383,9 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, wizardBackCallback)
         onBackPressedDispatcher.addCallback(this, pageCastBackCallback)
         app.pageCast.onEnded = { message -> handlePageCastEnded(message) }
+        app.videoGallery.onEnded = { message, stoppedCast ->
+            handleVideoGalleryEnded(message, stoppedCast)
+        }
         app.screenShare.onEnded = { message -> handleScreenShareEnded(message) }
         app.cameraShare.onEnded = { message -> handleCameraShareEnded(message) }
         setDesktopMode(false, reload = false)
@@ -398,10 +409,12 @@ class MainActivity : AppCompatActivity() {
                             renderNetworkDevices(discoveryUi)
                         }
                         if (actives.isEmpty() && hadActiveCast && app.castManager.errors.value.isNullOrBlank()) {
+                            val galleryMessage = videoGalleryEndMessage
+                            videoGalleryEndMessage = null
                             if (suppressCastStoppedStatus) {
                                 suppressCastStoppedStatus = false
                             } else {
-                                setStatus(getString(R.string.status_cast_stopped))
+                                setStatus(galleryMessage ?: getString(R.string.status_cast_stopped))
                             }
                         }
                     }
@@ -552,6 +565,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (app.pageCast.running.value) app.pageCast.stop()
         app.pageCast.onEnded = null
+        app.videoGallery.onEnded = null
         app.screenShare.onEnded = null
         app.cameraShare.onEnded = null
         binding.pageWebView.stopLoading()
@@ -663,6 +677,17 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 imagePicker.launch(arrayOf("image/*"))
             }.onFailure { AppLog.w("Ingress", "image picker failed: ${it.message}") }
+        }
+        addSourceRow(
+            R.id.sourceVideosRow,
+            R.string.source_videos_title,
+            R.string.source_videos_desc,
+            R.drawable.ic_video,
+        ) {
+            setStatus("")
+            runCatching {
+                videoPicker.launch(arrayOf("video/*"))
+            }.onFailure { AppLog.w("Ingress", "video picker failed: ${it.message}") }
         }
         addSourceRow(
             R.id.sourceFileRow,
@@ -1045,6 +1070,7 @@ class MainActivity : AppCompatActivity() {
         updateWizardChrome()
         val label = when (target) {
             is CastTarget.Candidate -> target.candidate.title
+            is CastTarget.VideoGallery -> "video gallery videos=${target.videos.size}"
             CastTarget.ScreenShare -> "screen"
             CastTarget.CameraShare -> "camera"
         }
@@ -1153,6 +1179,17 @@ class MainActivity : AppCompatActivity() {
                 styleToggle(binding.castDirectButton, !candidate.proxied)
             }
 
+            is CastTarget.VideoGallery -> {
+                binding.castSelectedTitle.text = getString(
+                    R.string.video_gallery_title_count,
+                    target.videos.size,
+                )
+                binding.castSelectedSubtitle.setText(R.string.video_gallery_subtitle)
+                binding.castOptionsLabel.visibility = View.GONE
+                binding.castOptionsHint.visibility = View.GONE
+                binding.castModeRow.visibility = View.GONE
+            }
+
             CastTarget.ScreenShare -> {
                 binding.castSelectedTitle.setText(R.string.screen_share_label)
                 binding.castSelectedSubtitle.setText(R.string.cast_screen_subtitle)
@@ -1177,7 +1214,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderCastDevices(ui: DiscoveryUiState) {
         binding.castDevicesContainer.removeAllViews()
-        val selectable = castTarget is CastTarget.Candidate || castTarget is CastTarget.CameraShare
+        val selectable = castTarget is CastTarget.Candidate ||
+            castTarget is CastTarget.CameraShare ||
+            castTarget is CastTarget.VideoGallery
         if (selectable) {
             val validKeys = ui.devices.map { locationKey(it.protocol, it) }.toSet()
             selectedLocations.retainAll(validKeys)
@@ -1231,7 +1270,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCastSelectionUi() {
         val show = wizardStep == WizardStep.CAST &&
-            (castTarget is CastTarget.Candidate || castTarget is CastTarget.CameraShare) &&
+            (castTarget is CastTarget.Candidate || castTarget is CastTarget.CameraShare ||
+                castTarget is CastTarget.VideoGallery) &&
             selectedLocations.isNotEmpty()
         binding.castSelectedButton.visibility = if (show) View.VISIBLE else View.GONE
         if (show) {
@@ -1245,12 +1285,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun castSelectedLocations() {
         val candidate = (castTarget as? CastTarget.Candidate)?.candidate
+        val gallery = (castTarget as? CastTarget.VideoGallery)?.videos
         val camera = castTarget is CastTarget.CameraShare
-        if (candidate == null && !camera) return
+        if (candidate == null && gallery == null && !camera) return
         val destinations = discoveryUi.devices
             .filter { locationKey(it.protocol, it) in selectedLocations }
             .map { CastDestination(it.protocol, it) }
         if (destinations.isEmpty()) return
+        if (gallery != null && destinations.any { it.protocol != CastProtocol.GOOGLE_CAST }) {
+            setStatus(getString(R.string.status_video_gallery_needs_chromecast))
+            return
+        }
         if (destinations.count { it.protocol == CastProtocol.AIRPLAY } > 1) {
             setStatus(getString(R.string.cast_airplay_multi))
             return
@@ -1259,6 +1304,8 @@ class MainActivity : AppCompatActivity() {
         renderCastDevices(discoveryUi)
         if (camera) {
             startCameraShareToDestinations(destinations)
+        } else if (gallery != null) {
+            startVideoGalleryCast(gallery, destinations)
         } else if (candidate != null) {
             castCandidateToDestinations(candidate, destinations)
         }
@@ -1845,6 +1892,7 @@ class MainActivity : AppCompatActivity() {
                 castCandidateToDestinations(target.candidate, listOf(CastDestination(protocol, device)))
             CastTarget.ScreenShare -> startScreenShareToDevice(device)
             CastTarget.CameraShare -> Unit
+            is CastTarget.VideoGallery -> Unit
             null -> Unit
         }
     }
@@ -1893,7 +1941,11 @@ class MainActivity : AppCompatActivity() {
                     Uri::class.java,
                 ).orEmpty().filterNotNull()
                 if (streams.isNotEmpty()) {
-                    openImageGallery(streams)
+                    if (isVideoShareList(streams, intent.type)) {
+                        openVideoSelection(streams, back = null)
+                    } else {
+                        openImageGallery(streams)
+                    }
                 }
             }
 
@@ -1960,10 +2012,68 @@ class MainActivity : AppCompatActivity() {
         if (intent == MediaIntent.AUDIO) R.string.status_intent_mismatch_audio
         else R.string.status_intent_mismatch_video
 
-    private fun openSharedLocalFile(uri: Uri, mimeFromIntent: String?) {
+    private fun openSharedLocalFile(
+        uri: Uri,
+        mimeFromIntent: String?,
+        back: WizardStep? = null,
+    ) {
         candidates.clear()
         val candidate = addLocalFile(uri, mimeFromIntent = mimeFromIntent)
-        showCastStep(CastTarget.Candidate(candidate), back = null)
+        showCastStep(CastTarget.Candidate(candidate), back = back)
+    }
+
+    /** Shares or opens several videos: two or more become an auto-play video gallery. */
+    private fun openVideoSelection(uris: List<Uri>, back: WizardStep?) {
+        val videos = uris.distinct()
+        if (videos.isEmpty()) return
+        if (videos.size == 1) {
+            openSharedLocalFile(videos.first(), contentResolver.getType(videos.first()), back)
+            return
+        }
+        for (uri in videos) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        val items = videos.map { uri ->
+            val name = displayName(uri)
+            val mime = contentResolver.getType(uri)
+                ?.takeIf { it.lowercase(Locale.US).startsWith("video/") }
+                ?: MediaUrlMatcher.mimeForName(name)
+                ?: "video/mp4"
+            GalleryVideo(
+                uri = uri.toString(),
+                mimeType = mime,
+                title = name.trim().ifEmpty { getString(R.string.video_label) },
+            )
+        }
+        AppLog.i("VideoGallery", "gallery open videos=${items.size}")
+        showCastStep(CastTarget.VideoGallery(items), back)
+    }
+
+    private fun startVideoGalleryCast(videos: List<GalleryVideo>, destinations: List<CastDestination>) {
+        if (videos.isEmpty() || destinations.isEmpty()) return
+        requestNotificationPermissionIfNeeded()
+        app.videoGallery.start(videos, destinations)
+    }
+
+    private fun handleVideoGalleryEnded(message: String?, stoppedCast: Boolean) {
+        if (message == null) return
+        if (stoppedCast) videoGalleryEndMessage = message
+        setStatus(message)
+    }
+
+    private fun isVideoShareList(streams: List<Uri>, mime: String?): Boolean {
+        val value = mime.orEmpty().lowercase(Locale.US)
+        if (value.startsWith("video/")) return true
+        if (value.startsWith("image/")) return false
+        return streams.all { looksLikeVideo(it) }
+    }
+
+    private fun looksLikeVideo(uri: Uri): Boolean {
+        if (contentResolver.getType(uri).orEmpty().lowercase(Locale.US).startsWith("video/")) return true
+        val lower = displayName(uri).lowercase(Locale.US)
+        return VIDEO_EXTENSIONS.any { lower.endsWith(it) }
     }
 
     private fun isDocumentMime(mime: String?): Boolean {
@@ -4553,6 +4663,8 @@ class MainActivity : AppCompatActivity() {
         private const val PPTM_MIME = "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
         private val PPTX_MIMES = setOf(PPTX_MIME, PPSX_MIME, PPTM_MIME)
         private val IMAGE_EXTENSIONS = setOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
+        private val VIDEO_EXTENSIONS =
+            setOf(".mp4", ".m4v", ".webm", ".mkv", ".mov", ".3gp", ".ts")
         private const val ODP_VIEWER_URL = "file:///android_asset/odp_viewer.html"
         private const val VIEWER_LOG_PREFIX = "[CastToAll]"
         private const val GITHUB_URL = "https://github.com/Spuds0588/cast-to-all"

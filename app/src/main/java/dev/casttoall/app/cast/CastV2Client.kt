@@ -43,6 +43,7 @@ class CastV2Client(
         val durationMs: Long? = null,
         val error: String? = null,
         val ended: Boolean = false,
+        val finished: Boolean = false,
     )
 
     private data class Outgoing(
@@ -478,7 +479,8 @@ class CastV2Client(
         } else {
             null
         }
-        onState(CastV2State(status, position, duration, error))
+        val finished = status == PlaybackStatus.IDLE && idleReason == "FINISHED"
+        onState(CastV2State(status, position, duration, error, finished = finished))
     }
 
     private fun statusPayload(type: String): String = JSONObject().apply {

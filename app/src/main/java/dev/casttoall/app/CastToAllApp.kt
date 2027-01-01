@@ -9,6 +9,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import dev.casttoall.app.cast.AirPlayPlaybackService
 import dev.casttoall.app.camera.CameraShareController
 import dev.casttoall.app.cast.CastManager
+import dev.casttoall.app.cast.VideoGalleryCastController
 import dev.casttoall.app.pagecast.PageCastController
 import dev.casttoall.app.proxy.LocalHttpProxy
 import dev.casttoall.app.smb.SmbMediaManager
@@ -59,6 +60,8 @@ class CastToAllApp : Application() {
     val castManager: CastManager by lazy { CastManager(this) }
 
     val pageCast: PageCastController by lazy { PageCastController(this) }
+
+    val videoGallery: VideoGalleryCastController by lazy { VideoGalleryCastController(this) }
 
     val screenShare: ScreenShareController by lazy { ScreenShareController(this) }
 

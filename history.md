@@ -3,6 +3,56 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 39: Videos source and auto-play video gallery
+
+**User request:** update so you can also share or open multiple videos from your device and
+share as an auto-play gallery.
+
+**Changed:**
+- Videos source: new **Videos** card (`sourceVideosRow`, `ic_video`,
+  `OpenMultipleDocuments("video/*")`). One picked video opens the normal local-file cast
+  options; two or more open cast options titled `Gallery · N videos` with the subtitle
+  `Auto-play gallery · plays in order · Chromecast only` and no proxy/direct/open controls.
+- Ingress/manifest: `ACTION_SEND_MULTIPLE` `video/*` filter added; `handleIntent` sends
+  video multi-shares to `openVideoSelection` and keeps image multi-shares in
+  `openImageGallery`; single-video SEND/VIEW stays on the local-file path;
+  `isVideoShareList`/`looksLikeVideo` and `VIDEO_EXTENSIONS` added.
+- Gallery cast: new `cast/VideoGalleryCastController.kt` (`GalleryVideo`,
+  `VideoGalleryLogic`, `VideoGalleryCastController`) on `CastToAllApp.videoGallery`.
+  `CastV2State`/`ActiveCast` gain `finished` (Chromecast `idleReason FINISHED`; reset on each
+  load and in `castManyMedia`). The app-wide controller loads playlist videos through
+  `CastManager.castMany` and local proxy URLs on the same Chromecast displays, waits for every
+  display to finish before the next video loads, wraps to the first video after the last,
+  ignores FINISHED until the current video has played, removes displays that stop or are
+  replaced after an 8 s transition grace, stops with a message on playback error or when no
+  displays remain, keeps playing in the background, and stops when the cast stops. Chromecast
+  only (`status_video_gallery_needs_chromecast`); `status_video_gallery_failed` added.
+- Strings/IDs: `sourceVideosRow`, `source_videos_*`, `video_label`,
+  `video_gallery_title_count`, `video_gallery_subtitle`, `status_video_gallery_needs_chromecast`,
+  `status_video_gallery_failed`.
+- Tests: `VideoGalleryLogicTest` (4 tests) added. `./gradlew testDebugUnitTest assembleDebug
+  lintDebug assembleRelease` passes; release APK 14,963,673 bytes installed on the S7 edge.
+- Docs/site: README, USER_GUIDE, testpages README (video gallery steps), `docs/index.html`
+  (meta, JSON-LD, 10 FAQ items, ten-card phone mock-up, feature copy), `docs/llms.txt`,
+  `docs/screenshot-home.png`, agents.md 3z + module tags, todo.md Phase 26, history.md this
+  entry.
+
+**Verified on phone (S7 edge, release build):** the home screen shows the Videos card; picking
+2 videos opened cast options `Gallery · 2 videos` with the auto-play subtitle; picking 1 video
+opened normal cast options (`v2.mp4`, `Video · Local file · served over Wi-Fi`);
+`cmd package query-activities` resolves `SEND_MULTIPLE video/mp4` to `MainActivity`; a cast
+attempt to Basement TV failed with `ENETUNREACH` at 192.168.1.3:8009, and the error path
+logged `gallery video failed index=1/2 display=Basement TV`, stopped the cast, and showed
+`The video gallery stopped because a video could not play.` Logs kept to counts, display names,
+and video titles.
+
+**Not verified:** TV playback and automatic next-video advance (Basement TV unreachable, same
+`ENETUNREACH` as Session 38); multi-display advance; background advance; AirPlay/DLNA
+rejection on a real device; ACTION_SEND_MULTIPLE from another app's share sheet; starting a
+gallery while another cast is active. Temporary videos (`/sdcard/Download/v1..v3.mp4`),
+`/sdcard/window.xml`, and `/tmp/cta_vtest` were removed; the app was force-stopped.
+
+
 ## 2027-01-01 — Session 38: PowerPoint slides, images source and gallery
 
 **User request:** add Microsoft slides support; add support for images as a source file; if

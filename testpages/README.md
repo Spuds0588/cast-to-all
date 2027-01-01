@@ -203,6 +203,35 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    `ACTION_SEND_MULTIPLE` with several `image/*` URIs opens the gallery directly. A failed
    decode logs `gallery image decode failed index=X/N` and skips to the next image.
 
+### Videos and multi-video gallery (local files, Chromecast only)
+
+1. Put two or more short test videos on the phone (for example `adb push v1.mp4 v2.mp4
+   /sdcard/Download/` and pull-to-refresh Downloads).
+2. On the start screen tap **Videos** and pick one video. **Cast options** opens with the file
+   name and the local file subtitle; no gallery title.
+3. Tap **Back**, tap **Videos** again, select two or more videos, and tap **OPEN**. **Cast
+   options** shows the title `Gallery · N videos` and the subtitle `Auto-play gallery · plays
+   in order · Chromecast only`. Logs: `VideoGallery: gallery open videos=N`,
+   `Ingress: wizard step=cast target=video gallery videos=N`.
+4. Select a Chromecast and tap **Cast to 1 display**. Logs: `VideoGallery: gallery requested
+   videos=N -> <display> (Chromecast)`, `VideoGallery: gallery video 1/N title=<name>`. The TV
+   plays the first video; the now-playing panel shows its title. When the video ends, logs show
+   `VideoGallery: gallery video 2/N title=<name>` and the next video plays on the same TV.
+   After the last video the gallery starts again with `gallery video 1/N`. A cast to several
+   Chromecast displays waits for every display to finish before the next video loads.
+5. Tap a non-Chromecast display (AirPlay or DLNA) and tap **Cast**: the status shows `Video
+   galleries cast to Chromecast only...` and no cast starts.
+6. Stop the cast from the notification or the now-playing Stop button. The gallery logs
+   `VideoGallery: gallery stopped` and the status shows `Cast stopped.` If a selected display
+   is stopped or lost, the gallery logs `VideoGallery: gallery display removed: <name>` and
+   keeps playing on the remaining displays; it stops when none remain.
+7. A video that fails logs `VideoGallery: gallery video failed index=X/N display=<name>`, stops
+   the gallery, and shows `The video gallery stopped because a video could not play.`
+8. Adb check: `ACTION_SEND_MULTIPLE` with several `video/*` URIs opens the video gallery cast
+   options directly; with one `video/*` URI it opens the normal single-video cast options.
+   Casting a video gallery to a TV was not re-verified on a Chromecast in the gallery build;
+   verify the TV playback and the automatic advance when each video ends.
+
 ## Video and Audio source filters (phone)
 
 **Video** and **Audio** on the start screen set the sniffer intent. **Video** accepts video
