@@ -6,6 +6,8 @@ to **Chromecast**, **AirPlay 2**, or **DLNA/UPnP** displays with no app on the T
 Cast to All is a lean, ad-free Android utility for dark-theme power users. It does one job:
 **Ingress → Sniff/Proxy → Cast**.
 
+**Home page:** <https://spuds0588.github.io/cast-to-all/> (source in [`docs/`](docs/)).
+
 ## What it does
 
 - **Three-step wizard** — Normal launch starts with a two-column grid of source cards, each
@@ -543,6 +545,7 @@ app/src/main/java/dev/casttoall/app/
 app/src/main/assets/   odp-engine.js + odp_viewer.html (OpenDocument-Engine-Suite, MIT), logo-LICENSE.txt
 branding/               Original broadcast-tower SVG and logo attribution (not in the APK)
 
+docs/                    GitHub Pages home page (static HTML/CSS, SEO/AEO metadata, icons, social image)
 THIRD_PARTY_NOTICES.md Third-party attribution and license texts
 testpages/               Synthetic test server, pages, and media generator (not in the APK)
 ```

@@ -1855,6 +1855,33 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   camera casts to several displays; handled-tag hiding after a second successful check on
   device (unit-tested); long-term update check throttle over 12 h (prefs forced due in test).
 
+## 3w. GitHub Pages Home Page (Session 35, verified locally)
+
+- Static site lives in `docs/` and is published by GitHub Pages from `main` `/docs` at
+  `https://spuds0588.github.io/cast-to-all/`. No build step, no JavaScript, no external fonts
+  or trackers. `docs/.nojekyll` disables Jekyll.
+- Files: `index.html` (hero with a CSS phone mock-up of the eight source cards, at-a-glance
+  facts, six feature cards, six "Who it's for" audiences, three-step HowTo, download CTA,
+  eight visible FAQ items, footer), `styles.css` (minimal black/white; breakpoints at 960,
+  720 and 480 px; `.hero { overflow: hidden }` contains the phone glow on narrow screens),
+  `404.html` (project-root asset paths), `favicon.svg`/`favicon.ico`/`apple-touch-icon.png`/
+  `icon-192.png`/`icon-512.png`/`site.webmanifest`, `logo.svg` (white tower), `og-image.png`
+  (1200x630), `screenshot-home.png` (real v1.0.0 app home screen, cropped 720x1211),
+  `robots.txt`, `sitemap.xml`, `llms.txt`.
+- SEO/AEO: canonical, Open Graph and Twitter meta use `https://spuds0588.github.io/cast-to-all/`;
+  JSON-LD `@graph` has WebSite, Organization, WebPage, SoftwareApplication, HowTo and FAQPage.
+  FAQ JSON-LD text must stay identical to the visible FAQ HTML (checked by script). Update the
+  version, APK size/URL, release date and sitemap `lastmod` in hero/facts/JSON-LD/`llms.txt` on
+  new releases; regenerate `og-image.png` if the social copy changes.
+- Tooling: headless Chrome (`google-chrome --headless=new --disable-gpu --no-sandbox
+  --hide-scrollbars --force-device-scale-factor=1 --window-size=W,H --screenshot=...`) renders
+  icons and `og-image.png`; PIL builds `favicon.ico` and crops screenshots. Local preview:
+  `python3 -m http.server 8123 --bind 127.0.0.1` from `docs/`. Device capture: launch the
+  installed app, `adb exec-out screencap -p`, crop the status bar; no casts needed.
+- Site checks: JSON-LD parses and its FAQ/HowTo text matches visible HTML; all local refs
+  return 200; preview at desktop (1440 px) and mobile (390 px) has no horizontal overflow or
+  console errors; the missing-page path returns 404.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,
@@ -1929,7 +1956,8 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
   (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Releases use tags like
   `v1.0.0` with an APK asset (`cast-to-all-v1.0.0.apk`); the in-app update checker reads
-  `/releases/latest`. Do not push, force-push, or rewrite history without the user's request;
+  `/releases/latest`. GitHub Pages serves `docs/` on `main` at
+  `https://spuds0588.github.io/cast-to-all/`; the repo homepage points there. Do not push, force-push, or rewrite history without the user's request;
   never commit `local.properties`, `keystore.properties`, keystores, build output,
   `testpages/media/`, or the local planning notes file
   (`chat-exploring-open-source-quickcas-*.md`, gitignored). Sanitize docs before pushing:

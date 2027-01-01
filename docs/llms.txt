@@ -1,0 +1,32 @@
+# Cast to All
+
+> Cast to All is a free, open-source Android app that casts video, audio, web pages, PDF slides, your screen, live camera and SMB network files to Chromecast, AirPlay 2 and DLNA displays. No TV app is needed.
+
+## Quick facts
+
+- Platform: Android 7.0 (API 24) or newer
+- Version: 1.0.0 (first public release, 2026-12-31)
+- License: MIT
+- Price: Free, no ads, no accounts, no analytics
+- Cast protocols: Google Cast (Chromecast, Google TV), AirPlay 2, DLNA/UPnP (including Sonos speakers)
+- Sources: web video and audio, local video and audio, SMB2/SMB3 network shares, web pages, PDF and OpenDocument Impress (.odp) slides, phone screen, live camera and microphone
+- Requirements: same Wi-Fi or LAN as the display; Google Play Services on the phone for Chromecast discovery
+- Not supported: DRM-protected streams, SMB1, MPEG-DASH playback on the Chromecast Default Media Receiver
+
+## Links
+
+- [Home page](https://spuds0588.github.io/cast-to-all/)
+- [Source code](https://github.com/Spuds0588/cast-to-all)
+- [Release v1.0.0](https://github.com/Spuds0588/cast-to-all/releases/tag/v1.0.0)
+- [APK download](https://github.com/Spuds0588/cast-to-all/releases/download/v1.0.0/cast-to-all-v1.0.0.apk)
+- [README](https://github.com/Spuds0588/cast-to-all/blob/main/README.md)
+- [FAQ](https://spuds0588.github.io/cast-to-all/#faq)
+
+## Who it is for
+
+- Mixed-device homes with Chromecast, AirPlay 2 and DLNA screens or speakers
+- Presenters, teachers and meeting rooms showing web pages, PDFs or slides
+- Home lab and NAS owners casting files from SMB shares
+- Privacy-minded users who want free, open-source software without ads or accounts
+- AV and network admins who check displays, send test or warning images and audit display activity
+- People whose web streams fail direct casting because of headers, CORS rules or logins

@@ -3,6 +3,41 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 35: GitHub Pages home page
+
+**User request:** make a minimalist GitHub Pages hosted home page for the product that is SEO
+and AEO optimized, advertising the app and who it is for / what it is for.
+
+**Built:**
+- **Site (`docs/`):** static `index.html`, `styles.css`, `404.html`, `.nojekyll`; black/white
+  minimalist design matching the app. Content: header, hero with CSS phone mock-up of all
+  eight source cards, CTA, at-a-glance fact strip, six feature cards, six "Who it's for"
+  audiences, three-step HowTo, download CTA, eight visible FAQ items and footer. No
+  JavaScript, external fonts, analytics or trackers. `styles.css` uses 960/720/480 px
+  breakpoints and `.hero { overflow: hidden }` to stop the phone glow causing mobile overflow.
+- **Assets:** white `logo.svg`; `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`,
+  `icon-192.png`, `icon-512.png`, `site.webmanifest`; `og-image.png` (1200x630 social card
+  rendered with headless Chrome); real `screenshot-home.png` captured from the installed
+  v1.0.0 app with the status bar cropped (no casts; app force-stopped afterwards);
+  `robots.txt`, `sitemap.xml`, `llms.txt` (AEO summary and links).
+- **SEO/AEO:** title (56 chars) and description (141 chars); canonical, Open Graph and Twitter
+  meta; JSON-LD `@graph` with WebSite, Organization, WebPage, SoftwareApplication, HowTo and
+  FAQPage. FAQ JSON-LD text matches the visible FAQ HTML exactly. Canonical/asset URLs use
+  `https://spuds0588.github.io/cast-to-all/`.
+- **Docs:** README home-page link and layout entry; agents.md section 3w + GitHub Pages note;
+  todo.md Phase 23; history.md this entry.
+
+**Checks (local):** JSON-LD parses and FAQ/HowTo copy matches visible HTML (8 FAQ items); all
+local refs 200 and `/missing-page` 404; local preview at 1440 px and 390 px showed 3-column
+features/2-column FAQ on desktop, 1-column on mobile, all images loaded, no console errors,
+no horizontal overflow after the hero fix; all internal links/assets local OK; APK asset URL
+returns 200 (14,915,425 bytes).
+
+**Not verified:** live GitHub Pages URL and headers (publishing step next); search-engine
+indexing/AI answer inclusion (not immediate); browsers other than local Chromium; custom
+domain (none configured). Phone settings were not changed; app was force-stopped and no cast
+was started. `stay_on_while_plugged_in` read 3 before and after and was left unchanged.
+
 ## 2026-12-31 — Session 34: Camera preview/layout, SMB playback, update banner, release v1
 
 **User request:** add a camera preview step to pick the camera and layout (vertical vs

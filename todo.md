@@ -371,6 +371,25 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 23 — GitHub Pages home page (done, Session 35; live check pending)
+
+- [x] **Static site:** `docs/index.html`, `docs/styles.css`, `docs/404.html`, `docs/.nojekyll`;
+      black/white minimalist layout with header, hero + CSS phone mock-up of the eight source
+      cards, at-a-glance facts, six feature cards, six "Who it's for" audiences, three-step
+      HowTo, download CTA, eight visible FAQ items and footer. No JavaScript, external fonts,
+      analytics or trackers.
+- [x] **Assets:** white `docs/logo.svg`, `favicon.svg`/`favicon.ico`, `apple-touch-icon.png`,
+      `icon-192.png`/`icon-512.png`, `site.webmanifest`, `screenshot-home.png` (real v1.0.0
+      home screen, status bar cropped), and `og-image.png` (1200x630 social card).
+- [x] **SEO/AEO:** title/description, canonical, Open Graph/Twitter meta, `robots.txt`,
+      `sitemap.xml`, `llms.txt`, and JSON-LD `@graph` (WebSite, Organization, WebPage,
+      SoftwareApplication, HowTo, FAQPage) whose FAQ text matches the visible FAQ.
+- [x] **Local checks:** JSON-LD parses; FAQ JSON-LD equals visible HTML (8 items); local
+      assets 200 and missing path 404; local preview at 1440 px and 390 px has no console
+      errors and no horizontal overflow; APK and release links return 200.
+- [ ] **Publish:** enable GitHub Pages from `main` `/docs`, set repo homepage, verify the live
+      URL, assets, headers and 404 page.
+
 ## Phase 22 — Camera setup/layout, SMB shares, update banner, home/footer, release v1 (Session 34)
 
 - [x] **Camera setup step:** new `WizardStep.CAMERA` with live Camera2 preview (`CameraPreview`,
