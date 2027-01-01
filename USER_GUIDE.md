@@ -74,7 +74,9 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   show the same message. Other supported sites fall back to the stream sniffer if lookup fails.
   Dailymotion links use **Direct** by default (its CDN rejects the phone proxy); TikTok uses
   proxy headers and cookies from its page; some Vimeo videos fall back to the player page
-  config when the config endpoint refuses the request. Only public, non-DRM videos work.
+  config when the config endpoint refuses the request. Facebook `fb.watch` and `/share/` links
+  are expanded, and share pages report the canonical video or reel page; a share video that
+  Facebook does not embed falls back to the stream sniffer. Only public, non-DRM videos work.
 - **Local proxy** — Optionally routes each stream through an on-device HTTP proxy that injects
   the captured `Referer`, `Origin`, `User-Agent`, and `Cookie` headers, adds CORS headers, and
   rewrites HLS playlists so variants, keys, and segments keep working. Each stream has a
@@ -392,15 +394,15 @@ Use these tools only on networks and displays that you own or have permission to
 - **DRM** protected streams (Widevine, FairPlay, PlayReady) cannot be cast.
 - **Video link resolver:** supports public video links from YouTube, Vimeo, Dailymotion,
   Twitch, TikTok, Facebook, Instagram, X, Reddit, and Streamable. Private, paid,
-  age-restricted, sign-in-only, and DRM-protected videos are not supported, and provider
+  age-restricted, sign-in-only,   and DRM-protected videos are not supported, and provider
   pages or APIs can change without notice. Verified playing on Basement TV (Chromecast):
   YouTube HLS through the proxy, clear Vimeo HLS through the proxy, Dailymotion HLS with Direct,
-  and TikTok through the proxy with cookies. Twitch clips, Facebook, Instagram, X, and
-  Streamable resolved on the test phone (not cast to a TV in that check); live Twitch and VOD
-  playback were not verified. Reddit returned HTTP 403 from the test network, so live Reddit
-  resolution was not verified; a Reddit link that fails shows the unavailable message.
-  Dailymotion's embed-restricted test video fell back to the stream list and found HLS
-  streams.
+  TikTok through the proxy with cookies, Twitch clips, Facebook videos, reels and share links,
+  Instagram reels, X posts, and Streamable through the proxy. Live Twitch and VOD playback were
+  not verified. Reddit returned HTTP 403 from the test network, so live Reddit resolution was
+  not verified; a Reddit link that fails shows the unavailable message. Some Facebook share
+  videos that are not embeddable fall back to the stream sniffer and still cast. Dailymotion's
+  embed-restricted test video fell back to the stream list and found HLS streams.
 - **Logins:** the sign-in overlay uses an in-app WebView, so the site must work there (it
   usually does). Cookies are carried only for the stream's own host; a CDN on a different host
   that requires its own login cookie is not covered. WebView cookies persist between launches.

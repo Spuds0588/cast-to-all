@@ -205,6 +205,30 @@ class ProviderParsersTest {
     }
 
     @Test
+    fun facebookSharePageFindsCanonicalVideoUrl() {
+        val videoPage = """
+            <html><head><link rel="canonical" href="https://www.facebook.com/TheJoyofPaintingWithBobRoss/videos/bob-ross-on-peacocktv/775659786578418/" /><meta property="og:url" content="https://www.facebook.com/TheJoyofPaintingWithBobRoss/videos/bob-ross-on-peacocktv/775659786578418/" /></head></html>
+        """.trimIndent()
+        assertEquals(
+            "https://www.facebook.com/TheJoyofPaintingWithBobRoss/videos/bob-ross-on-peacocktv/775659786578418/",
+            ProviderParsers.parseFacebookCanonicalUrl(videoPage),
+        )
+        val reelPage = """
+            <meta property="og:url" content="https://www.facebook.com/reel/711141428070282/?ref=share&amp;x=1" />
+        """.trimIndent()
+        assertEquals(
+            "https://www.facebook.com/reel/711141428070282/?ref=share&x=1",
+            ProviderParsers.parseFacebookCanonicalUrl(reelPage),
+        )
+        assertNull(ProviderParsers.parseFacebookCanonicalUrl("<html></html>"))
+        assertNull(
+            ProviderParsers.parseFacebookCanonicalUrl(
+                """<link rel="canonical" href="https://example.com/video/1" />""",
+            ),
+        )
+    }
+
+    @Test
     fun facebookPluginPrefersHdSource() {
         val html = """
             <html><script>{"hd_src":"https:\/\/video.xx.fbcdn.net\/v\/hd.mp4?oh=1\u0026oe=2","sd_src":"https:\/\/video.xx.fbcdn.net\/v\/sd.mp4"}</script></html>

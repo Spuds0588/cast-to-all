@@ -2019,8 +2019,9 @@ network all/emergency rows, or `Choose a video` for plain text shares.
     YouTube player JSON (HLS preferred, else best muxed MP4 up to 1080p), Vimeo config
     (progressive MP4 first, then clear HLS; rejects configs with a non-empty `request.drm` and
     no progressive URL), `parseVimeoPlayerPage` (reads `window.playerConfig = {...}`),
-    Dailymotion metadata, Twitch clip/VOD/live, TikTok page, Facebook plugin/page,
-    Instagram embed (`contextJSON`, caption, mobile fallback), X syndication/fxtwitter,
+    Dailymotion metadata, Twitch clip/VOD/live, TikTok page, Facebook plugin/page and
+    `parseFacebookCanonicalUrl` (canonical link or `og:url` meta on share pages), Instagram
+    embed (`contextJSON`, caption, mobile fallback), X syndication/fxtwitter,
     Reddit post JSON/HTML/embed, Streamable API (normalizes `https:https://...` URLs).
     `cleanTitle` decodes common, numeric and double-escaped HTML entities, collapses
     whitespace, and limits titles to 120 chars.
@@ -2033,7 +2034,10 @@ network all/emergency rows, or `Choose a video` for plain text shares.
     and falls back to the player page's `playerConfig` when `/config` fails. Dailymotion
     returns HLS with `proxied = false` (CDN returns 403 E005 to OkHttp/curl but Direct plays
     on Chromecast). X falls back to `api.fxtwitter.com`. Streamable resolves its API result.
-    Reddit uses post JSON/HTML/embed/gateway fallbacks and oEmbed title.
+    Facebook expands `fb.watch` and `/share/` links with the mobile Safari UA, resolves the
+    share page's canonical video/reel URL through the plugin path, and lets non-embeddable
+    share videos fall back to the sniffer. Reddit uses post JSON/HTML/embed/gateway fallbacks
+    and oEmbed title.
 - MainActivity wiring: `openUrl` resolves supported links before opening the stream picker
   (`resolveVideoLink`), cancels a pending lookup on a new link/back (`cancelLinkResolve`), and
   marks the candidate `proxied = media.proxied`. `ResolveResult.Found` opens Cast options with
@@ -2046,8 +2050,8 @@ network all/emergency rows, or `Choose a video` for plain text shares.
 - Logging: tag `Resolver` logs `lookup <Site>`, `<site> client=<...> kind=...`,
   `<site> found <VIDEO|HLS> titleLen=<n>`, `<site> failed (<reason>)`, and `http <code>`.
   Never logs shared link URLs, video ids, or raw stream URLs. `Proxy` logs cookie length only.
-- Tests: `VideoLinkParserTest` (10 tests) and `ProviderParsersTest` (17 tests) added;
-  `./gradlew testDebugUnitTest lintDebug assembleRelease` passes (142 unit tests total).
+- Tests: `VideoLinkParserTest` (10 tests) and `ProviderParsersTest` (18 tests) added;
+  `./gradlew testDebugUnitTest lintDebug assembleRelease` passes (143 unit tests total).
   Release APK installed on the S7 edge test phone.
 - Verified on phone (S7 edge, release build) and Basement TV:
   - YouTube `dQw4w9WgXcQ`, `M7FIvfx5J10`, and a Shorts link resolved HLS with real titles;
@@ -2060,21 +2064,24 @@ network all/emergency rows, or `Choose a video` for plain text shares.
     back to the sniffer and found 3 HLS streams.
   - TikTok `@scout2015/video/6718335390845095173` resolved and cast via proxy reached PLAYING
     with `cookie(len=226)`.
-  - Resolved on phone (not cast to TV): Twitch clip `ObliviousObservantDunlinRalpherZ`,
-    Facebook `FacebookDevelopers/videos/10152454700553553/`, Instagram
-    `reel/DSr5y9pkem4` and `p/DSr5y9pkem4`, X `NASA/status/2039473910987534599`,
-    Streamable `moo`.
+  - Twitch clip `ObliviousObservantDunlinRalpherZ` (title `696969`), Facebook
+    `FacebookDevelopers/videos/10152454700553553/`, reel `1056562950559914`, `fb.watch`
+    link, and reel share `share/r/1AdJDwQJRD/`, Instagram `reel/DSr5y9pkem4`, X
+    `NASA/status/2039473910987534599` (fxtwitter fallback after syndication 403), and
+    Streamable `moo` each resolved and cast via proxy reached PLAYING on Basement TV.
+  - Facebook share video `share/v/1B8SVLSD63/` (non-embeddable Bob Ross video) fell back to
+    the sniffer, found one MP4 stream, and cast via proxy reached PLAYING.
   - Reddit post `r/aww/comments/1lfhblp/...` got HTTP 403 from the test network and showed
     `status_link_unavailable`; live Reddit resolution was not verified.
-  - All test casts were stopped (notification Stop verified with `castv2 stop all (1)`).
-- Not verified: Reddit live resolution and playback; casting Twitch, Facebook, Instagram, X,
-  and Streamable to a Chromecast; Twitch live/VOD playback; Vimeo embed-restricted
-  `35572051` (config 403, player page 401); multi-display/AirPlay/DLNA casts of resolved
-  links.
+  - All test casts were stopped (in-app Stop verified with `castv2 stop all (1)`).
+- Not verified: Reddit live resolution and playback; Twitch live/VOD playback; Vimeo
+  embed-restricted `35572051` (config 403, player page 401); clean resolver output for
+  Facebook share videos that need the sniffer fallback; multi-display/AirPlay/DLNA casts of
+  resolved links.
 - Docs/site: README, USER_GUIDE (resolver section, known limitations, project layout),
   testpages README (shared video links steps), `docs/index.html` (meta, JSON-LD, feature
   copy, 11 FAQ items with visible == JSON-LD, HowTo step 2), `docs/llms.txt`, todo.md
-  Phase 27, history.md Session 40, this section.
+  Phase 27, history.md Sessions 40-41, this section.
 
 ## 4. Logging & Diagnostics Rules
 

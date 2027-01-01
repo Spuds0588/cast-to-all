@@ -292,6 +292,25 @@ object ProviderParsers {
         return ResolvedMedia(title, url, MP4_MIME, MediaKind.VIDEO)
     }
 
+    /** Finds the canonical video page URL in a Facebook share page's metadata. */
+    fun parseFacebookCanonicalUrl(html: String): String? {
+        val patterns = listOf(
+            Regex("""<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:url["']""", RegexOption.IGNORE_CASE),
+        )
+        for (pattern in patterns) {
+            val match = pattern.find(html) ?: continue
+            val url = decodeHtmlEntities(match.groupValues[1]).trim()
+            if (url.startsWith("https://www.facebook.com/") ||
+                url.startsWith("https://facebook.com/") ||
+                url.startsWith("https://m.facebook.com/")
+            ) return url
+        }
+        return null
+    }
+
     fun parseFacebookPlugin(html: String, fallbackTitle: String): ResolvedMedia? {
         val url = extractUrlAfterKey(html, "hd_src")
             ?: extractUrlAfterKey(html, "browser_native_hd_url")

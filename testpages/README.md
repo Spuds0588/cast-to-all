@@ -288,7 +288,12 @@ No test server is needed; the phone needs internet access. Only cast to a displa
    - Twitch clip `https://clips.twitch.tv/ObliviousObservantDunlinRalpherZ`, Facebook
      `https://www.facebook.com/FacebookDevelopers/videos/10152454700553553/`, Instagram
      `https://www.instagram.com/reel/DSr5y9pkem4/`, X
-     `https://x.com/NASA/status/2039473910987534599`, Streamable `https://streamable.com/moo`.
+     `https://x.com/NASA/status/2039473910987534599`, Streamable `https://streamable.com/moo`
+     — each plays on Basement TV through the proxy.
+   - Facebook share links: `https://www.facebook.com/share/r/1AdJDwQJRD/` and
+     `https://fb.watch/9WktuN9j-z/` resolve and play on Basement TV. A share video that is not
+     embeddable, such as `https://www.facebook.com/share/v/1B8SVLSD63/`, falls back to the
+     stream sniffer, finds one MP4 stream, and that stream plays on Basement TV.
    - Reddit: a video post resolves where Reddit allows JSON. When Reddit returns HTTP 403 (as
      on the test network), the app shows the unavailable message and logs `reddit failed (http)`.
 5. Check that logs never contain the shared link or raw stream URLs; `Resolver` logs provider,

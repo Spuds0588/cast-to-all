@@ -371,7 +371,7 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
-## Phase 27 — Shared video link resolver: YouTube and 9 more providers (done; Reddit blocked on test network, Session 40)
+## Phase 27 — Shared video link resolver: YouTube and 9 more providers (done; Reddit blocked on test network, Session 41)
 
 - [x] **Link parser:** `resolver/VideoLinkParser.kt` recognizes public video links for YouTube
       (watch, `youtu.be`, Shorts, `/live/`, embed, `youtube-nocookie`), Vimeo, Dailymotion
@@ -387,29 +387,33 @@
       uses page cookies in a memory cookie jar; Instagram uses a warmed mobile Safari UA and
       captioned embed; Dailymotion returns HLS with `proxied = false` so **Direct** is default;
       X falls back to `api.fxtwitter.com`; Streamable fixes doubled `https:` URLs; Reddit has
-      JSON/HTML/embed fallbacks with oEmbed title; `cleanTitle` decodes double-escaped and
-      numeric HTML entities.
+      JSON/HTML/embed fallbacks with oEmbed title; Facebook expands `fb.watch` and `/share/`
+      links with the mobile Safari UA and reads the canonical video/reel URL from share pages
+      (`parseFacebookCanonicalUrl`), and non-embeddable share videos fall back to the sniffer;
+      `cleanTitle` decodes double-escaped and numeric HTML entities.
 - [x] **Ingress and UI:** supported links are resolved before the stream picker opens;
       lookups cancel on new link/back. `ResolveResult.Found` opens Cast options with the
       resolved title and proxy setting. Failures show `status_link_unavailable` for YouTube,
       Reddit, and Vimeo DRM; other sites fall back to the sniffer. Strings
       `status_looking_up_video` and `status_link_unavailable` added. Logs under `Resolver`
       include provider, client/kind, title length, and failure reason only (no URLs or ids).
-- [x] **Tests:** `VideoLinkParserTest` (10 tests) and `ProviderParsersTest` (17 tests);
-      `./gradlew testDebugUnitTest lintDebug assembleRelease` passes (142 unit tests total).
+- [x] **Tests:** `VideoLinkParserTest` (10 tests) and `ProviderParsersTest` (18 tests);
+      `./gradlew testDebugUnitTest lintDebug assembleRelease` passes (143 unit tests total).
 - [x] **Device checks (S7 edge, release build; Basement TV):** YouTube `dQw4w9WgXcQ`,
       `M7FIvfx5J10`, and Shorts resolved; `dQw4w9WgXcQ` cast via proxy reached PLAYING; invalid
       YouTube id showed the unavailable message. Clear Vimeo `1236621193` resolved
       `Ibuka, Justice` and cast via proxy reached PLAYING; DRM-only `76979871` showed the
       unavailable message. Dailymotion `x84sh87` resolved HLS and played Direct;
       embed-restricted `x8epsb4` fell back to the sniffer. TikTok resolved and cast via proxy
-      reached PLAYING with cookies. Twitch clip, Facebook, Instagram reel/post, X, and
-      Streamable resolved on the phone. Reddit returned HTTP 403 and showed the unavailable
-      message. All test casts stopped cleanly; phone test files removed.
+      reached PLAYING with cookies. Twitch clip, Facebook videos/reels/`fb.watch`/`share/r`,
+      Instagram reel, X, and Streamable resolved and cast via proxy reached PLAYING; the
+      Bob Ross `share/v` video (not embeddable) fell back to the sniffer and its MP4 cast
+      reached PLAYING. All test casts reached PLAYING on Basement TV and stopped cleanly;
+      phone test files removed. Reddit returned HTTP 403 and showed the unavailable message.
 - [ ] **Not verified:** live Reddit resolution/playback (HTTP 403 from the test network);
-      casting Twitch, Facebook, Instagram, X, and Streamable to a Chromecast; Twitch live/VOD
-      playback; Vimeo embed-restricted links (`35572051`); multi-display, AirPlay, and DLNA
-      casts of resolved links.
+      Twitch live/VOD playback; Vimeo embed-restricted links (`35572051`); Facebook share
+      videos that need the sniffer fallback for clean resolution; multi-display, AirPlay, and
+      DLNA casts of resolved links.
 - [x] **Docs:** README, USER_GUIDE, testpages README, `docs/index.html` (meta, JSON-LD,
       feature/HowTo copy, 11 FAQ items with visible == JSON-LD), `docs/llms.txt`, agents.md
       3aa + module tags, todo.md, history.md.

@@ -57,13 +57,11 @@ class VideoLinkResolver {
 
     private fun resolveBlocking(link: VideoLink): ResolveResult {
         if (link.shortLink) {
+            if (link.site == VideoSite.FACEBOOK) return resolveFacebookShortLink(link)
             val expanded = expandUrl(link.pageUrl)
             val target = expanded?.let { VideoLinkParser.parse(it) }
                 ?.takeIf { !it.shortLink && it.site == link.site }
             if (target != null) return resolveBlocking(target)
-            if (link.site == VideoSite.FACEBOOK && expanded != null) {
-                return resolveFacebook(link.copy(pageUrl = expanded, shortLink = false))
-            }
             return ResolveResult.Failed("short_link")
         }
         return when (link.site) {
@@ -339,6 +337,25 @@ class VideoLinkResolver {
 
     // ---------------------------------------------------------------- Facebook
 
+    /** Expands fb.watch/share links and reads the canonical video page from share pages. */
+    private fun resolveFacebookShortLink(link: VideoLink): ResolveResult {
+        val mobileHeaders = mapOf(
+            "User-Agent" to MOBILE_UA,
+            "Accept-Language" to "en-US,en;q=0.9",
+        )
+        val expanded = expandUrl(link.pageUrl, MOBILE_UA)
+        val direct = expanded?.let { VideoLinkParser.parse(it) }
+            ?.takeIf { !it.shortLink && it.site == VideoSite.FACEBOOK }
+        if (direct != null) return resolveFacebook(direct)
+        val html = getText(expanded ?: link.pageUrl, mobileHeaders)
+            ?: return ResolveResult.Failed("http")
+        val canonical = ProviderParsers.parseFacebookCanonicalUrl(html)
+        val target = canonical?.let { VideoLinkParser.parse(it) }
+            ?.takeIf { !it.shortLink && it.site == VideoSite.FACEBOOK }
+        if (target == null) return ResolveResult.Failed("no_stream")
+        return resolveFacebook(target)
+    }
+
     private fun resolveFacebook(link: VideoLink): ResolveResult {
         val pluginUrl = "https://www.facebook.com/plugins/video.php?href=${encode(link.pageUrl)}" +
             "&show_text=false"
@@ -525,8 +542,8 @@ class VideoLinkResolver {
     }
 
     /** Follows redirects for a short share link and returns the final URL. */
-    private fun expandUrl(url: String): String? = try {
-        val request = Request.Builder().url(url).header("User-Agent", BROWSER_UA).build()
+    private fun expandUrl(url: String, userAgent: String = BROWSER_UA): String? = try {
+        val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
         client.newCall(request).execute().use { response -> response.request.url.toString() }
     } catch (_: Exception) {
         null

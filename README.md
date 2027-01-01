@@ -18,7 +18,8 @@ the TV. No account. No ads.
   through a local proxy, add the right headers, and sign in to protected pages.
 - **Cast shared video links.** Share or paste a link from YouTube, Vimeo, Dailymotion,
   Twitch, TikTok, Facebook, Instagram, X, Reddit, or Streamable. Cast to All looks up the
-  playable video directly, so shared YouTube links work instead of showing no streams.
+  playable video directly (including Facebook `fb.watch` and `/share/` links), so shared
+  YouTube links work instead of showing no streams.
 - **Cast the whole room.** Send one stream to several Chromecast and DLNA displays at once.
 - **Present from your phone.** Turn web pages, PDF and PowerPoint files, and OpenOffice
   Impress slides into slides on the TV, show photos as a gallery that flips by swipe or plays

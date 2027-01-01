@@ -3,6 +3,43 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 41: Cast untested resolved links on Basement TV; Facebook share links
+
+**User request:** "favebook video is a constant one. use the basement TV to test the videos
+you did not test and make sure they successfully cast."
+
+**Changed:**
+- Facebook share links: `resolveFacebookShortLink` expands `fb.watch` and `/share/` links with
+  the mobile Safari user agent. `ProviderParsers.parseFacebookCanonicalUrl` reads the
+  canonical link or `og:url` meta from share pages, and the canonical video or reel URL then
+  goes through the plugin MP4 path. Reel shares resolve cleanly; non-embeddable share videos
+  fall back to the stream sniffer.
+- Tests: `ProviderParsersTest.facebookSharePageFindsCanonicalVideoUrl` added (18 parser tests;
+  143 unit tests total). `./gradlew testDebugUnitTest lintDebug assembleRelease` passes.
+
+**Verified on phone (S7 edge, release build) and Basement TV:**
+- Twitch clip `ObliviousObservantDunlinRalpherZ` (title `696969`) resolved and cast via proxy
+  reached PLAYING.
+- Facebook `FacebookDevelopers/videos/10152454700553553/`, reel `1056562950559914`, `fb.watch`
+  link, and reel share `share/r/1AdJDwQJRD/` resolved and cast via proxy reached PLAYING.
+  Share video `share/v/1B8SVLSD63/` (non-embeddable Bob Ross video) fell back to the sniffer,
+  found one MP4 stream, and cast via proxy reached PLAYING.
+- Instagram reel `DSr5y9pkem4` resolved (119-char caption title) and cast via proxy reached
+  PLAYING.
+- X `NASA/status/2039473910987534599` resolved via the fxtwitter fallback (syndication HTTP
+  403) and cast via proxy reached PLAYING.
+- Streamable `moo` resolved and cast via proxy reached PLAYING.
+- Reddit `r/aww/comments/1lfhblp/...` again returned HTTP 403 (`reddit failed (http)`) and
+  showed the unavailable message; live Reddit resolution is still blocked on this network.
+- All test casts stopped cleanly (`castv2 stop all (1)`).
+
+**Not verified:** Reddit live resolution/playback; Twitch live/VOD playback; Vimeo
+embed-restricted links (`35572051`); clean resolver output for Facebook share videos that need
+the sniffer fallback; multi-display, AirPlay, and DLNA casts of resolved links.
+
+**Docs:** README, USER_GUIDE (resolver section, known limitations), testpages README,
+agents.md 3aa, todo.md Phase 27, history.md this entry.
+
 ## 2027-01-01 — Session 40: Shared video link resolver for YouTube and 10 providers
 
 **User request:** "just tried to send a YouTube video via shared YouTube link to the TV and
