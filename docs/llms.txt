@@ -1,6 +1,6 @@
 # Cast to All
 
-> Cast to All is a free, open-source Android app that casts video, audio, web pages, PDF slides, your screen, live camera and SMB network files to Chromecast, AirPlay 2 and DLNA displays. No TV app is needed.
+> Cast to All is a free, open-source Android app that casts video, audio, web pages, PDF slides, your screen, live camera and SMB network files to Chromecast, AirPlay 2 and DLNA displays. No TV app is needed. Check network adds display discovery, test and warning images, per-display stop and block controls and a read-only display audit.
 
 ## Quick facts
 
@@ -10,8 +10,34 @@
 - Price: Free, no ads, no accounts, no analytics
 - Cast protocols: Google Cast (Chromecast, Google TV), AirPlay 2, DLNA/UPnP (including Sonos speakers)
 - Sources: web video and audio, local video and audio, SMB2/SMB3 network shares, web pages, PDF and OpenDocument Impress (.odp) slides, phone screen, live camera and microphone
+- Network tools: Check network lists displays, sends test or warning images to one or all displays, stops or blocks single displays or all listed displays, and audits display activity read-only
 - Requirements: same Wi-Fi or LAN as the display; Google Play Services on the phone for Chromecast discovery
 - Not supported: DRM-protected streams, SMB1, MPEG-DASH playback on the Chromecast Default Media Receiver
+
+## Check network (power tools)
+
+- Shows the phone's Wi-Fi name and IPv4 address and lists Chromecast, AirPlay 2 and DLNA displays on the network; Scan again reruns discovery
+- Launch check: a four-second check on the start screen reports when no castable displays are found; guest, hotel and meeting Wi-Fi and VPNs often block discovery
+- Test image: 1280x720 black image with the white tower logo and the display's own name, so a display can be matched to its row in the room
+- Test image to all: builds a separate image with each display's own name and sends it to every listed display
+- Warning: 1280x720 black image with an outlined box, exclamation icon, WARNING and warning text naming the Wi-Fi network
+- Warning to all (and bail): sends the warning, then closes this app's Chromecast and DLNA connections without Stop, so the image stays up while the phone leaves the network
+- Warning to all (keep connection): keeps connections open and shows Stop broadcast to all displays
+- Per-display Stop cast: shown while that display is casting; stops only that display (closes this app's session or sends one-shot stop commands to another sender); other displays keep casting
+- Per-display Block display: asks for confirmation, then starts a block service for that display only
+- Stop all casts: foreground stop service for every listed display; stops running casts and keeps stopping new cast attempts until turned off
+- Block all displays: foreground block service that stops casts and shows a 1280x720 CAST BLOCKED message replacing any new cast attempt until turned off
+- Stop and block services have a notification and an in-app Turn off button; turning off sends a last stop to each display and reports any display that could not be cleared
+- Stop and block services cover Chromecast and DLNA, not AirPlay, and guard only the displays listed when they start
+- Read-only display audit: checks every listed display now and every 4 seconds while the dialog is open in the foreground
+- Audit cards: state (Idle, Playing, Paused, Loading, Buffering, App running, Error, Unavailable), title, receiver app, MIME type, URL without query string or fragment, and notes
+- Activity log: text-only selectable log with a timestamped line for the first check and each change, up to 300 events; Pause watching / Watch displays; polling pauses in the background
+- Copy log copies the report to the clipboard; Save log writes cast-audit-YYYYMMDD-HHMMSS.txt through the Android document picker
+- Watch stream / Listen: in-app preview with play, pause and seek for a display playing a known HTTP(S) video or audio stream; the raw stream URL stays in memory and is never logged, copied or saved
+- Read-only probes: Chromecast uses a short CASTV2 status probe; DLNA and Sonos use AVTransport; the audit never sends stop, launch or load; AirPlay from other senders shows as unavailable
+- Audit logs and reports omit query strings, fragments, cookies, PINs and media data; local proxy tokens show only as <token>
+- Use these tools only on networks and displays you own or have permission to test
+- Verified on Chromecast; AirPlay and DLNA test/warning image, stop and block paths are not yet verified on real receivers
 
 ## Links
 
@@ -28,5 +54,5 @@
 - Presenters, teachers and meeting rooms showing web pages, PDFs or slides
 - Home lab and NAS owners casting files from SMB shares
 - Privacy-minded users who want free, open-source software without ads or accounts
-- AV and network admins who check displays, send test or warning images and audit display activity
+- AV admins and white-hat testers who list displays, send test or warning images, stop or block casts on one display or all, and keep a read-only audit log
 - People whose web streams fail direct casting because of headers, CORS rules or logins

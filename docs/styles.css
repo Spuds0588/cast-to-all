@@ -258,6 +258,47 @@ h1 {
 .feature h3 { margin: 0; font-size: 1.03rem; letter-spacing: -.01em; }
 .feature p { margin: 9px 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
 
+/* Check network power tools */
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line-soft);
+  border-radius: 18px;
+  background: var(--line-soft);
+}
+.tool-card { min-width: 0; padding: 26px 24px 28px; background: var(--panel); }
+.tool-card .icon { width: 22px; height: 22px; margin-bottom: 18px; color: #fff; }
+.tool-card h3 { margin: 0; font-size: 1.03rem; letter-spacing: -.01em; }
+.tool-card > p { margin: 9px 0 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
+.tool-list {
+  margin: 16px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line-soft);
+  list-style: none;
+}
+.tool-list li {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: .88rem;
+  line-height: 1.55;
+}
+.tool-list li:last-child { padding-bottom: 0; border-bottom: 0; }
+.tool-list strong { color: #fff; font-weight: 600; }
+.tool-list code {
+  padding: 1px 4px;
+  border: 1px solid #262626;
+  border-radius: 4px;
+  background: #0b0b0b;
+  color: #d8d8d8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .82em;
+  overflow-wrap: anywhere;
+}
+.tools-note { margin: 20px 0 0; color: var(--muted-2); font-size: .84rem; line-height: 1.6; }
+
 /* Who it's for */
 .who { display: grid; grid-template-columns: .8fr 1.2fr; gap: 64px; align-items: start; }
 .who-list { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
@@ -352,6 +393,7 @@ h1 {
   .hero .wrap { grid-template-columns: 1fr; gap: 48px; }
   .hero-copy { max-width: 720px; }
   .features-grid { grid-template-columns: repeat(2, 1fr); }
+  .tools-grid { grid-template-columns: 1fr; }
   .who { grid-template-columns: 1fr; gap: 32px; }
   .steps { grid-template-columns: 1fr; gap: 24px; }
   .facts-grid { grid-template-columns: repeat(2, 1fr); }

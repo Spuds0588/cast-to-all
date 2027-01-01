@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#000000">
   <title>Cast to All — Chromecast, AirPlay 2 and DLNA for Android</title>
-  <meta name="description" content="Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Free and open source.">
+  <meta name="description" content="Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Admin display network tools included.">
   <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
   <link rel="canonical" href="https://spuds0588.github.io/cast-to-all/">
 
@@ -14,7 +14,7 @@
   <meta property="og:site_name" content="Cast to All">
   <meta property="og:locale" content="en_US">
   <meta property="og:title" content="Cast to All — Chromecast, AirPlay 2 and DLNA for Android">
-  <meta property="og:description" content="Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Free and open source.">
+  <meta property="og:description" content="Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Admin display network tools included.">
   <meta property="og:url" content="https://spuds0588.github.io/cast-to-all/">
   <meta property="og:image" content="https://spuds0588.github.io/cast-to-all/og-image.png">
   <meta property="og:image:type" content="image/png">
@@ -23,7 +23,7 @@
   <meta property="og:image:alt" content="Cast to All — cast video, audio, slides, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Cast to All — Chromecast, AirPlay 2 and DLNA for Android">
-  <meta name="twitter:description" content="Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Free and open source.">
+  <meta name="twitter:description" content="Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Admin display network tools included.">
   <meta name="twitter:image" content="https://spuds0588.github.io/cast-to-all/og-image.png">
   <meta name="twitter:image:alt" content="Cast to All — cast video, audio, slides, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA.">
 
@@ -42,7 +42,7 @@
         "@id": "https://spuds0588.github.io/cast-to-all/#website",
         "url": "https://spuds0588.github.io/cast-to-all/",
         "name": "Cast to All",
-        "description": "Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA.",
+        "description": "Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Admin display network tools included.",
         "inLanguage": "en",
         "publisher": { "@id": "https://spuds0588.github.io/cast-to-all/#organization" }
       },
@@ -62,7 +62,7 @@
         "@id": "https://spuds0588.github.io/cast-to-all/#webpage",
         "url": "https://spuds0588.github.io/cast-to-all/",
         "name": "Cast to All — Chromecast, AirPlay 2 and DLNA for Android",
-        "description": "Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Free and open source.",
+        "description": "Cast video, audio, web pages, slides, your screen, camera and SMB files from Android to Chromecast, AirPlay 2 and DLNA. Admin display network tools included.",
         "isPartOf": { "@id": "https://spuds0588.github.io/cast-to-all/#website" },
         "about": { "@id": "https://spuds0588.github.io/cast-to-all/#software" },
         "inLanguage": "en",
@@ -72,7 +72,7 @@
         "@type": "SoftwareApplication",
         "@id": "https://spuds0588.github.io/cast-to-all/#software",
         "name": "Cast to All",
-        "description": "Free, open-source Android app that casts video, audio, web pages, PDF slides, the phone screen, live camera and SMB network files to Chromecast, AirPlay 2 and DLNA displays without a TV app.",
+        "description": "Free, open-source Android app that casts video, audio, web pages, PDF slides, the phone screen, live camera and SMB network files to Chromecast, AirPlay 2 and DLNA displays without a TV app. Check network adds test images, per-display stop or block controls and a read-only display audit.",
         "applicationCategory": "UtilitiesApplication",
         "applicationSubCategory": "Media casting utility",
         "operatingSystem": "Android 7.0 or newer",
@@ -99,7 +99,10 @@
           "Share the phone screen with sound",
           "Stream the phone camera and microphone live",
           "Cast to several Chromecast and DLNA displays at once",
-          "Check the network, send test or warning images and audit display activity"
+          "Check the network and list Chromecast, AirPlay 2 and DLNA displays with the Wi-Fi name and IPv4 address",
+          "Send test images and warning images to one display or every listed display",
+          "Stop or block casts on one display or all listed displays, including a CAST BLOCKED screen",
+          "Run a read-only display audit with activity log, copy log, save log and stream preview"
         ]
       },
       {
@@ -193,6 +196,14 @@
           },
           {
             "@type": "Question",
+            "name": "What can I do in Check network?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Check network shows the phone's Wi-Fi name and IPv4 address and lists Chromecast, AirPlay 2 and DLNA displays on the network. You can send a test image with each display's own name, send a warning image naming the Wi-Fi network to one display or all displays, and choose whether the app closes its connections or keeps them open after the warning. For each display, Stop cast stops only that display and Block display starts a block service for it. The All displays card can stop all casts or block every listed display, replacing new casts with a CAST BLOCKED message until you turn it off. Audit displays runs read-only checks every 4 seconds, keeps up to 300 timestamped activity events, offers Copy log and Save log to cast-audit-YYYYMMDD-HHMMSS.txt, and can open a known video or audio stream in an in-app preview. Logs omit query strings, fragments, cookies, PINs and media data. Stop and block services cover Chromecast and DLNA, not AirPlay. Use these tools only on networks and displays you own or have permission to test."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "What are the requirements and limitations?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -217,6 +228,7 @@
     <symbol id="i-screen" viewBox="0 0 24 24"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.11-.9-2-2-2H4c-1.1 0-2 .89-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM13 14.47v-2.19c-2.78 0-4.61.85-6 2.72.56-2.67 2.11-5.33 6-5.87V7l4 3.73-4 3.74z"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></symbol>
     <symbol id="i-network" viewBox="0 0 24 24"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zM9 17l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zM5 13l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></symbol>
+    <symbol id="i-block" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z"/></symbol>
     <symbol id="i-cast" viewBox="0 0 24 24"><path d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11zM21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></symbol>
   </svg>
 
@@ -228,6 +240,7 @@
       </a>
       <nav class="site-nav" aria-label="Primary">
         <a href="#features">Features</a>
+        <a href="#network-tools">Network tools</a>
         <a href="#who-its-for">Who it's for</a>
         <a href="#how-it-works">How it works</a>
         <a href="#faq">FAQ</a>
@@ -321,10 +334,72 @@
           </article>
           <article class="feature">
             <svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>
-            <h3>Several displays and network checks</h3>
-            <p>Cast to several Chromecast and DLNA displays at once; AirPlay uses one display at a time. Screens are not kept in sync. Send a test or warning image, and use the read-only display audit to see what each display is playing.</p>
+            <h3>Several displays and network control</h3>
+            <p>Cast to several Chromecast and DLNA displays at once; AirPlay uses one display at a time. Screens are not kept in sync. Check network adds test and warning images, stop and block controls for one display or all, and a read-only display audit.</p>
           </article>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="network-tools" aria-labelledby="network-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Check network · Power tools</p>
+          <h2 id="network-title">Turn one phone into a network display console.</h2>
+          <p class="section-intro">Check network is more than a scan. It shows the phone's Wi-Fi name and IPv4 address, lists the Chromecast, AirPlay 2 and DLNA displays on that network, and gives AV admins and white-hat testers a full set of controls for those screens.</p>
+        </div>
+        <div class="tools-grid">
+          <article class="tool-card">
+            <svg class="icon" aria-hidden="true"><use href="#i-network"/></svg>
+            <h3>Find and map displays</h3>
+            <p>Open Check network to see the phone's Wi-Fi name and IPv4 address and every castable display found on the network.</p>
+            <ul class="tool-list">
+              <li><strong>Launch check.</strong> A quick four-second check on the start screen tells you when no castable displays are found on the network.</li>
+              <li><strong>Scan again.</strong> Run a fresh scan on Chromecast, AirPlay 2 and DLNA after a display wakes or the network changes.</li>
+              <li><strong>Clear hints.</strong> If nothing is found, the panel notes that guest, hotel and meeting Wi-Fi, and VPNs, often block local discovery.</li>
+            </ul>
+          </article>
+          <article class="tool-card">
+            <svg class="icon" aria-hidden="true"><use href="#i-cast"/></svg>
+            <h3>Test and warn across the room</h3>
+            <p>Send a 1280×720 test image or warning image to one display or every listed display.</p>
+            <ul class="tool-list">
+              <li><strong>Test image.</strong> A black screen with the white tower logo and the display's own name, so you can match a phone row to a screen in the room.</li>
+              <li><strong>Warning.</strong> A black image with an outlined box, exclamation icon, WARNING and warning text naming the Wi-Fi network.</li>
+              <li><strong>Test image to all.</strong> Builds a separate image with each display's own name and sends it to every listed display.</li>
+              <li><strong>Warning to all (and bail).</strong> Sends the warning, then closes the app's Chromecast and DLNA connections without Stop, so the image stays up while the phone leaves the network.</li>
+              <li><strong>Warning to all (keep connection).</strong> Keeps the connections open and shows <strong>Stop broadcast to all displays</strong> to end the broadcast on every display.</li>
+            </ul>
+          </article>
+          <article class="tool-card">
+            <svg class="icon" aria-hidden="true"><use href="#i-block"/></svg>
+            <h3>Stop or block one display or all</h3>
+            <p>Take back a screen from this app or another sender, one display at a time or the whole list at once.</p>
+            <ul class="tool-list">
+              <li><strong>Stop cast.</strong> Shown on a display row only while that display is casting. It closes this app's session there, or sends one-shot stop commands to another sender. Other displays keep casting.</li>
+              <li><strong>Block display.</strong> Asks for confirmation, then starts a block service for that display only.</li>
+              <li><strong>Stop all casts.</strong> Starts a foreground stop service for every listed display. It stops running casts and keeps stopping new cast attempts until you turn it off.</li>
+              <li><strong>Block all displays.</strong> Stops running casts and shows a 1280×720 <strong>CAST BLOCKED</strong> message that replaces any new cast attempt until you turn it off.</li>
+              <li><strong>Off switch.</strong> A notification and the in-app button turn the service off, send a last stop to each display, and report any display that could not be cleared.</li>
+              <li><strong>Limits.</strong> Services cover Chromecast and DLNA, not AirPlay. They guard only the displays listed when they start.</li>
+            </ul>
+          </article>
+          <article class="tool-card">
+            <svg class="icon" aria-hidden="true"><use href="#i-screen"/></svg>
+            <h3>Read-only display audit</h3>
+            <p>Audit displays checks every listed display now and every 4 seconds while the dialog is open in the foreground.</p>
+            <ul class="tool-list">
+              <li><strong>Live display cards.</strong> State (Idle, Playing, Paused, Loading, Buffering, App running, Error, Unavailable), title, receiver app, MIME type, URL without query string or fragment, and notes.</li>
+              <li><strong>Activity log.</strong> A text-only, selectable log with a timestamped line for the first check and each change, up to 300 events.</li>
+              <li><strong>Pause watching / Watch displays.</strong> Pause or resume checks; polling also pauses when the app goes to the background.</li>
+              <li><strong>Copy log / Save log.</strong> Copy the report, or save it as <code>cast-audit-YYYYMMDD-HHMMSS.txt</code> through the Android document picker.</li>
+              <li><strong>Watch stream / Listen.</strong> For a known HTTP(S) video or audio stream, open an in-app preview with play, pause and seek. The raw stream URL stays in memory and is never logged, copied or saved.</li>
+              <li><strong>Read-only probes.</strong> Chromecast uses a short CASTV2 status probe; DLNA and Sonos use AVTransport. The audit never sends stop, launch or load. AirPlay from other senders shows as unavailable.</li>
+              <li><strong>Sanitized reports.</strong> Logs and saved reports omit query strings, fragments, cookies, PINs and media data; local proxy tokens show only as <code>&lt;token&gt;</code>.</li>
+            </ul>
+          </article>
+        </div>
+        <p class="tools-note">Use these tools only on networks and displays you own or have permission to test. Chromecast paths are verified on hardware. AirPlay and DLNA test/warning image, stop and block paths are not yet verified on real receivers.</p>
       </div>
     </section>
 
@@ -340,7 +415,7 @@
           <li><span class="num" aria-hidden="true">02</span><div><h3>Presenters, teachers and meeting rooms</h3><p>You need to show a web page, PDF or OpenDocument Impress deck from an Android phone without a laptop or a TV app.</p></div></li>
           <li><span class="num" aria-hidden="true">03</span><div><h3>Home labs and NAS owners</h3><p>You keep video and audio on an SMB2/SMB3 share and want to cast a file without copying it to the phone first.</p></div></li>
           <li><span class="num" aria-hidden="true">04</span><div><h3>Privacy-minded users</h3><p>You want a free, open-source app with no ads, accounts or analytics. Credentials and secret tokens stay out of logs.</p></div></li>
-          <li><span class="num" aria-hidden="true">05</span><div><h3>AV and network admins</h3><p>You need to confirm which displays are on a network, send a test or warning image, or see what each display is playing with a read-only audit.</p></div></li>
+          <li><span class="num" aria-hidden="true">05</span><div><h3>AV admins and white-hat testers</h3><p>You manage the displays on a network or test one with permission. Check network lists every screen, sends test and warning images, stops or blocks a single display or all of them, and records a read-only audit log.</p></div></li>
           <li><span class="num" aria-hidden="true">06</span><div><h3>People with streams that will not cast</h3><p>Some pages need a Referer, cookies or CORS headers. The sign-in overlay and local proxy help those streams play on the TV.</p></div></li>
         </ol>
       </div>
@@ -421,6 +496,10 @@
           <article class="faq-item">
             <h3>Can Cast to All mirror the screen or stream the camera?</h3>
             <p>Yes. Share screen mirrors the phone display with sound. Camera opens a live preview to choose the Back or Front camera and a Horizontal or Vertical layout, then streams camera video and microphone audio. Casts keep running while the app is in the background or the phone is locked.</p>
+          </article>
+          <article class="faq-item">
+            <h3>What can I do in Check network?</h3>
+            <p>Check network shows the phone's Wi-Fi name and IPv4 address and lists Chromecast, AirPlay 2 and DLNA displays on the network. You can send a test image with each display's own name, send a warning image naming the Wi-Fi network to one display or all displays, and choose whether the app closes its connections or keeps them open after the warning. For each display, Stop cast stops only that display and Block display starts a block service for it. The All displays card can stop all casts or block every listed display, replacing new casts with a CAST BLOCKED message until you turn it off. Audit displays runs read-only checks every 4 seconds, keeps up to 300 timestamped activity events, offers Copy log and Save log to cast-audit-YYYYMMDD-HHMMSS.txt, and can open a known video or audio stream in an in-app preview. Logs omit query strings, fragments, cookies, PINs and media data. Stop and block services cover Chromecast and DLNA, not AirPlay. Use these tools only on networks and displays you own or have permission to test.</p>
           </article>
           <article class="faq-item">
             <h3>What are the requirements and limitations?</h3>
