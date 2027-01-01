@@ -1861,18 +1861,33 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   `https://spuds0588.github.io/cast-to-all/`. No build step, no JavaScript, no external fonts
   or trackers. `docs/.nojekyll` disables Jekyll.
 - Files: `index.html` (hero with a CSS phone mock-up of the eight source cards, at-a-glance
-  facts, six feature cards, six "Who it's for" audiences, three-step HowTo, download CTA,
-  eight visible FAQ items, footer), `styles.css` (minimal black/white; breakpoints at 960,
-  720 and 480 px; `.hero { overflow: hidden }` contains the phone glow on narrow screens),
-  `404.html` (project-root asset paths), `favicon.svg`/`favicon.ico`/`apple-touch-icon.png`/
-  `icon-192.png`/`icon-512.png`/`site.webmanifest`, `logo.svg` (white tower), `og-image.png`
-  (1200x630), `screenshot-home.png` (real v1.0.0 app home screen, cropped 720x1211),
-  `robots.txt`, `sitemap.xml`, `llms.txt`.
+  facts, six feature cards, a Check network power-tools section (`#network-tools`), six
+  "Who it's for" audiences, three-step HowTo, download CTA, nine visible FAQ items, footer),
+  `styles.css` (minimal black/white; breakpoints at 960, 720 and 480 px; `.hero { overflow:
+  hidden }` contains the phone glow on narrow screens; `.tools-grid` is two columns on
+  desktop and one column at 960 px and below), `404.html` (project-root asset paths),
+  `favicon.svg`/`favicon.ico`/`apple-touch-icon.png`/`icon-192.png`/`icon-512.png`/
+  `site.webmanifest`, `logo.svg` (white tower), `og-image.png` (1200x630),
+  `screenshot-home.png` (real v1.0.0 app home screen, cropped 720x1211), `robots.txt`,
+  `sitemap.xml`, `llms.txt`.
 - SEO/AEO: canonical, Open Graph and Twitter meta use `https://spuds0588.github.io/cast-to-all/`;
   JSON-LD `@graph` has WebSite, Organization, WebPage, SoftwareApplication, HowTo and FAQPage.
   FAQ JSON-LD text must stay identical to the visible FAQ HTML (checked by script). Update the
   version, APK size/URL, release date and sitemap `lastmod` in hero/facts/JSON-LD/`llms.txt` on
   new releases; regenerate `og-image.png` if the social copy changes.
+- Check network section (`#network-tools`, nav link **Network tools**): four cards — **Find and
+  map displays** (Wi-Fi name and IPv4, launch check, Scan again, discovery hints); **Test and
+  warn across the room** (per-display Test image with the display's own name, Warning naming
+  the Wi-Fi network, Test image to all, Warning to all (and bail) / (keep connection), Stop
+  broadcast to all displays); **Stop or block one display or all** (per-display Stop cast and
+  Block display, Stop all casts, Block all displays with CAST BLOCKED, foreground service
+  notification and Turn off, Chromecast and DLNA only, no AirPlay); **Read-only display audit**
+  (4 s checks while open in the foreground, live state cards, activity log up to 300 events,
+  Pause watching / Watch displays, Copy log, Save log `cast-audit-YYYYMMDD-HHMMSS.txt`, Watch
+  stream / Listen preview, read-only CASTV2/AVTransport probes, sanitized URLs with `<token>`).
+  Audience 05 is **AV admins and white-hat testers**. The closing note says to use the tools
+  only on networks/displays you own or may test and that AirPlay and DLNA image, stop and
+  block paths are not yet verified. Keep copy within README and agents 3h–3s claims.
 - Tooling: headless Chrome (`google-chrome --headless=new --disable-gpu --no-sandbox
   --hide-scrollbars --force-device-scale-factor=1 --window-size=W,H --screenshot=...`) renders
   icons and `og-image.png`; PIL builds `favicon.ico` and crops screenshots. Local preview:

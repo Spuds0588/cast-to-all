@@ -375,16 +375,16 @@
 
 - [x] **Static site:** `docs/index.html`, `docs/styles.css`, `docs/404.html`, `docs/.nojekyll`;
       black/white minimalist layout with header, hero + CSS phone mock-up of the eight source
-      cards, at-a-glance facts, six feature cards, six "Who it's for" audiences, three-step
-      HowTo, download CTA, eight visible FAQ items and footer. No JavaScript, external fonts,
-      analytics or trackers.
+      cards, at-a-glance facts, six feature cards, a Check network power-tools section, six
+      "Who it's for" audiences, three-step HowTo, download CTA, nine visible FAQ items and
+      footer. No JavaScript, external fonts, analytics or trackers.
 - [x] **Assets:** white `docs/logo.svg`, `favicon.svg`/`favicon.ico`, `apple-touch-icon.png`,
       `icon-192.png`/`icon-512.png`, `site.webmanifest`, `screenshot-home.png` (real v1.0.0
       home screen, status bar cropped), and `og-image.png` (1200x630 social card).
 - [x] **SEO/AEO:** title/description, canonical, Open Graph/Twitter meta, `robots.txt`,
       `sitemap.xml`, `llms.txt`, and JSON-LD `@graph` (WebSite, Organization, WebPage,
       SoftwareApplication, HowTo, FAQPage) whose FAQ text matches the visible FAQ.
-- [x] **Local checks:** JSON-LD parses; FAQ JSON-LD equals visible HTML (8 items); local
+- [x] **Local checks:** JSON-LD parses; FAQ JSON-LD equals visible HTML (9 items); local
       assets 200 and missing path 404; local preview at 1440 px and 390 px has no console
       errors and no horizontal overflow; APK and release links return 200.
 - [x] **Published:** GitHub Pages serves `main` `/docs` at
@@ -392,6 +392,17 @@
       checks: page and all assets return 200 with correct content types, HTTP redirects to
       HTTPS, missing path returns 404 with the custom page, live JSON-LD parses and FAQ text
       matches visible HTML, and download/install/license/screenshot links return 200.
+- [x] **Check network power tools (Session 36):** nav **Network tools** link and
+      `#network-tools` section with four cards (Find and map displays; Test and warn across
+      the room; Stop or block one display or all; Read-only display audit) and a
+      safety/verification note; feature card 6 and audience 05 updated for white-hat testers;
+      nine FAQ items with visible HTML equal to JSON-LD; meta/OG/Twitter and JSON-LD
+      descriptions (157 chars) and `featureList` (11 items) expanded; `llms.txt` lists every
+      power tool. Local checks: JSON-LD parses, 9 FAQ items match, anchors/local refs OK,
+      preview at 1440 px (2 columns) and 390 px (1 column) with no horizontal overflow or
+      console errors. Published in `73c34a8`; Pages build `built`; live checks: home,
+      `styles.css` and `llms.txt` return 200, `#network-tools` present, live JSON-LD parses,
+      9 FAQ items match visible HTML.
 
 ## Phase 22 — Camera setup/layout, SMB shares, update banner, home/footer, release v1 (Session 34)
 

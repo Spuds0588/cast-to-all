@@ -3,6 +3,54 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 36: Home page Check network power tools
+
+**User request:** mention all the power-user features in Check network on the home page.
+The multiple-display management options are useful to white hats and admins.
+
+**Changed:**
+- `docs/index.html`: nav **Network tools** link and new `#network-tools` section with four
+  cards — **Find and map displays** (Wi-Fi name and IPv4, launch check, Scan again, discovery
+  hints); **Test and warn across the room** (per-display Test image with the display's own
+  name, Warning naming the Wi-Fi network, Test image to all, Warning to all (and bail) and
+  (keep connection), Stop broadcast to all displays); **Stop or block one display or all**
+  (per-display Stop cast and Block display, Stop all casts, Block all displays with the
+  CAST BLOCKED screen, foreground service notification and Turn off, Chromecast/DLNA only, no
+  AirPlay); **Read-only display audit** (4 s checks, live state cards, activity log up to 300
+  events, Pause watching / Watch displays, Copy log, Save log
+  `cast-audit-YYYYMMDD-HHMMSS.txt`, Watch stream / Listen preview, read-only CASTV2 and
+  AVTransport probes, sanitized URLs with `<token>`). A note says to use these tools only on
+  networks/displays you own or may test and that AirPlay and DLNA image, stop and block paths
+  are not yet verified. Feature card 6 and audience 05 ("AV admins and white-hat testers")
+  were updated; new `i-block` symbol.
+- `docs/styles.css`: `.tools-grid` (2 columns, 1 below 960 px), `.tool-card`, `.tool-list`,
+  `.tools-note`, `code` style; `.tool-card { min-width: 0 }`.
+- `docs/llms.txt`: new **Check network (power tools)** section with all tools and limits;
+  summary and white-hat audience bullet updated.
+- SEO/AEO: meta/OG/Twitter description (157 chars), WebSite/WebPage/SoftwareApplication
+  descriptions and `featureList` (11 items) updated; new FAQ item **What can I do in Check
+  network?**, visible HTML equals JSON-LD (now 9 FAQ items).
+- Docs: agents.md section 3w, todo.md Phase 23, history.md this entry. README already covered
+  these features, so it was not changed.
+
+**Checks (local):**
+- JSON-LD parses with 6 graph types; FAQ HTML equals JSON-LD (9 items, new item at position
+  8); all anchors and local refs resolve; no duplicate IDs.
+- Meta, OG, Twitter, WebPage and WebSite description text identical and 157 chars.
+- Preview at 1440 px: 2-column tools grid, no horizontal overflow. Preview at 390 px:
+  1 column, no horizontal overflow, code tokens fit, header collapses to GitHub; all images
+  loaded, no console errors.
+
+**Published / live verification:** pushed `main` commit `73c34a8`; GitHub Pages build
+`built`; HTTP 200 for home, `styles.css` and `llms.txt`; live page contains
+`#network-tools`, live JSON-LD parses, 9 visible FAQ items match the live JSON-LD, and
+`featureList` has 11 items. No app code, phone, or cast changes.
+
+**Not verified:** search-engine indexing/AI answer inclusion (not immediate); browsers other
+than local Chromium; AirPlay/DLNA image, stop and block paths on real hardware (the page says
+so).
+
+
 ## 2027-01-01 — Session 35: GitHub Pages home page
 
 **User request:** make a minimalist GitHub Pages hosted home page for the product that is SEO
