@@ -16,6 +16,9 @@ the TV. No account. No ads.
   utility. Send to the screens and speakers you already own, including Sonos.
 - **Cast from the web, even when direct casting fails.** Find streams on a page, pass them
   through a local proxy, add the right headers, and sign in to protected pages.
+- **Cast shared video links.** Share or paste a link from YouTube, Vimeo, Dailymotion,
+  Twitch, TikTok, Facebook, Instagram, X, Reddit, or Streamable. Cast to All looks up the
+  playable video directly, so shared YouTube links work instead of showing no streams.
 - **Cast the whole room.** Send one stream to several Chromecast and DLNA displays at once.
 - **Present from your phone.** Turn web pages, PDF and PowerPoint files, and OpenOffice
   Impress slides into slides on the TV, show photos as a gallery that flips by swipe or plays

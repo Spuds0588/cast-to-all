@@ -266,6 +266,8 @@
     <string name="status_intent_mismatch_video">This link is not a video stream. Go back and choose Audio, or paste a page link.</string>
     <string name="status_intent_mismatch_audio">This link is not an audio file. Go back and choose Video, or paste a page link.</string>
     <string name="status_stream_added">Stream ready. Choose where to cast.</string>
+    <string name="status_looking_up_video">Looking up this video link…</string>
+    <string name="status_link_unavailable">This link did not give a playable video. It may be private, age-restricted, or need a sign-in.</string>
     <string name="status_cast_stopped">Cast stopped.</string>
     <string name="status_no_cast_displays">No castable displays found on this network.</string>
     <string name="status_local_added">Local file ready.</string>

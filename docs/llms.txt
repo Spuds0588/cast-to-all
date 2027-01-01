@@ -1,6 +1,6 @@
 # Cast to All
 
-> Cast to All is a free, open-source Android app that casts video, audio, web pages, PDF, PowerPoint and OpenDocument slides, photo and video galleries, your screen, live camera and SMB network files to Chromecast, AirPlay 2 and DLNA displays. No TV app is needed. Check network adds display discovery, test and warning images, per-display stop and block controls and a read-only display audit.
+> Cast to All is a free, open-source Android app that casts shared video links from YouTube, Vimeo, Dailymotion, Twitch, TikTok, Facebook, Instagram, X, Reddit and Streamable, plus web video and audio, web pages, PDF, PowerPoint and OpenDocument slides, photo and video galleries, your screen, live camera and SMB network files to Chromecast, AirPlay 2 and DLNA displays. No TV app is needed. Check network adds display discovery, test and warning images, per-display stop and block controls and a read-only display audit.
 
 ## Quick facts
 
@@ -9,7 +9,7 @@
 - License: MIT
 - Price: Free, no ads, no accounts, no analytics
 - Cast protocols: Google Cast (Chromecast, Google TV), AirPlay 2, DLNA/UPnP (including Sonos speakers)
-- Sources: web video and audio, local video and audio, SMB2/SMB3 network shares, web pages, PDF, PowerPoint (.pptx, .ppsx, .pptm) and OpenDocument Impress (.odp) slides, photo galleries with swipe and auto-play, auto-play video galleries, phone screen, live camera and microphone
+- Sources: shared video links (YouTube, Vimeo, Dailymotion, Twitch, TikTok, Facebook, Instagram, X, Reddit, Streamable), web video and audio, local video and audio, SMB2/SMB3 network shares, web pages, PDF, PowerPoint (.pptx, .ppsx, .pptm) and OpenDocument Impress (.odp) slides, photo galleries with swipe and auto-play, auto-play video galleries, phone screen, live camera and microphone
 - Network tools: Check network lists displays, sends test or warning images to one or all displays, stops or blocks single displays or all listed displays, and audits display activity read-only
 - Requirements: same Wi-Fi or LAN as the display; Google Play Services on the phone for Chromecast discovery
 - Not supported: DRM-protected streams, SMB1, MPEG-DASH playback on the Chromecast Default Media Receiver, legacy PowerPoint .ppt files
@@ -38,6 +38,14 @@
 - Audit logs and reports omit query strings, fragments, cookies, PINs and media data; local proxy tokens show only as <token>
 - Use these tools only on networks and displays you own or have permission to test
 - Verified on Chromecast; AirPlay and DLNA test/warning image, stop and block paths are not yet verified on real receivers
+
+## Shared video links
+
+- Share or paste a public YouTube link (watch, youtu.be, Shorts, live, embed) or a Vimeo, Dailymotion, Twitch, TikTok, Facebook, Instagram, X, Reddit or Streamable link; Cast to All looks up the playable HLS or MP4 stream directly before using the stream finder
+- Resolved streams open in Cast options with the video title; the local proxy adds page headers and cookies when needed (Dailymotion links use Direct by default)
+- Public, non-DRM videos only; private, paid, age-restricted and sign-in-only videos cannot be cast
+- Vimeo DRM-only videos, invalid YouTube links and failed Reddit lookups show "This link did not give a playable video"; other sites fall back to the stream finder
+- Reddit may return HTTP 403 on some networks; provider pages and APIs can change without notice
 
 ## Slides, pages, images and videos
 

@@ -371,6 +371,49 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 27 — Shared video link resolver: YouTube and 9 more providers (done; Reddit blocked on test network, Session 40)
+
+- [x] **Link parser:** `resolver/VideoLinkParser.kt` recognizes public video links for YouTube
+      (watch, `youtu.be`, Shorts, `/live/`, embed, `youtube-nocookie`), Vimeo, Dailymotion
+      (`dailymotion.com/video`, `dai.ly`), Twitch (clips, VOD, live channels), TikTok (video
+      and short links), Facebook (`watch`, `videos`, `reel`, `video.php`, `fb.watch`),
+      Instagram (`reel`/`reels`, `p`, `tv`), X/Twitter status links, Reddit comments/`redd.it`,
+      and Streamable; short links expand with an HTTP redirect.
+- [x] **Provider parsers and resolver:** `resolver/ProviderParsers.kt` and
+      `resolver/VideoLinkResolver.kt` (OkHttp). YouTube uses client chain
+      `IOS_PRODUCER` -> `IOS` -> `VISIONOS` -> `ANDROID_VR` and picks HLS then muxed MP4.
+      Vimeo reads `/config` (progressive then clear HLS), rejects DRM-only configs as `drm`,
+      and falls back to `window.playerConfig` on the player page when `/config` fails. TikTok
+      uses page cookies in a memory cookie jar; Instagram uses a warmed mobile Safari UA and
+      captioned embed; Dailymotion returns HLS with `proxied = false` so **Direct** is default;
+      X falls back to `api.fxtwitter.com`; Streamable fixes doubled `https:` URLs; Reddit has
+      JSON/HTML/embed fallbacks with oEmbed title; `cleanTitle` decodes double-escaped and
+      numeric HTML entities.
+- [x] **Ingress and UI:** supported links are resolved before the stream picker opens;
+      lookups cancel on new link/back. `ResolveResult.Found` opens Cast options with the
+      resolved title and proxy setting. Failures show `status_link_unavailable` for YouTube,
+      Reddit, and Vimeo DRM; other sites fall back to the sniffer. Strings
+      `status_looking_up_video` and `status_link_unavailable` added. Logs under `Resolver`
+      include provider, client/kind, title length, and failure reason only (no URLs or ids).
+- [x] **Tests:** `VideoLinkParserTest` (10 tests) and `ProviderParsersTest` (17 tests);
+      `./gradlew testDebugUnitTest lintDebug assembleRelease` passes (142 unit tests total).
+- [x] **Device checks (S7 edge, release build; Basement TV):** YouTube `dQw4w9WgXcQ`,
+      `M7FIvfx5J10`, and Shorts resolved; `dQw4w9WgXcQ` cast via proxy reached PLAYING; invalid
+      YouTube id showed the unavailable message. Clear Vimeo `1236621193` resolved
+      `Ibuka, Justice` and cast via proxy reached PLAYING; DRM-only `76979871` showed the
+      unavailable message. Dailymotion `x84sh87` resolved HLS and played Direct;
+      embed-restricted `x8epsb4` fell back to the sniffer. TikTok resolved and cast via proxy
+      reached PLAYING with cookies. Twitch clip, Facebook, Instagram reel/post, X, and
+      Streamable resolved on the phone. Reddit returned HTTP 403 and showed the unavailable
+      message. All test casts stopped cleanly; phone test files removed.
+- [ ] **Not verified:** live Reddit resolution/playback (HTTP 403 from the test network);
+      casting Twitch, Facebook, Instagram, X, and Streamable to a Chromecast; Twitch live/VOD
+      playback; Vimeo embed-restricted links (`35572051`); multi-display, AirPlay, and DLNA
+      casts of resolved links.
+- [x] **Docs:** README, USER_GUIDE, testpages README, `docs/index.html` (meta, JSON-LD,
+      feature/HowTo copy, 11 FAQ items with visible == JSON-LD), `docs/llms.txt`, agents.md
+      3aa + module tags, todo.md, history.md.
+
 ## Phase 26 — Videos source and auto-play video gallery (done; TV playback not re-verified, Session 39)
 
 - [x] **Videos source:** new **Videos** card (`sourceVideosRow`) with

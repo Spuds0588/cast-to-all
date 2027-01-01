@@ -3,6 +3,68 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 40: Shared video link resolver for YouTube and 10 providers
+
+**User request:** "just tried to send a YouTube video via shared YouTube link to the TV and
+didn't work at all. add parsing for YouTube link and all the top 10 video providers so it does
+work."
+
+**Changed:**
+- New package `resolver/`: `VideoLinkParser.kt` (pure link recognition for YouTube, Vimeo,
+  Dailymotion, Twitch, TikTok, Facebook, Instagram, X, Reddit, Streamable, including Shorts,
+  live, embed, unlisted, clip/VOD, short links), `ProviderParsers.kt` (pure provider
+  JSON/HTML parsers and `ResolvedMedia` with `proxied`), and `VideoLinkResolver.kt` (OkHttp
+  lookups, redirect expansion, in-memory cookie jar, provider headers).
+- Root cause fixed: shared page links went to the hidden WebView sniffer, but YouTube
+  DASH/SABR streams have no file extension, so no stream was found. Supported links now use
+  the resolver first and fall back to the sniffer only where useful.
+- YouTube: client chain `IOS_PRODUCER` -> `IOS` -> `VISIONOS` -> `ANDROID_VR`; prefers HLS,
+  then muxed MP4 up to 1080p; failure shows the unavailable message with no sniff fallback.
+- Vimeo: progressive MP4 then clear HLS; rejects DRM-only configs (`request.drm` non-empty and
+  no progressive) as `drm`; `/config` 403 on some public videos now falls back to reading
+  `window.playerConfig` from the player page. Clear `1236621193` plays on Basement TV.
+- Dailymotion: HLS metadata with `proxied = false` (its CDN returns 403 E005 to OkHttp/curl
+  WebView-style requests, but Direct plays on Chromecast).
+- TikTok: page cookies stored in `MemoryCookieJar`, `Cookie` header sent only to the media
+  host and forwarded by the proxy only to `cookieHost`. Instagram: mobile Safari UA, warmed
+  cookie session, captioned embed, `contextJSON` parsing. X: `api.fxtwitter.com` fallback.
+  Facebook: plugin MP4. Reddit: post JSON/HTML/embed fallbacks plus oEmbed title. Streamable:
+  normalizes doubled `https:https://` URLs. Twitch: clip, VOD, and live parsers.
+- `MainActivity`: `openUrl` checks `VideoLinkParser` before opening the stream picker;
+  `resolveVideoLink`/`cancelLinkResolve` added; `ResolveResult.Failed` shows
+  `status_link_unavailable` for YouTube, Reddit, and Vimeo `drm`, and falls back to `sniffPage`
+  for other supported sites. Strings `status_looking_up_video` and `status_link_unavailable`
+  added. `MediaCandidate.proxied` is set from `ResolvedMedia.proxied`.
+- Titles: `cleanTitle` now decodes common, numeric, and double-escaped HTML entities.
+- Tests: `VideoLinkParserTest` (10 tests) and `ProviderParsersTest` (17 tests) added.
+  `./gradlew testDebugUnitTest lintDebug assembleRelease` passes (142 unit tests total).
+
+**Verified on phone (S7 edge, release build) and Basement TV:**
+- YouTube `dQw4w9WgXcQ`, `M7FIvfx5J10`, and a Shorts link resolved HLS with real titles;
+  `dQw4w9WgXcQ` cast via proxy reached PLAYING and stopped cleanly; invalid id `00000000000`
+  showed the unavailable message.
+- Vimeo DRM-only `76979871` showed the unavailable message (`vimeo failed (drm)`). Clear
+  `1236621193` resolved HLS title `Ibuka, Justice` via the player page fallback and cast via
+  proxy reached PLAYING; stopped cleanly.
+- Dailymotion `x84sh87` resolved HLS and played Direct on Basement TV; embed-restricted
+  `x8epsb4` fell back to the sniffer and found 3 HLS streams.
+- TikTok `@scout2015/video/6718335390845095173` resolved and cast via proxy reached PLAYING
+  (`stream 206`, `cookie(len=226)`); stopped cleanly.
+- Resolved on phone (not cast): Twitch clip `ObliviousObservantDunlinRalpherZ`, Facebook
+  `FacebookDevelopers/videos/10152454700553553/`, Instagram `reel/DSr5y9pkem4` and
+  `p/DSr5y9pkem4`, X `NASA/status/2039473910987534599`, Streamable `moo`.
+- Reddit `r/aww/comments/1lfhblp/...`: all Reddit endpoints returned HTTP 403 from the test
+  network; app showed the unavailable message. Live Reddit resolution not verified.
+
+**Not verified:** Reddit live resolution/playback; casting Twitch, Facebook, Instagram, X,
+and Streamable to a TV (resolved on phone; some CDN URLs returned 206 from the host); Twitch
+live/VOD playback; Vimeo `35572051` (config 403, player page 401); multi-display, AirPlay,
+and DLNA casts of resolved links.
+
+**Docs/site:** README, USER_GUIDE, testpages README, `docs/index.html` (meta, JSON-LD,
+feature/HowTo copy, 11 FAQ items with visible == JSON-LD), `docs/llms.txt`, agents.md 3aa +
+module tags, todo.md Phase 27, history.md this entry.
+
 ## 2027-01-01 — Session 39: Videos source and auto-play video gallery
 
 **User request:** update so you can also share or open multiple videos from your device and

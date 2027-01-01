@@ -46,7 +46,10 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   Share or open a PDF, OpenDocument Impress (`.odp`), or PowerPoint (`.pptx`, `.ppsx`, `.pptm`)
   file to open the slides preview directly. Share or open an image to open the image preview;
   share several images at once to open the gallery directly. Share several videos at once to
-  open cast options for a video gallery; a single shared video opens its cast options.
+  open cast options for a video gallery; a single shared video opens its cast options. A
+  shared link from a supported video site (YouTube, Vimeo, Dailymotion, Twitch, TikTok,
+  Facebook, Instagram, X, Reddit, or Streamable) is looked up directly first; see **Video
+  link resolver** below.
 - **URL bar and file picker** — Paste a video page or stream URL in **Video**, an audio page or
   stream URL in **Audio**, a page link in **Web page**, pick a PDF, PowerPoint, or `.odp` file
   in **Slides / PDF**, pick one or more photos in **Images**, pick one or more videos in
@@ -61,6 +64,17 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   skips video streams. Auto-play targets `<video>` elements in Video, `<audio>` elements in
   Audio, and both for shared links. A direct link of the other kind is rejected with a hint
   to go back and pick the right source. Switch between Mobile and Desktop user agent per page.
+- **Video link resolver (10 sites)** — When you paste or share a public video page link from
+  YouTube, Vimeo, Dailymotion, Twitch, TikTok, Facebook, Instagram, X, Reddit, or Streamable,
+  the app asks the provider for a playable stream before it loads the hidden WebView. It picks
+  an HLS or muxed MP4 stream, uses the provider's page headers, and shows the real video title
+  when available. YouTube links (watch, `youtu.be`, Shorts, `/live/`, embed), Vimeo, and Reddit
+  do not fall back to the stream list when lookup fails; they show `This link did not give a
+  playable video. It may be private, age-restricted, or need a sign-in.` Vimeo DRM-only videos
+  show the same message. Other supported sites fall back to the stream sniffer if lookup fails.
+  Dailymotion links use **Direct** by default (its CDN rejects the phone proxy); TikTok uses
+  proxy headers and cookies from its page; some Vimeo videos fall back to the player page
+  config when the config endpoint refuses the request. Only public, non-DRM videos work.
 - **Local proxy** — Optionally routes each stream through an on-device HTTP proxy that injects
   the captured `Referer`, `Origin`, `User-Agent`, and `Cookie` headers, adds CORS headers, and
   rewrites HLS playlists so variants, keys, and segments keep working. Each stream has a
@@ -376,6 +390,17 @@ Use these tools only on networks and displays that you own or have permission to
 ## Known limitations
 
 - **DRM** protected streams (Widevine, FairPlay, PlayReady) cannot be cast.
+- **Video link resolver:** supports public video links from YouTube, Vimeo, Dailymotion,
+  Twitch, TikTok, Facebook, Instagram, X, Reddit, and Streamable. Private, paid,
+  age-restricted, sign-in-only, and DRM-protected videos are not supported, and provider
+  pages or APIs can change without notice. Verified playing on Basement TV (Chromecast):
+  YouTube HLS through the proxy, clear Vimeo HLS through the proxy, Dailymotion HLS with Direct,
+  and TikTok through the proxy with cookies. Twitch clips, Facebook, Instagram, X, and
+  Streamable resolved on the test phone (not cast to a TV in that check); live Twitch and VOD
+  playback were not verified. Reddit returned HTTP 403 from the test network, so live Reddit
+  resolution was not verified; a Reddit link that fails shows the unavailable message.
+  Dailymotion's embed-restricted test video fell back to the stream list and found HLS
+  streams.
 - **Logins:** the sign-in overlay uses an in-app WebView, so the site must work there (it
   usually does). Cookies are carried only for the stream's own host; a CDN on a different host
   that requires its own login cookie is not covered. WebView cookies persist between launches.
@@ -647,6 +672,7 @@ app/src/main/java/dev/casttoall/app/
   CastToAllApp.kt        Process-wide airkast client/player, proxy, cast manager
   MainActivity.kt        Wizard UI (source -> streams -> cast options/locations), ingress, sniffer, now-playing panel, logs
   sniffer/               Hidden WebView sniffer + MediaCandidate
+  resolver/              Shared video link parser, provider parsers, and resolver
   proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
   cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, VideoGalleryCastController, services
   pagecast/              PageCastController (slides, test/warning/blocked images), PageSnapshotGate, TestImage, WarningImage, BlockedImage

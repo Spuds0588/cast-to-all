@@ -263,6 +263,37 @@ kinds.
 6. HLS/DASH manifests count as video. Audio-only HLS (`audio-hls.html`) is not listed in
    **Audio**; use **Video** or a shared page link for it.
 
+## Shared video links (phone)
+
+No test server is needed; the phone needs internet access. Only cast to a display you may use.
+
+1. Share a public YouTube link as `text/plain` from adb:
+   `adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'https://youtu.be/M7FIvfx5J10'" -n dev.casttoall.app/.MainActivity`.
+   Expected: `Cast options` with the video title, `HLS · Direct link · via local proxy`, and
+   logs `Resolver: lookup YouTube`, `youtube client=ios_producer kind=HLS`, and
+   `youtube found HLS titleLen=...`. Select Basement TV, cast, and check
+   `Cast: castv2 Basement TV status=PLAYING`.
+2. Invalid YouTube link `https://www.youtube.com/watch?v=00000000000`: expected
+   `This link did not give a playable video. It may be private, age-restricted, or need a
+   sign-in.` No stream list appears; logs show `youtube failed (...)`.
+3. Vimeo: `https://vimeo.com/1236621193` resolves `Ibuka, Justice` and plays on Basement TV
+   through the proxy. DRM-only `https://vimeo.com/76979871` shows the unavailable message and
+   logs `vimeo failed (drm)`.
+4. Other sites resolve to `Cast options` with a title and logs `Resolver: lookup <Site>` plus
+   `found VIDEO` or `found HLS`:
+   - Dailymotion `https://www.dailymotion.com/video/x84sh87` — HLS, Direct by default; plays on
+     Basement TV.
+   - TikTok `https://www.tiktok.com/@scout2015/video/6718335390845095173` — Video via local
+     proxy; plays on Basement TV.
+   - Twitch clip `https://clips.twitch.tv/ObliviousObservantDunlinRalpherZ`, Facebook
+     `https://www.facebook.com/FacebookDevelopers/videos/10152454700553553/`, Instagram
+     `https://www.instagram.com/reel/DSr5y9pkem4/`, X
+     `https://x.com/NASA/status/2039473910987534599`, Streamable `https://streamable.com/moo`.
+   - Reddit: a video post resolves where Reddit allows JSON. When Reddit returns HTTP 403 (as
+     on the test network), the app shows the unavailable message and logs `reddit failed (http)`.
+5. Check that logs never contain the shared link or raw stream URLs; `Resolver` logs provider,
+   client/kind, title length, and failure reason only.
+
 ## Network check, test image & warning image (phone)
 
 No test server is needed. Use a phone and Chromecast on the same Wi-Fi (use only the

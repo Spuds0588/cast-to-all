@@ -117,6 +117,11 @@ import dev.casttoall.app.pagecast.PageImageMode
 import dev.casttoall.app.pagecast.PageSnapshotGate
 import dev.casttoall.app.pagecast.TestImage
 import dev.casttoall.app.pagecast.WarningImage
+import dev.casttoall.app.resolver.ResolveResult
+import dev.casttoall.app.resolver.VideoLink
+import dev.casttoall.app.resolver.VideoLinkParser
+import dev.casttoall.app.resolver.VideoLinkResolver
+import dev.casttoall.app.resolver.VideoSite
 import dev.casttoall.app.slides.PptxDeck
 import dev.casttoall.app.slides.PptxException
 import dev.casttoall.app.slides.PptxParser
@@ -215,6 +220,8 @@ class MainActivity : AppCompatActivity() {
     private var lastActives: List<ActiveCast> = emptyList()
     private var videoGalleryEndMessage: String? = null
     private var lastPageUrl: String? = null
+    private var linkResolveJob: Job? = null
+    private val linkResolver = VideoLinkResolver()
     private var slideSource = SlideSource.NONE
     private var docTitle: String? = null
     private var docLoadToken = 0
@@ -965,6 +972,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSourceStep() {
         wizardStep = WizardStep.SOURCE
+        cancelLinkResolve()
         stopNetworkCastPolling()
         stopCameraPreview()
         castTarget = null
@@ -987,6 +995,7 @@ class MainActivity : AppCompatActivity() {
         intent: MediaIntent = MediaIntent.ANY,
     ) {
         wizardStep = WizardStep.WEB
+        cancelLinkResolve()
         stopNetworkCastPolling()
         stopCameraPreview()
         sharedWeb = share
@@ -1079,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNetworkCheck() {
         wizardStep = WizardStep.NETWORK
+        cancelLinkResolve()
         stopCameraPreview()
         binding.titleText.setText(R.string.title_network)
         binding.sourcePanel.visibility = View.GONE
@@ -2156,6 +2166,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openUrl(url: String) {
         hideKeyboard()
+        cancelLinkResolve()
         val direct = MediaUrlMatcher.detect(url)
         if (direct != null) {
             if (!MediaUrlMatcher.matchesIntent(direct.kind, mediaIntent)) {
@@ -2174,6 +2185,70 @@ class MainActivity : AppCompatActivity() {
             showCastStep(CastTarget.Candidate(candidate), WizardStep.WEB)
             return
         }
+        val link = VideoLinkParser.parse(url)
+        if (link != null) {
+            resolveVideoLink(url, link)
+            return
+        }
+        sniffPage(url)
+    }
+
+    private fun cancelLinkResolve() {
+        linkResolveJob?.cancel()
+        linkResolveJob = null
+    }
+
+    /** Looks up a supported video page link, then opens Cast options or falls back to sniffing. */
+    private fun resolveVideoLink(url: String, link: VideoLink) {
+        candidates.clear()
+        renderCandidates()
+        updateWebEmptyText()
+        setStatus(getString(R.string.status_looking_up_video))
+        AppLog.i("Resolver", "lookup ${link.site.label}")
+        linkResolveJob = lifecycleScope.launch {
+            val result = linkResolver.resolve(link)
+            if (!isActive) return@launch
+            linkResolveJob = null
+            when (result) {
+                is ResolveResult.Found -> {
+                    val media = result.media
+                    if (!MediaUrlMatcher.matchesIntent(media.kind, mediaIntent)) {
+                        setStatus(getString(intentMismatchRes(mediaIntent)))
+                        return@launch
+                    }
+                    val candidate = MediaCandidate(
+                        id = media.url,
+                        title = media.title,
+                        url = media.url,
+                        mimeType = media.mimeType,
+                        kind = media.kind,
+                        headers = media.headers,
+                        pageUrl = null,
+                        proxied = media.proxied,
+                    )
+                    candidates.add(candidate)
+                    renderCandidates()
+                    showCastStep(
+                        CastTarget.Candidate(candidate),
+                        if (sharedWeb) null else WizardStep.WEB,
+                    )
+                }
+                is ResolveResult.Failed -> {
+                    if (link.site == VideoSite.YOUTUBE ||
+                        link.site == VideoSite.REDDIT ||
+                        (link.site == VideoSite.VIMEO && result.reason == "drm")
+                    ) {
+                        setStatus(getString(R.string.status_link_unavailable))
+                    } else {
+                        sniffPage(url)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Hidden WebView fallback for pages without a link resolver. */
+    private fun sniffPage(url: String) {
         lastPageUrl = url
         candidates.clear()
         renderCandidates()
