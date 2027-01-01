@@ -33,10 +33,20 @@ features/2-column FAQ on desktop, 1-column on mobile, all images loaded, no cons
 no horizontal overflow after the hero fix; all internal links/assets local OK; APK asset URL
 returns 200 (14,915,425 bytes).
 
-**Not verified:** live GitHub Pages URL and headers (publishing step next); search-engine
-indexing/AI answer inclusion (not immediate); browsers other than local Chromium; custom
-domain (none configured). Phone settings were not changed; app was force-stopped and no cast
-was started. `stay_on_while_plugged_in` read 3 before and after and was left unchanged.
+**Published / live verification:** pushed `main` commit `59059d8` and created the GitHub Pages
+site from `main` `/docs` at <https://spuds0588.github.io/cast-to-all/> (legacy build, HTTPS
+enforced); first build `built` for `59059d8`. Set the repository homepage to the same URL.
+Live checks: `/`, CSS, SVG/PNG icons, `og-image.png`, `screenshot-home.png`, `robots.txt`,
+`sitemap.xml`, `site.webmanifest` and `llms.txt` all return 200 with correct content types;
+HTTP redirects 301 to HTTPS; a missing path returns 404 with the custom styled page; live
+JSON-LD parses and FAQ text matches visible HTML (8 items); `SoftwareApplication`
+download/install/license/screenshot links return 200. Preview browser loaded the live URL with
+no console errors, no broken images and no horizontal overflow.
+
+**Not verified:** search-engine indexing/AI answer inclusion (not immediate); browsers other
+than local Chromium; custom domain (none configured). Phone settings were not changed; app
+was force-stopped and no cast was started. `stay_on_while_plugged_in` read 3 before and was
+left unchanged.
 
 ## 2026-12-31 — Session 34: Camera preview/layout, SMB playback, update banner, release v1
 
