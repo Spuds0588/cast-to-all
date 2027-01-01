@@ -4,6 +4,7 @@
     <item name="sourceAudioRow" type="id" />
     <item name="sourcePageRow" type="id" />
     <item name="sourceSlidesRow" type="id" />
+    <item name="sourceImagesRow" type="id" />
     <item name="sourceFileRow" type="id" />
     <item name="sourceScreenRow" type="id" />
     <item name="sourceCameraRow" type="id" />

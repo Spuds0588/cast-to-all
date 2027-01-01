@@ -139,18 +139,25 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
    `image channel removed id=... gen=N`, `session ended error=2161`, `page preview closed`;
    the overlay closes, the phone returns to portrait and the status reads "Page cast stopped.".
 
-### PDF and OpenOffice Impress slides (local files, Chromecast only)
+### PDF, PowerPoint and OpenOffice Impress slides (local files, Chromecast only)
 
-1. Put a test `.pdf` and `.odp` on the phone (for example `adb push test.pdf test.odp
-   /sdcard/Download/` and pull-to-refresh Downloads), or share/open one with a URI read grant.
-2. On the start screen tap **Slides / PDF** and pick the PDF (the picker is filtered to PDF
-   and OpenDocument presentation files). The landscape preview opens directly with the file
-   name as title, **Cancel** / **Cast**, and no Previous/Next buttons. Swipe left for the next
-   page and right for the previous one.
+1. Put test `.pdf`, `.odp`, and `.pptx` (or `.ppsx`/`.pptm`) files on the phone (for example
+   `adb push test.pdf test.odp deck.pptx /sdcard/Download/` and pull-to-refresh Downloads), or
+   share/open one with a URI read grant. PowerPoint files must be Office Open XML (`.ppt` is
+   not supported).
+2. On the start screen tap **Slides / PDF** and pick the file (the picker is filtered to PDF,
+   OpenDocument presentation and PowerPoint files; images are greyed out). The landscape
+   preview opens directly with the file name as title, **Cancel** / **Cast**, and no
+   Previous/Next buttons. Swipe left for the next page and right for the previous one.
    - PDF logs: `document chosen name=...`, `pdf preview open name=... pages=N`,
      `pdf page 1/N`; each swipe logs `pdf page X/N`.
    - ODP logs: `document chosen name=...`, `odp preview open name=...`, `odp read bytes=...`,
      `viewer odp slide 1/N`; each swipe logs `viewer odp slide X/N`.
+   - PowerPoint logs: `document chosen name=...`, `pptx preview open name=...`,
+     `pptx preview loaded slides=N`, `pptx slide 1/N`; each swipe logs `pptx slide X/N`.
+     Check title/subtitle placeholders, bullet levels, tables, pictures, solid/gradient
+     fills, theme colors and grouped shapes. Animations, transitions, charts, SmartArt,
+     embedded media and speaker notes are intentionally skipped.
 3. Tap **Cast**, pick a Chromecast (sheet title is the file name, e.g. `Cast "test.pdf"`).
    Logs: `slide cast requested`, `slide sent gen=1 bytes=...`, `image served ... gen=1`,
    `load accepted by receiver`, media status `state=5` -> `state=3`; swiping logs
@@ -161,8 +168,40 @@ Expected logs: `Sniffer: detected HLS ... cookie(len=N)`, `Proxy: upstream profi
 5. Adb share check on API 26 (direct VIEW with a read grant; plain `--eu EXTRA_STREAM` does
    not grant URI read under adb): `adb shell am start -f 0x1 -a android.intent.action.VIEW -d
    content://media/external/file/<id> -t application/pdf -n dev.casttoall.app/.MainActivity`
-   (use `-t application/vnd.oasis.opendocument.presentation` for an `.odp`). The slides
-   preview opens directly.
+   (use `-t application/vnd.oasis.opendocument.presentation` for an `.odp`, and
+   `-t application/vnd.openxmlformats-officedocument.presentationml.presentation` for a
+   `.pptx`). The slides preview opens directly.
+
+### Images and multi-image gallery (local files, Chromecast only)
+
+1. Put several test images on the phone (for example `adb push g1.png g2.jpg g3.png
+   /sdcard/Download/` and pull-to-refresh Downloads).
+2. On the start screen tap **Images** and pick one image. The landscape preview opens with the
+   file name as title, **Cancel** / **Cast**, and no Auto-play button. Logs:
+   `gallery preview open images=1`, `gallery image 1/1`.
+3. Tap **Back**, tap **Images** again, long-press one image to start selection, tap two or
+   more images, and tap **OPEN**. The preview title is `Gallery · N images` and the bar shows
+   **Auto-play off**, **Cancel**, and **Cast**. Logs:
+   `gallery preview open images=N`, `gallery image 1/N`.
+4. Swipe left and right in the preview: the next/previous image appears and wraps around;
+   logs show `gallery image X/N` for each change.
+5. Tap **Auto-play off**: the button becomes **Auto-play on** (white) and logs show
+   `gallery auto-play=on images=N`; every 5 seconds the next image appears and logs
+   `gallery image X/N`. A manual swipe while auto-play is on resets the 5-second timer. Send
+   the app to the background: auto-play pauses and resumes when you return. Tap **Auto-play
+   on** again to turn it off (`gallery auto-play=off images=N`).
+6. Tap **Cast** and pick a Chromecast: the preview bar hides, auto-play keeps sending each new
+   image, and swiping still works without the bar. Logs match the page cast image channel
+   (`slide cast requested`, `slide sent gen=1...`, `load accepted`; each new image sends a new
+   `slide sent gen=N`). Casting was not re-verified on TV in the gallery build; verify the
+   receiver image and the gen increments on a Chromecast.
+7. Tap **Back** to stop and close (`page cast stopped`, `page preview closed`).
+8. Adb checks: single image VIEW `adb shell am start -f 0x1 -a android.intent.action.VIEW -d
+   content://media/external/file/<id> -t image/png -n dev.casttoall.app/.MainActivity`, or
+   single-image SEND `-a android.intent.action.SEND -t image/png --eu
+   android.intent.extra.STREAM content://media/external/file/<id>`. A share sheet
+   `ACTION_SEND_MULTIPLE` with several `image/*` URIs opens the gallery directly. A failed
+   decode logs `gallery image decode failed index=X/N` and skips to the next image.
 
 ## Video and Audio source filters (phone)
 
@@ -348,7 +387,7 @@ start screen shows `No castable displays found on this network.` when no display
    `LAUNCH_ERROR SYSTEM_ERROR` right after another cast is retried automatically up to twice).
    Controls (pause/play/stop) apply to every active display; the panel shows `Playing on
    Basement TV · Chromecast` or `Paused on N displays`.
-3. **Web page** / **Slides / PDF**: tap **Cast** in the preview; the sheet is
+3. **Web page** / **Slides / PDF** / **Images**: tap **Cast** in the preview; the sheet is
    multi-select (`Tap one or more Chromecasts.`), rows show check marks, and the button reads
    `Cast to 1 display` / `Cast to N displays`. Only select **Basement TV**. Logs: `slide cast
    requested`, `slide sent gen=1`, CASTV2 connect/load, image served twice, status `PAUSED`;

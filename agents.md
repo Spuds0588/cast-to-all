@@ -1910,6 +1910,52 @@ network all/emergency rows, or `Choose a video` for plain text shares.
 - `testpages/README.md`, `branding/README.md`, `THIRD_PARTY_NOTICES.md` and the license remain
   unchanged in purpose.
 
+## 3y. PowerPoint Slides, Image Source & Gallery (Session 38, preview verified on phone)
+
+- User request: add Microsoft slides (PowerPoint) support, add images as a source file, and make
+  multiple shared images a gallery that can auto-play or be flipped through.
+- PowerPoint (built-in, no new dependency): `slides/PptxDeck.kt` parses `.pptx`/`.ppsx`/`.pptm`
+  (OOXML ZIP + DOM; `MAX_DECK_BYTES = 96 MB`) into `PptxDeck` with slides, placeholder lookup,
+  layout/master text styles, theme colors, fills, pictures, tables, lines and groups. Slide
+  order comes from `presentation.xml` and rels; layout/master backgrounds, placeholder geometry
+  and `p:lstStyle` text styles are inherited; theme color tint/shade modifiers are applied.
+  `slides/PptxRenderer.kt` renders a slide to a bitmap (`render(index, maxDim)`), caches images,
+  and uses `TextPaint`/`StaticLayout`; slides draw into the existing `pdfPageView` landscape
+  overlay with `SlideSource.PPTX`. Legacy binary `.ppt` is not supported. Animations,
+  transitions, charts, SmartArt, embedded media, speaker notes and theme fonts are skipped.
+- `PptxParserTest` covers a synthetic 3-slide deck (theme, inheritance, table, picture, group),
+  layout placeholder style + tint override, and rejects empty/non-zip/non-pptx files.
+- Images/gallery: new **Images** source card (`sourceImagesRow`, `ic_image`,
+  `OpenMultipleDocuments("image/*")`). `SlideSource.IMAGES` reuses the `pdfPageView` overlay and
+  the existing snapshot/image cast pipeline. Single image = file name title, no auto-play
+  control; 2+ images = `Gallery · N images` plus `pageCastAutoButton` ("Auto-play off/on") in
+  `pageCastBar`. `GALLERY_AUTO_MS = 5000L`; swipes flip with wrap (`showGalleryImage` modulo) and
+  reset the timer; `onPause` stops and `onResume` resumes auto-play; the button hides while
+  casting (`updateGalleryControls`); while casting, flips and auto-play send new slide gens.
+  Decode downsamples to `GALLERY_MAX_DIM = 1600` on the long side and applies EXIF rotation
+  (`applyExifOrientation`); a failed decode skips to the next image.
+- Ingress/manifest: PPTX/PPSX/PPTM document MIMEs added to `docPicker` (the PPTM macro MIME
+  `application/vnd.ms-powerpoint.presentation.macroEnabled.12` is in code/picker but was removed
+  from the manifest intent filters because lint `AppLinkUrlError` rejects the uppercase E in the
+  path; PPTX/PPSX are in the manifest filters). Image `SEND`, `SEND_MULTIPLE`, and `VIEW`
+  (content/file + `image/*`) filters were added; `handleIntent` handles single-image SEND/VIEW,
+  ACTION_SEND_MULTIPLE (all streams -> gallery), and PowerPoint documents. Strings added:
+  `source_images_*`, `image_label`, `gallery_title_count`, `gallery_auto_play_off/on`;
+  `source_slides_desc`, `status_unsupported_document`, and `status_page_cast_needs_chromecast`
+  were updated.
+- Verification on S7 edge (release build, same versionName 1.0.0): synthetic 5-slide
+  `python-pptx` deck previewed and swiped (subtitle layout style/tint fix included); picker
+  filter; single-image VIEW and SEND; 3-image picker gallery; swipe; Auto-play on advance after
+  5 s; button label/style; logs. A gallery cast attempt to Basement TV failed with network
+  unreachable (`ENETUNREACH` to the receiver), so PowerPoint/gallery casting on a TV and
+  ACTION_SEND_MULTIPLE from an external share sheet were not verified. Temporary phone test
+  files (`/sdcard/Download/deck.pptx`, `g1..g5`) were removed; the app was force-stopped.
+- Docs/site updated: README source table and quick start; USER_GUIDE sources, limitations, usage,
+  testing, roadmap, project layout; testpages README PowerPoint and gallery test steps;
+  `docs/index.html` meta, JSON-LD, 10 FAQ items (visible == JSON-LD), nine-card phone mock-up,
+  feature copy; `docs/llms.txt`; `docs/screenshot-home.png` refreshed; todo.md Phase 25;
+  history.md Session 38; this section.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,

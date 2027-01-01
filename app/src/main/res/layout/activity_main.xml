@@ -966,6 +966,15 @@
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/pageCastAutoButton"
+                style="@style/Widget.CastToAll.Button.Outlined.Small"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:text="@string/gallery_auto_play_off"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/pageCastCancelButton"
                 style="@style/Widget.CastToAll.Button.Outlined.Small"
                 android:layout_width="wrap_content"

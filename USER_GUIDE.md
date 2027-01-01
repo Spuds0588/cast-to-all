@@ -32,9 +32,10 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
 - **Three-step wizard** — Normal launch starts with a two-column grid of source cards, each
   with an icon, a short title, and one line of description: **Video** (find video on a page or
   link), **Audio** (find audio on a page or link), **Web page** (web page as slides,
-  Chromecast only), **Slides / PDF** (show a PDF or slides file), **Local file** (play a file
-  from this phone), **Share screen** (mirror the screen to a TV), **Camera** (stream camera and
-  microphone live), and **Check network** (find displays and send a test image). The top bar
+  Chromecast only), **Slides / PDF** (show a PDF, PowerPoint, or slides file), **Images**
+  (show photos as a gallery), **Local file** (play a file from this phone), **Share screen**
+  (mirror the screen to a TV), **Camera** (stream camera and microphone live), and **Check
+  network** (find displays and send a test image). The top bar
   shows the broadcast-tower logo. After you choose a source
   and what to cast, the app moves on to cast options and the list of cast locations. When you
   share a link or file to the app, the source step is skipped: a page link opens the stream
@@ -42,11 +43,13 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   direct media link or shared file goes straight to cast options and locations.
 - **Share sheet ingress** — Share a page link from Chrome, Firefox, Brave, or any app with a
   browser; Cast to All sniffs the page for streams. Share a local video or audio file directly.
-  Share or open a PDF or OpenDocument Impress (`.odp`) file to open the slides preview
-  directly.
+  Share or open a PDF, OpenDocument Impress (`.odp`), or PowerPoint (`.pptx`, `.ppsx`, `.pptm`)
+  file to open the slides preview directly. Share or open an image to open the image preview;
+  share several images at once to open the gallery directly.
 - **URL bar and file picker** — Paste a video page or stream URL in **Video**, an audio page or
-  stream URL in **Audio**, a page link in **Web page**, pick a PDF or `.odp` file in
-  **Slides / PDF**, or pick a local video/audio file in **Local file**.
+  stream URL in **Audio**, a page link in **Web page**, pick a PDF, PowerPoint, or `.odp` file
+  in **Slides / PDF**, pick one or more photos in **Images**, or pick a local video/audio file
+  in **Local file**.
 
 ### Video and audio streams
 
@@ -94,7 +97,7 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   Video/Audio URL bar: the app fills the share dialog and connects. Credentials stay out of
   logs and URLs.
 
-### Web pages and slides
+### Web pages, slides and images
 
 - **Cast a web page to the TV** — Choose **Web page**, paste the page link and tap the
   go arrow to open a landscape preview
@@ -106,13 +109,28 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
   cast and return to the portrait main screen. Real web pages work: the preview loads the page
   in the app's WebView, casts it as a 1280x720 image, and sends a new image when you scroll or
   change slides. Page cast is Chromecast-only; for AirPlay or DLNA use Share screen.
-- **PDF and OpenOffice Impress slides** — Choose **Slides / PDF** and pick a `.pdf` or `.odp`
-  file (or share/open one). It opens in the same landscape preview overlay, with **no
-  Previous/Next buttons**: swipe left for the next slide and right for the previous one. PDFs
-  are rendered on the phone with Android `PdfRenderer`; OpenOffice Impress decks are rendered
-  with the bundled [OpenDocument-Engine-Suite](https://github.com/Spuds0588/OpenDocument-Engine-Suite)
-  `odp-engine` (MIT). Tap **Cast** and pick one or more Chromecasts; each swipe sends a new slide image.
-  Chromecast only.
+- **PDF, PowerPoint and OpenOffice Impress slides** — Choose **Slides / PDF** and pick a
+  `.pdf`, `.pptx`, `.ppsx`, `.pptm`, or `.odp` file (or share/open one). It opens in the same
+  landscape preview overlay, with **no Previous/Next buttons**: swipe left for the next slide
+  and right for the previous one (it wraps around). PDFs are rendered on the phone with Android
+  `PdfRenderer`; OpenOffice Impress decks are rendered with the bundled
+  [OpenDocument-Engine-Suite](https://github.com/Spuds0588/OpenDocument-Engine-Suite)
+  `odp-engine` (MIT). PowerPoint decks are read and drawn on the phone by a built-in renderer
+  (no extra library) and support text, bullets, placeholders from the slide layout and master,
+  solid and gradient fills, theme colors and tints, pictures with common crops, tables, lines,
+  simple shapes and groups. Tap **Cast** and pick one or more Chromecasts; each swipe sends a
+  new slide image. Chromecast only. Legacy `.ppt` files are not supported.
+- **Images and gallery** — Choose **Images** and pick one or more photos (or share/open an
+  image, or share several images at once). The image opens in the same landscape preview
+  overlay, with **no Previous/Next buttons**: swipe left or right to flip through the list
+  (it wraps around). One image uses its file name as the title and has no auto-play control.
+  Several images show the title `Gallery · N images` and an **Auto-play off / Auto-play on**
+  button in the preview bar. Auto-play advances to the next image every 5 seconds, wraps
+  around, resets its timer on a manual swipe, pauses while the app is in the background and
+  resumes when you return; the button hides while casting, and auto-play keeps sending new
+  images. Images are decoded on the phone at up to 1600 px on the long side and rotated to
+  match EXIF orientation; an image that cannot be decoded is skipped. Tap **Cast** and pick
+  one or more Chromecasts; each flip sends a new image. Chromecast only.
 
 ### Live sources
 
@@ -177,9 +195,9 @@ This is the full reference for Cast to All v1.0.0. For the short product overvie
 ### Cast to several displays
 
 On **Cast options**, tap any number of Chromecast and DLNA displays (the list shows check marks
-and a **Cast to N displays** button), then cast one stream to all of them. **Web page** and
-**Slides / PDF** pickers also accept several Chromecasts, and **Camera** also accepts several
-displays. Displays are not kept in sync. **Share screen** and AirPlay stay single-display (tap
+and a **Cast to N displays** button), then cast one stream to all of them. **Web page**,
+**Slides / PDF**, and **Images** pickers also accept several Chromecasts, and **Camera** also
+accepts several displays. Displays are not kept in sync. **Share screen** and AirPlay stay single-display (tap
 one AirPlay receiver at a time). Chromecast casting connects directly to each display over
 CASTV2 (the Cast SDK is used only to discover routes), so several sessions can run at once.
 
@@ -248,16 +266,20 @@ tokens are shown only as `<token>`.
 ## Using the app
 
 1. Open the app normally and pick a source card: **Video**, **Audio**, **Web page**, **Slides
-   / PDF**, **Local file**, **Share screen**, **Camera**, or **Check network**. (Or share a video
-   page, local media file, PDF, or `.odp` file to Cast to All from another app: sharing a page
-   link skips straight to **Choose video or audio**, a direct media link or media file goes
-   straight to **Cast options**, and a PDF or `.odp` opens the slides preview.)
+   / PDF**, **Images**, **Local file**, **Share screen**, **Camera**, or **Check network**. (Or
+   share a video page, local media file, PDF, `.odp`, or PowerPoint file to Cast to All from
+   another app: sharing a page link skips straight to **Choose video or audio**, a direct media
+   link or media file goes straight to **Cast options**, a PDF, `.odp`, or PowerPoint file
+   opens the slides preview, a single image opens the image preview, and several shared images
+   open the gallery.)
 2. For **Video** or **Audio**, paste the page or stream link and tap the load button, then wait
    for the stream list to fill and tap the stream card you want. **Video** lists video files
    and HLS/DASH streams; **Audio** lists audio files only. For **Web page**, paste the
    page link and tap the go arrow; the page opens in a landscape preview. For **Slides /
-   PDF**, pick a `.pdf` or `.odp` file; the slides open in the landscape preview and you swipe
-   left or right to flip them. For **Local file**, pick the file in the file picker. For a
+   PDF**, pick a `.pdf`, `.pptx`, `.ppsx`, `.pptm`, or `.odp` file; the slides open in the
+   landscape preview and you swipe left or right to flip them. For **Images**, pick one or more
+   photos; swipe to flip through them, and use **Auto-play off / Auto-play on** for a
+   multi-image gallery. For **Local file**, pick the file in the file picker. For a
    network share, tap **Network share** under the Video/Audio URL bar, enter the server,
    share, and login, browse to the file, and tap it. For **Camera**, pick a camera and
    Horizontal or Vertical in the live preview, then tap **Choose displays**.
@@ -401,13 +423,29 @@ Use these tools only on networks and displays that you own or have permission to
   change loads a new PNG, so there can be a short gap between slides and there is no animation
   (use **Share screen** for animated content). The preview loads a web page in the app's
   WebView; a bare PDF link does not render there (Android WebView has no PDF viewer). To show
-  a local PDF or OpenOffice Impress deck, use **Slides / PDF** instead.
-- **PDF / OpenOffice Impress slides** — Chromecast only still images like page cast, with no
-  Previous/Next buttons (swipe left/right in the preview). PDF pages are rendered with Android
-  `PdfRenderer` at up to 1600 px. `.odp` files are rendered on the phone by the bundled
-  `odp-engine` library; its static renderer supports text, shapes and images and skips embedded
-  video/audio, OLE objects and charts. Web links to PDFs still need a web viewer inside
-  **Web page** (or share/open the file itself).
+  a local PDF, PowerPoint, or OpenOffice Impress deck, use **Slides / PDF** instead.
+- **Slides files (PDF, PowerPoint, OpenOffice Impress)** — Chromecast only still images like
+  page cast, with no Previous/Next buttons (swipe left/right in the preview). PDF pages are
+  rendered with Android `PdfRenderer` at up to 1600 px. `.odp` files are rendered on the phone
+  by the bundled `odp-engine` library; its static renderer supports text, shapes and images and
+  skips embedded video/audio, OLE objects and charts. PowerPoint `.pptx`, `.ppsx`, and `.pptm`
+  files are rendered by a built-in static renderer: text, bullets, layout/master placeholders
+  and their text styles, solid/gradient fills, theme colors (with tint and shade), pictures
+  with common crops, tables, lines, simple shapes and groups are drawn. Animations,
+  transitions, charts, SmartArt, embedded audio/video, speaker notes, and macros are skipped
+  or not run; theme font files are not loaded (system fonts are used), and complex effects or
+  uncommon shapes can differ from PowerPoint. The deck size limit is 96 MB. Legacy binary
+  `.ppt` files are not supported. Web links to PDFs still need a web viewer inside **Web page**
+  (or share/open the file itself). The preview and swipe behavior of the PowerPoint path were
+  checked on the test phone (Android 8); sending PowerPoint slides to a Chromecast uses the
+  same image channel as PDF/ODP slides and was not re-verified on a TV in the new build.
+- **Images and gallery** — Chromecast only still images, with no pinch zoom, pan, or transition
+  effects; formats depend on what Android can decode (for example JPEG, PNG, and WebP; animated
+  images show only a still frame). Each image is downsampled to at most 1600 px on its long side
+  and rotated by EXIF orientation before display. Auto-play uses a fixed 5-second interval, runs
+  only while the preview is in the foreground, and wraps around at the end. The preview, swipe,
+  auto-play and share-sheet behavior were checked on the test phone (Android 8); casting the
+  gallery to a TV was not re-verified in the new build.
 - **Screen share** streams the whole display (including system and app UI) over live HLS with a
   rolling window of 16 segments (2 s each, ~30 s) and a few seconds of startup latency. The
   stream starts in the phone's current orientation and follows rotation: when the phone display
@@ -555,8 +593,8 @@ python3 testpages/server.py          # http://127.0.0.1:8099/ (needs ffmpeg on f
 adb reverse tcp:8099 tcp:8099        # with the phone connected via USB
 ```
 
-See [testpages/README.md](testpages/README.md) for the page list, the login test steps, and
-the local SMB test-share steps.
+See [testpages/README.md](testpages/README.md) for the page list, the login test steps, the
+local SMB test-share steps, the PowerPoint slide test, and the image gallery test steps.
 The phone's proxy reaches the test server through the USB tunnel, so a Chromecast only needs
 to reach the phone on the LAN.
 
@@ -571,9 +609,9 @@ limitations); the `blob:` page is not castable and lists no streams.
 ## Roadmap
 
 - **Next ideas:** an off-screen renderer that does not need the phone to stay on the page.
-  Page casting (slides PNG), local PDF/ODP slides, multi-display casting, the warning image
-  (Session 20), live screen share and live camera share are done — see `todo.md`
-  (Phases 5, 7–9 and 17).
+  Page casting (slides PNG), local PDF/PowerPoint/ODP slides, the image gallery with auto-play,
+  multi-display casting, the warning image (Session 20), live screen share and live camera
+  share are done — see `todo.md` (Phases 5, 7–9, 17 and 25).
 
 ## Project layout
 
@@ -585,6 +623,7 @@ app/src/main/java/dev/casttoall/app/
   proxy/                 LocalHttpProxy, HlsPlaylistRewriter, HttpRange, live/image channels
   cast/                  CastManager, CastV2Client/Pool/Discovery/Codec, GoogleCastBackend (discovery only), AirPlayBackend, DlnaBackend, services
   pagecast/              PageCastController (slides, test/warning/blocked images), PageSnapshotGate, TestImage, WarningImage, BlockedImage
+  slides/                PptxDeck/PptxParser and PptxRenderer (built-in .pptx/.ppsx/.pptm rendering)
   screenshare/           ScreenShareController, ScreenShareService, MirrorRenderer (EGL)
   camera/                CameraShareController, CameraShareService, CameraPreview, CameraRenderer (EGL), CameraGeometry
   smb/                   SmbMediaManager (SMB2/3 browser, file registry, SmbUri parsing)

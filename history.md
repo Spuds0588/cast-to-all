@@ -3,6 +3,46 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 38: PowerPoint slides, images source and gallery
+
+**User request:** add Microsoft slides support; add support for images as a source file; if
+multiple images are shared at once, make it a gallery that can auto-play or be flipped through.
+
+**Changed:**
+- PowerPoint: new `slides/PptxDeck.kt` (parser/model for `.pptx`/`.ppsx`/`.pptm`; 96 MB limit)
+  and `slides/PptxRenderer.kt` (bitmap renderer, no new dependency); `PptxParserTest` added;
+  picker MIMEs, manifest SEND/VIEW filters, overlay preview/swipe in `MainActivity`, new
+  `SlideSource.PPTX`. Layout/master placeholder text styles (for example subtitle centering and
+  `buNone`) and theme color tint/shade are applied; legacy `.ppt` is unsupported.
+- Images: new **Images** source card and multi-select picker; `SlideSource.IMAGES` reuses the
+  landscape `pdfPageView` overlay and snapshot cast pipeline; single-image VIEW/SEND and
+  ACTION_SEND_MULTIPLE; single image titled by file name, multiple images titled
+  `Gallery · N images`; swipe with wrap; **Auto-play off/on** button in the preview bar (5 s
+  interval, resets on manual swipe, pauses in background, hidden while casting); 1600 px
+  downsample, EXIF rotation, and decode errors skip to the next image.
+- Strings/IDs/layout: `sourceImagesRow`, `pageCastAutoButton`, `source_images_*`, `image_label`,
+  `gallery_title_count`, `gallery_auto_play_off/on`; updated slides description and status text.
+- Docs/site: README, USER_GUIDE (sources, limitations, usage, testing, roadmap, layout),
+  testpages README (PowerPoint and gallery steps), `docs/index.html` (meta, JSON-LD, 10 FAQ
+  items, nine-card phone mock-up, feature copy), `docs/llms.txt`, `docs/screenshot-home.png`,
+  agents.md 3y, todo.md Phase 25, history.md this entry.
+
+**Checks:** `./gradlew testDebugUnitTest assembleDebug lintDebug assembleRelease` passes; the
+`docs/index.html` JSON-LD parses and FAQ/HowTo text matches the visible HTML; local page refs
+resolve; the signed release APK installed on the S7 edge.
+
+**Verified on phone (S7 edge, release build):** a synthetic 5-slide `python-pptx` deck rendered
+all 5 slides and swiped; the picker filter showed PowerPoint files and disabled images; a single
+image opened by VIEW and by SEND; a 3-image multi-select picker opened the gallery
+(`Gallery · 3 images`, Auto-play off button), swipe flipped, Auto-play on advanced after 5 s,
+and the button label/style changed; logs contained only names and counts.
+
+**Not verified:** casting PowerPoint slides or the gallery to a TV (cast attempt to Basement TV
+failed with network unreachable); ACTION_SEND_MULTIPLE from another app's share sheet;
+`.ppsx`/`.pptm` on device; AirPlay/DLNA (these sources are Chromecast only); rendering on other
+Android versions. Phone test files were removed and the app was stopped.
+
+
 ## 2027-01-01 — Session 37: README rewrite and user guide
 
 **User request:** rewrite the README to better sell the feature with less explanation, and

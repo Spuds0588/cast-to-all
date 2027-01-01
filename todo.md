@@ -371,6 +371,30 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 25 — PowerPoint slides, images source and gallery (done; TV cast not re-verified, Session 38)
+
+- [x] **Built-in PowerPoint rendering:** `PptxParser`/`PptxRenderer` for `.pptx`, `.ppsx`,
+      `.pptm` (ZIP + DOM, no new dependency): text/bullets, layout/master placeholders and
+      `lstStyle` inheritance, theme colors with tint/shade, solid/gradient fills, pictures with
+      crop, tables, lines, shapes, groups; `PptxParserTest` passes. Legacy `.ppt` not supported.
+- [x] **Slides / PDF picker and ingress:** PowerPoint MIMEs added to the picker, manifest
+      SEND/VIEW filters, share/VIEW handling; preview uses the existing landscape overlay; swipe
+      wraps around.
+- [x] **Images source:** new **Images** card and multi-select image picker; single-image
+      preview titled by file name; single-image SEND/VIEW and ACTION_SEND_MULTIPLE gallery
+      ingress.
+- [x] **Gallery:** `Gallery · N images` title, swipe/wrap, EXIF rotation and 1600 px downsample,
+      skip on decode failure; **Auto-play off/on** button (5 s interval, resets on swipe, pauses
+      in background, hidden while casting).
+- [x] **Device checks (S7 edge, release build):** synthetic 5-slide deck preview/swipe, picker
+      filter, single-image VIEW and SEND, 3-image picker gallery, swipe, auto-play on/off and
+      5 s advance, logs; phone test files removed.
+- [ ] **Not verified:** casting PowerPoint slides or the image gallery to a TV (cast attempt to
+      Basement TV failed with network unreachable); ACTION_SEND_MULTIPLE from another app's
+      share sheet; `.ppsx`/`.pptm` on device; AirPlay/DLNA (these sources are Chromecast only).
+- [x] **Docs:** README, USER_GUIDE, testpages README, `docs/index.html` (FAQ parity),
+      `docs/llms.txt`, `docs/screenshot-home.png`, agents.md 3y, todo.md, history.md.
+
 ## Phase 24 — README rewrite and user guide (done, Session 37)
 
 - [x] **README rewritten as a product page:** short pitch, "Why Cast to All" benefits, source

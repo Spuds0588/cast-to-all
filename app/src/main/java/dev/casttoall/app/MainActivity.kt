@@ -12,12 +12,15 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.ExifInterface
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -113,6 +116,10 @@ import dev.casttoall.app.pagecast.PageImageMode
 import dev.casttoall.app.pagecast.PageSnapshotGate
 import dev.casttoall.app.pagecast.TestImage
 import dev.casttoall.app.pagecast.WarningImage
+import dev.casttoall.app.slides.PptxDeck
+import dev.casttoall.app.slides.PptxException
+import dev.casttoall.app.slides.PptxParser
+import dev.casttoall.app.slides.PptxRenderer
 import dev.casttoall.app.sniffer.MediaCandidate
 import dev.casttoall.app.sniffer.SniffEvent
 import dev.casttoall.app.sniffer.SnifferEngine
@@ -169,7 +176,7 @@ class MainActivity : AppCompatActivity() {
 
     private enum class WebMode { STREAMS, PAGE }
 
-    private enum class SlideSource { NONE, WEB, PDF, ODP }
+    private enum class SlideSource { NONE, WEB, PDF, ODP, PPTX, IMAGES }
 
     private enum class NetworkImageKind(val logLabel: String) {
         TEST("test image"),
@@ -212,11 +219,18 @@ class MainActivity : AppCompatActivity() {
     private var pdfPfd: ParcelFileDescriptor? = null
     private var pdfPageCount = 0
     private var pdfPageIndex = -1
-    private var pdfBitmap: Bitmap? = null
+    private var slideBitmap: Bitmap? = null
     private var pdfTouchStartX = 0f
     private var pdfTouchStartY = 0f
     private var odpBytes: ByteArray? = null
     private var odpViewerReady = false
+    private var pptxDeck: PptxDeck? = null
+    private var pptxRenderer: PptxRenderer? = null
+    private var pptxPageCount = 0
+    private var pptxPageIndex = -1
+    private var galleryUris: List<Uri> = emptyList()
+    private var galleryIndex = -1
+    private var galleryAutoPlay = false
     private var pendingScreenDevice: CastDevice? = null
     private var pendingScreenTitle: String? = null
     private var pendingCameraDestinations: List<CastDestination> = emptyList()
@@ -279,6 +293,20 @@ class MainActivity : AppCompatActivity() {
 
     private val docPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) openDocumentPreview(uri)
+    }
+
+    private val imagePicker =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty()) openImageGallery(uris)
+        }
+
+    private val galleryAutoRunnable = object : Runnable {
+        override fun run() {
+            if (slideSource != SlideSource.IMAGES || !galleryAutoPlay || galleryUris.size <= 1) return
+            if (binding.pageCastOverlay.visibility != View.VISIBLE) return
+            showGalleryImage(galleryIndex + 1)
+            snapshotHandler.postDelayed(this, GALLERY_AUTO_MS)
+        }
     }
 
     private val notificationPermission =
@@ -467,10 +495,16 @@ class MainActivity : AppCompatActivity() {
             snapshotHandler.removeCallbacks(snapshotRunnable)
             snapshotHandler.postDelayed(snapshotRunnable, SLIDES_POLL_MS)
         }
+        if (slideSource == SlideSource.IMAGES && galleryAutoPlay &&
+            binding.pageCastOverlay.visibility == View.VISIBLE
+        ) {
+            scheduleGalleryAutoPlay()
+        }
     }
 
     override fun onPause() {
         pauseSlideCapture()
+        stopGalleryAutoPlay()
         binding.snifferWebView.onPause()
         super.onPause()
     }
@@ -512,7 +546,10 @@ class MainActivity : AppCompatActivity() {
         auditCards.clear()
         stopSlideCapture()
         docLoadToken++
-        if (::binding.isInitialized) closePdfRenderer()
+        if (::binding.isInitialized) {
+            resetDocumentState()
+            closePdfRenderer()
+        }
         if (app.pageCast.running.value) app.pageCast.stop()
         app.pageCast.onEnded = null
         app.screenShare.onEnded = null
@@ -613,8 +650,19 @@ class MainActivity : AppCompatActivity() {
         ) {
             setStatus("")
             runCatching {
-                docPicker.launch(arrayOf(PDF_MIME, ODP_MIME))
+                docPicker.launch(arrayOf(PDF_MIME, ODP_MIME, PPTX_MIME, PPSX_MIME, PPTM_MIME))
             }.onFailure { AppLog.w("Ingress", "slides picker failed: ${it.message}") }
+        }
+        addSourceRow(
+            R.id.sourceImagesRow,
+            R.string.source_images_title,
+            R.string.source_images_desc,
+            R.drawable.ic_image,
+        ) {
+            setStatus("")
+            runCatching {
+                imagePicker.launch(arrayOf("image/*"))
+            }.onFailure { AppLog.w("Ingress", "image picker failed: ${it.message}") }
         }
         addSourceRow(
             R.id.sourceFileRow,
@@ -776,8 +824,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.pageCastCastButton.setOnClickListener { startPageCastFlow() }
+        binding.pageCastAutoButton.setOnClickListener { toggleGalleryAutoPlay() }
         binding.pdfPageView.setOnTouchListener { _, event ->
-            if (slideSource != SlideSource.PDF) return@setOnTouchListener false
+            if (slideSource == SlideSource.NONE || slideSource == SlideSource.WEB ||
+                slideSource == SlideSource.ODP
+            ) {
+                return@setOnTouchListener false
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     pdfTouchStartX = event.x
@@ -788,7 +841,16 @@ class MainActivity : AppCompatActivity() {
                     val dx = event.x - pdfTouchStartX
                     val dy = event.y - pdfTouchStartY
                     if (abs(dx) > SWIPE_MIN_PX && abs(dx) > abs(dy) * 1.5f) {
-                        showPdfPage(pdfPageIndex + if (dx < 0f) 1 else -1)
+                        val step = if (dx < 0f) 1 else -1
+                        when (slideSource) {
+                            SlideSource.PDF -> showPdfPage(pdfPageIndex + step)
+                            SlideSource.PPTX -> showPptxSlide(pptxPageIndex + step)
+                            SlideSource.IMAGES -> {
+                                showGalleryImage(galleryIndex + step)
+                                scheduleGalleryAutoPlay()
+                            }
+                            else -> Unit
+                        }
                     }
                     true
                 }
@@ -1801,6 +1863,10 @@ class MainActivity : AppCompatActivity() {
             Intent.ACTION_SEND -> {
                 val type = intent.type.orEmpty().lowercase(Locale.US)
                 val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                if (stream != null && isImageShare(stream, type)) {
+                    openImageGallery(listOf(stream))
+                    return
+                }
                 if (stream != null && isDocumentShare(stream, type)) {
                     openDocumentPreview(stream)
                     return
@@ -1820,12 +1886,25 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val streams = IntentCompat.getParcelableArrayListExtra(
+                    intent,
+                    Intent.EXTRA_STREAM,
+                    Uri::class.java,
+                ).orEmpty().filterNotNull()
+                if (streams.isNotEmpty()) {
+                    openImageGallery(streams)
+                }
+            }
+
             Intent.ACTION_VIEW -> {
                 val uri = intent.data ?: return
                 val scheme = uri.scheme?.lowercase(Locale.US)
                 if (scheme == "content" || scheme == "file") {
                     val mime = intent.type.orEmpty().lowercase(Locale.US)
-                    if (isDocumentShare(uri, mime)) {
+                    if (isImageShare(uri, mime)) {
+                        openImageGallery(listOf(uri))
+                    } else if (isDocumentShare(uri, mime)) {
                         openDocumentPreview(uri)
                     } else {
                         openSharedLocalFile(uri, intent.type)
@@ -1889,13 +1968,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun isDocumentMime(mime: String?): Boolean {
         val value = mime.orEmpty().lowercase(Locale.US)
-        return value == PDF_MIME || value == ODP_MIME
+        return value == PDF_MIME || value == ODP_MIME || value in PPTX_MIMES
     }
 
     private fun looksLikeDocument(uri: Uri): Boolean {
         if (isDocumentMime(contentResolver.getType(uri))) return true
         val lower = displayName(uri).lowercase(Locale.US)
-        return lower.endsWith(".pdf") || lower.endsWith(".odp")
+        return lower.endsWith(".pdf") || lower.endsWith(".odp") || looksLikePptxName(lower)
+    }
+
+    private fun looksLikePptxName(lowerName: String): Boolean =
+        lowerName.endsWith(".pptx") || lowerName.endsWith(".ppsx") || lowerName.endsWith(".pptm")
+
+    private fun isImageShare(uri: Uri, mime: String?): Boolean {
+        val value = mime.orEmpty().lowercase(Locale.US)
+        if (value.startsWith("image/")) return true
+        val generic = value.isEmpty() || value == "*/*" || value == "application/octet-stream"
+        return generic && looksLikeImage(uri)
+    }
+
+    private fun looksLikeImage(uri: Uri): Boolean {
+        if (contentResolver.getType(uri).orEmpty().lowercase(Locale.US).startsWith("image/")) return true
+        val lower = displayName(uri).lowercase(Locale.US)
+        return IMAGE_EXTENSIONS.any { lower.endsWith(it) }
     }
 
     private fun isDocumentShare(uri: Uri, mime: String?): Boolean {
@@ -2537,6 +2632,70 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- slides (PDF/ODP) preview
 
+    private fun resetDocumentState() {
+        stopGalleryAutoPlay()
+        galleryUris = emptyList()
+        galleryIndex = -1
+        galleryAutoPlay = false
+        pptxDeck = null
+        pptxRenderer?.close()
+        pptxRenderer = null
+        pptxPageCount = 0
+        pptxPageIndex = -1
+        binding.pageCastAutoButton.visibility = View.GONE
+    }
+
+    private fun stopGalleryAutoPlay() {
+        snapshotHandler.removeCallbacks(galleryAutoRunnable)
+    }
+
+    private fun scheduleGalleryAutoPlay() {
+        snapshotHandler.removeCallbacks(galleryAutoRunnable)
+        if (!galleryAutoPlay || slideSource != SlideSource.IMAGES || galleryUris.size <= 1) return
+        if (binding.pageCastOverlay.visibility != View.VISIBLE) return
+        snapshotHandler.postDelayed(galleryAutoRunnable, GALLERY_AUTO_MS)
+    }
+
+    private fun toggleGalleryAutoPlay() {
+        if (slideSource != SlideSource.IMAGES || galleryUris.size <= 1) return
+        galleryAutoPlay = !galleryAutoPlay
+        updateGalleryControls(app.pageCast.running.value)
+        scheduleGalleryAutoPlay()
+        AppLog.i(
+            "PageCast",
+            "gallery auto-play=${if (galleryAutoPlay) "on" else "off"} images=${galleryUris.size}",
+        )
+    }
+
+    private fun updateGalleryControls(casting: Boolean) {
+        val show = slideSource == SlideSource.IMAGES && galleryUris.size > 1 && !casting
+        binding.pageCastAutoButton.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            binding.pageCastAutoButton.text = getString(
+                if (galleryAutoPlay) R.string.gallery_auto_play_on else R.string.gallery_auto_play_off,
+            )
+            styleToggle(binding.pageCastAutoButton, galleryAutoPlay)
+        }
+    }
+
+    private fun setSlideBitmap(bitmap: Bitmap?) {
+        val old = slideBitmap
+        slideBitmap = bitmap
+        if (bitmap == null) {
+            binding.pdfPageView.setImageDrawable(null)
+        } else {
+            binding.pdfPageView.setImageBitmap(bitmap)
+        }
+        if (old != null && old !== bitmap) old.recycle()
+    }
+
+    private fun stopActivePreviewCast() {
+        if (app.pageCast.running.value) {
+            app.pageCast.stop()
+            app.castManager.stop()
+        }
+    }
+
     private fun openDocumentPreview(uri: Uri) {
         runCatching {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -2548,6 +2707,7 @@ class MainActivity : AppCompatActivity() {
         when {
             mime == PDF_MIME || lowerName.endsWith(".pdf") -> openPdfPreview(uri, name)
             mime == ODP_MIME || lowerName.endsWith(".odp") -> openOdpPreview(uri, name)
+            mime in PPTX_MIMES || looksLikePptxName(lowerName) -> openPptxPreview(uri, name)
             else -> setStatus(getString(R.string.status_unsupported_document))
         }
     }
@@ -2585,7 +2745,9 @@ class MainActivity : AppCompatActivity() {
             setStatus(getString(R.string.status_could_not_open_file))
             return
         }
+        stopActivePreviewCast()
         closePdfRenderer()
+        resetDocumentState()
         docLoadToken++
         odpBytes = null
         odpViewerReady = false
@@ -2625,11 +2787,8 @@ class MainActivity : AppCompatActivity() {
             val bitmap = createBitmap(width, height)
             bitmap.eraseColor(Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            val old = pdfBitmap
-            pdfBitmap = bitmap
-            binding.pdfPageView.setImageBitmap(bitmap)
-            old?.recycle()
             pdfPageIndex = target
+            setSlideBitmap(bitmap)
             AppLog.i("PageCast", "pdf page ${target + 1}/$pdfPageCount")
         } catch (e: Exception) {
             AppLog.w("PageCast", "pdf render failed: ${e.message}")
@@ -2645,14 +2804,212 @@ class MainActivity : AppCompatActivity() {
         pdfPfd = null
         pdfPageCount = 0
         pdfPageIndex = -1
-        binding.pdfPageView.setImageDrawable(null)
-        val bitmap = pdfBitmap
-        pdfBitmap = null
-        bitmap?.recycle()
+        setSlideBitmap(null)
+    }
+
+    private fun openPptxPreview(uri: Uri, name: String) {
+        stopActivePreviewCast()
+        closePdfRenderer()
+        resetDocumentState()
+        docLoadToken++
+        val token = docLoadToken
+        docTitle = name.trim().ifEmpty { getString(R.string.slides_label) }
+        slideSource = SlideSource.PPTX
+        binding.pdfPageView.visibility = View.VISIBLE
+        binding.pageWebView.visibility = View.GONE
+        binding.pageCastTitle.text = docTitle
+        prepareSlideOverlay()
+        AppLog.i("PageCast", "pptx preview open name=${docTitle.orEmpty().take(80)}")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = readDocumentBytes(uri, PptxParser.MAX_DECK_BYTES)
+                        ?: throw PptxException("file too large")
+                    PptxParser.parse(bytes)
+                }
+            }
+            if (token != docLoadToken || slideSource != SlideSource.PPTX) return@launch
+            val deck = result.getOrNull()
+            if (deck == null || deck.slides.isEmpty()) {
+                val error = result.exceptionOrNull()
+                AppLog.w(
+                    "PageCast",
+                    "pptx open failed " + (error?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "no slides"),
+                )
+                setStatus(getString(R.string.status_could_not_open_file))
+                teardownPageCastPreview()
+                return@launch
+            }
+            pptxDeck = deck
+            pptxRenderer = PptxRenderer(deck)
+            pptxPageCount = deck.slides.size
+            pptxPageIndex = -1
+            AppLog.i("PageCast", "pptx preview loaded slides=${deck.slides.size}")
+            showPptxSlide(0)
+        }
+    }
+
+    private fun showPptxSlide(index: Int) {
+        val renderer = pptxRenderer ?: return
+        val count = pptxPageCount
+        if (count <= 0) return
+        val target = ((index % count) + count) % count
+        if (target == pptxPageIndex) return
+        pptxPageIndex = target
+        val token = docLoadToken
+        lifecycleScope.launch {
+            val bitmap = withContext(Dispatchers.Default) {
+                runCatching { renderer.render(target, PDF_RENDER_MAX_DIM) }.getOrNull()
+            }
+            if (token != docLoadToken || slideSource != SlideSource.PPTX ||
+                pptxRenderer !== renderer || pptxPageIndex != target
+            ) {
+                bitmap?.recycle()
+                return@launch
+            }
+            if (bitmap == null) {
+                AppLog.w("PageCast", "pptx slide render failed index=${target + 1}/$count")
+                return@launch
+            }
+            setSlideBitmap(bitmap)
+            AppLog.i("PageCast", "pptx slide ${target + 1}/$count")
+        }
+    }
+
+    private fun openImageGallery(uris: List<Uri>) {
+        val images = uris.distinct()
+        if (images.isEmpty()) return
+        stopActivePreviewCast()
+        for (uri in images) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        closePdfRenderer()
+        resetDocumentState()
+        docLoadToken++
+        galleryUris = images
+        galleryIndex = -1
+        galleryAutoPlay = false
+        slideSource = SlideSource.IMAGES
+        docTitle = if (images.size == 1) {
+            displayName(images.first()).trim().ifEmpty { getString(R.string.image_label) }
+        } else {
+            getString(R.string.gallery_title_count, images.size)
+        }
+        binding.pdfPageView.visibility = View.VISIBLE
+        binding.pageWebView.visibility = View.GONE
+        binding.pageCastTitle.text = docTitle
+        prepareSlideOverlay()
+        AppLog.i("PageCast", "gallery preview open images=${images.size}")
+        showGalleryImage(0)
+    }
+
+    private fun showGalleryImage(index: Int, attempt: Int = 0) {
+        val count = galleryUris.size
+        if (count <= 0) return
+        val target = ((index % count) + count) % count
+        galleryIndex = target
+        val token = docLoadToken
+        val uri = galleryUris[target]
+        lifecycleScope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching { decodeGalleryImage(uri) }.getOrNull()
+            }
+            if (token != docLoadToken || slideSource != SlideSource.IMAGES || galleryIndex != target) {
+                bitmap?.recycle()
+                return@launch
+            }
+            if (bitmap == null) {
+                AppLog.w("PageCast", "gallery image decode failed index=${target + 1}/$count")
+                if (attempt + 1 < count) {
+                    showGalleryImage(target + 1, attempt + 1)
+                } else if (slideBitmap == null) {
+                    setStatus(getString(R.string.status_could_not_open_file))
+                    teardownPageCastPreview()
+                }
+                return@launch
+            }
+            setSlideBitmap(bitmap)
+            AppLog.i("PageCast", "gallery image ${target + 1}/$count")
+        }
+    }
+
+    private fun decodeGalleryImage(uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0) return null
+        var sample = 1
+        while (maxOf(width, height) / sample > GALLERY_MAX_DIM) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: return null
+        val orientation = runCatching {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        return applyExifOrientation(decoded, orientation)
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> {
+                matrix.setRotate(180f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.setRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.setRotate(-90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
+            else -> return bitmap
+        }
+        return runCatching {
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (rotated !== bitmap) bitmap.recycle()
+            rotated
+        }.getOrDefault(bitmap)
+    }
+
+    private fun readDocumentBytes(uri: Uri, maxBytes: Long): ByteArray? {
+        val input = contentResolver.openInputStream(uri) ?: return null
+        input.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            var total = 0L
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
     }
 
     private fun openOdpPreview(uri: Uri, name: String) {
+        stopActivePreviewCast()
         closePdfRenderer()
+        resetDocumentState()
         docLoadToken++
         val token = docLoadToken
         odpBytes = null
@@ -2724,6 +3081,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         closePdfRenderer()
+        resetDocumentState()
         docLoadToken++
         slideSource = SlideSource.WEB
         docTitle = null
@@ -2778,7 +3136,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val source = slideSource
-        val mediaTitle = if (source == SlideSource.PDF || source == SlideSource.ODP) {
+        val mediaTitle = if (source == SlideSource.PDF || source == SlideSource.ODP ||
+            source == SlideSource.PPTX || source == SlideSource.IMAGES
+        ) {
             docTitle ?: getString(R.string.slides_label)
         } else {
             val url = signInTargetUrl()
@@ -2865,6 +3225,7 @@ class MainActivity : AppCompatActivity() {
         docTitle = null
         odpBytes = null
         odpViewerReady = false
+        resetDocumentState()
         closePdfRenderer()
         binding.pdfPageView.visibility = View.GONE
         binding.pageWebView.visibility = View.VISIBLE
@@ -2891,6 +3252,7 @@ class MainActivity : AppCompatActivity() {
         binding.pageCastBar.visibility = if (casting) View.GONE else View.VISIBLE
         binding.pageCastCastButton.visibility = if (casting) View.GONE else View.VISIBLE
         binding.pageCastCancelButton.text = getString(if (casting) R.string.action_stop else R.string.action_cancel)
+        updateGalleryControls(casting)
         binding.root.removeCallbacks(rehideBarsRunnable)
         if (casting) {
             setPageCastSystemBarsHidden(true)
@@ -4182,8 +4544,15 @@ class MainActivity : AppCompatActivity() {
         private const val SWIPE_MIN_PX = 60f
         private const val PDF_RENDER_MAX_DIM = 1600
         private const val ODP_CHUNK_BYTES = 192 * 1024
+        private const val GALLERY_AUTO_MS = 5000L
+        private const val GALLERY_MAX_DIM = 1600
         private const val PDF_MIME = "application/pdf"
         private const val ODP_MIME = "application/vnd.oasis.opendocument.presentation"
+        private const val PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        private const val PPSX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.slideshow"
+        private const val PPTM_MIME = "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
+        private val PPTX_MIMES = setOf(PPTX_MIME, PPSX_MIME, PPTM_MIME)
+        private val IMAGE_EXTENSIONS = setOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
         private const val ODP_VIEWER_URL = "file:///android_asset/odp_viewer.html"
         private const val VIEWER_LOG_PREFIX = "[CastToAll]"
         private const val GITHUB_URL = "https://github.com/Spuds0588/cast-to-all"
