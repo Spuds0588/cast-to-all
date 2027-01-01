@@ -12,5 +12,5 @@ The Cast to All logo is the broadcast tower icon **`broadcast-tower-solid`** by
 with a white fill on the black theme: `res/drawable/ic_logo.xml` (top bar and test image),
 `ic_launcher_foreground.xml` (adaptive launcher foreground) and `ic_launcher_legacy.xml` /
 `ic_launcher_round_legacy.xml` (legacy icons). The app's main scroll view ends with a white
-**Source on GitHub** link instead of a credit line; the attribution is kept in `README.md` and
-`THIRD_PARTY_NOTICES.md`.
+**Source on GitHub** link instead of a credit line; the attribution is kept in `README.md`,
+`USER_GUIDE.md` and `THIRD_PARTY_NOTICES.md`.

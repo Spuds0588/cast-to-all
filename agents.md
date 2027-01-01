@@ -1897,6 +1897,19 @@ network all/emergency rows, or `Choose a video` for plain text shares.
   return 200; preview at desktop (1440 px) and mobile (390 px) has no horizontal overflow or
   console errors; the missing-page path returns 404.
 
+## 3x. README and User Guide (Session 37)
+
+- `README.md` is the short product page: pitch, why-use bullets, source table, three-step quick
+  start, requirements, download links, guide link, short credits/license. Do not add feature
+  detail or limitation detail back into it.
+- `USER_GUIDE.md` is the full reference manual moved out of the old README: detailed sources,
+  casting/playback, Check network reference, usage steps, known limitations, build from source,
+  synthetic test pages, roadmap, project layout, third-party components, license.
+- Keep both files within the verified claims in 3h–3s and update both when behavior changes.
+  `docs/index.html` and `docs/llms.txt` link to `USER_GUIDE.md`.
+- `testpages/README.md`, `branding/README.md`, `THIRD_PARTY_NOTICES.md` and the license remain
+  unchanged in purpose.
+
 ## 4. Logging & Diagnostics Rules
 
 - All logs go through `AppLog` (`util/AppLog.kt`): Logcat + 500-line in-memory ring buffer,

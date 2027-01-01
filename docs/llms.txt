@@ -46,6 +46,7 @@
 - [Release v1.0.0](https://github.com/Spuds0588/cast-to-all/releases/tag/v1.0.0)
 - [APK download](https://github.com/Spuds0588/cast-to-all/releases/download/v1.0.0/cast-to-all-v1.0.0.apk)
 - [README](https://github.com/Spuds0588/cast-to-all/blob/main/README.md)
+- [User guide and reference manual](https://github.com/Spuds0588/cast-to-all/blob/main/USER_GUIDE.md)
 - [FAQ](https://spuds0588.github.io/cast-to-all/#faq)
 
 ## Who it is for

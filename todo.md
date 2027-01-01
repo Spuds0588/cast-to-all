@@ -371,6 +371,19 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 24 — README rewrite and user guide (done, Session 37)
+
+- [x] **README rewritten as a product page:** short pitch, "Why Cast to All" benefits, source
+      table, three-step quick start, requirements, download/release links, guide link, project
+      status note, short credits/license; detailed feature lists, usage steps and limitations
+      removed.
+- [x] **`USER_GUIDE.md` added:** full user guide and reference manual (sources, casting and
+      playback, Check network reference, usage steps, known limitations, build from source,
+      synthetic test pages, roadmap, project layout, third-party components, license), moved
+      from the old README with links updated.
+- [x] **Links:** `docs/index.html` CTA and footer link the user guide; `docs/llms.txt` lists it;
+      `branding/README.md` attribution line names `USER_GUIDE.md`; agents.md section 3x added.
+
 ## Phase 23 — GitHub Pages home page (done, Session 35)
 
 - [x] **Static site:** `docs/index.html`, `docs/styles.css`, `docs/404.html`, `docs/.nojekyll`;

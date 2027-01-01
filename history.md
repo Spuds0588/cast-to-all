@@ -3,6 +3,35 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 37: README rewrite and user guide
+
+**User request:** rewrite the README to better sell the feature with less explanation, and
+move all the detail to a user guide or reference manual markdown file in the repo.
+
+**Changed:**
+- `README.md` rewritten as a short product page: one-line pitch, opening paragraph, download /
+  home page / guide links, eight "Why Cast to All" benefits, eight-row source table, three-step
+  quick start, requirements, download section, short project status note, documentation index,
+  credits and license.
+- `USER_GUIDE.md` created as the full user guide and reference manual with a table of contents;
+  it holds the detail moved from the old README (start screen/share sheet, stream sniffer,
+  local proxy, sign-in, audio casting, local files, SMB shares, web page cast, slides/PDF,
+  screen share, camera preview, Check network and display audit, casting/playback, update
+  banner, logo/credit, usage steps, Check network steps, all known limitations, build from
+  source, testing with synthetic test pages, roadmap, project layout, third-party components,
+  license).
+- `docs/index.html` CTA and footer, and `docs/llms.txt` links, now point to `USER_GUIDE.md`.
+- `branding/README.md` attribution line names `USER_GUIDE.md` as well. `agents.md` section 3x
+  and `todo.md` Phase 24 record the split.
+
+**Checks:** markdown links and anchors resolve; old README detail is present in
+`USER_GUIDE.md`; README word count cut from 6,843 to 732 (guide keeps 6,898 words of detail);
+local home page and `llms.txt` contain the user-guide link; no duplicate IDs; no app code
+changed.
+
+**Not verified:** GitHub rendering of the new guide on the web (local file checks only).
+
+
 ## 2027-01-01 — Session 36: Home page Check network power tools
 
 **User request:** mention all the power-user features in Check network on the home page.
