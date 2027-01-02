@@ -2157,8 +2157,10 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
     multi-select button text, then deselected it before casting.
 - **GitHub:** repo `Spuds0588/cast-to-all` (public, MIT), `gh` CLI is logged in as `Spuds0588`
   (HTTPS). Git identity: Corey Burns <corey.t.burns@gmail.com>. Releases use tags like
-  `v1.0.0` with an APK asset (`cast-to-all-v1.0.0.apk`); the in-app update checker reads
-  `/releases/latest`. GitHub Pages serves `docs/` on `main` at
+  `v1.1.0` with an APK asset (`cast-to-all-v1.1.0.apk`); the in-app update checker reads
+  `/releases/latest`. Latest release: `v1.1.0` (`versionName` 1.1.0, `versionCode` 2,
+  14,992,973 bytes, published 2027-01-02); previous: `v1.0.0` (`cast-to-all-v1.0.0.apk`).
+  GitHub Pages serves `docs/` on `main` at
   `https://spuds0588.github.io/cast-to-all/`; the repo homepage points there. Do not push, force-push, or rewrite history without the user's request;
   never commit `local.properties`, `keystore.properties`, keystores, build output,
   `testpages/media/`, or the local planning notes file

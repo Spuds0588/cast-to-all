@@ -371,6 +371,23 @@
 - [ ] Not supported yet: presenting a local or bare PDF file — the preview is an Android WebView,
       which does not render PDFs; slide decks / PDFs must be shown by a web page (web viewer).
 
+## Phase 28 — Release v1.1.0 (done, Session 42)
+
+- [x] **Version bump:** `versionName` 1.1.0, `versionCode` 2; signed release APK 15.0 MB
+      (14,992,973 bytes, same release cert as v1.0.0, SHA-256 `e20c9feb...`).
+- [x] **Docs/site:** README, USER_GUIDE, `docs/index.html` (JSON-LD version/date/size/URLs,
+      hero and CTA), `docs/llms.txt`, `docs/sitemap.xml` lastmod updated to v1.1.0.
+- [x] **Checks:** `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease` passes
+      (143 unit tests, 0 failures; lint 0 errors).
+- [x] **Device:** published v1.1.0 APK installed as an upgrade over v1.0.0 on the S7 edge;
+      `versionName=1.1.0`, `versionCode=2`, home screen shown, no update banner.
+- [x] **Release:** commit `e5b5af6` pushed to `main`; tag `v1.1.0`; GitHub release
+      `Cast to All v1.1.0` with asset `cast-to-all-v1.1.0.apk`; `/releases/latest` returns
+      `v1.1.0`; asset SHA-256 matches local APK; release page, asset URL, and home page
+      return 200.
+- [ ] **Not verified:** in-app update banner on an older installed build against the v1.1.0
+      release (12 h check throttle not reset; version compare/parser covered by unit tests).
+
 ## Phase 27 — Shared video link resolver: YouTube and 9 more providers (done; Reddit blocked on test network, Session 41)
 
 - [x] **Link parser:** `resolver/VideoLinkParser.kt` recognizes public video links for YouTube

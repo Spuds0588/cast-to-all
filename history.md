@@ -3,6 +3,38 @@
 > One entry per work session: what changed, what broke, what was found, what's unverified.
 > Add new entries at the top.
 
+## 2027-01-01 — Session 42: Release v1.1.0
+
+**User request:** "great make an updated release and push it out"
+
+**Changed:**
+- Version bump: `versionName` `1.1.0`, `versionCode` 2 (`app/build.gradle.kts`).
+- Release docs/site updated to v1.1.0 with 15.0 MB size, 2027-01-02 date, and new
+  download/release URLs: README, USER_GUIDE (header and build section), `docs/index.html`
+  (JSON-LD `softwareVersion`, `datePublished`, `fileSize`, `downloadUrl`, `installUrl`,
+  hero and CTA download links and facts), `docs/llms.txt`, `docs/sitemap.xml` lastmod.
+- Release notes list shared video links (10 sites and Facebook share links), PowerPoint
+  slides, Images source and gallery, and auto-play video gallery since v1.0.0.
+
+**Verified:**
+- `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease` passes; 143 unit
+  tests, 0 failures; lint 0 errors.
+- Release APK 14,992,973 bytes (15.0 MB), signed with APK Signature Scheme v2 cert
+  `CN=Cast to All, OU=Release, O=Cast to All, C=US`; cert SHA-256 matches v1.0.0
+  (`e20c9feb...`), so it installs as an update.
+- Downgraded the S7 edge test phone to the published v1.0.0 APK, installed the published
+  v1.1.0 APK over it, and launched it: `versionName=1.1.0`, `versionCode=2`, home screen
+  `Pick a source.` shown, no update banner (already on latest).
+- GitHub release `Cast to All v1.1.0` (tag `v1.1.0`, commit `e5b5af6`) with asset
+  `cast-to-all-v1.1.0.apk`; `/releases/latest` returns tag `v1.1.0` and the asset URL; the
+  downloaded asset SHA-256 matches the local release APK; release page, asset URL and home
+  page return HTTP 200; home page shows v1.1.0 and 15.0 MB.
+- Test phone app force-stopped; `/sdcard/window.xml` and temp files removed.
+
+**Not verified:** in-app update banner on an older installed version against the v1.1.0
+release (the 12 h check throttle was not reset; unit tests cover the version compare and
+parser, and the release API returns v1.1.0); AirPlay/DLNA real-receiver playback.
+
 ## 2027-01-01 — Session 41: Cast untested resolved links on Basement TV; Facebook share links
 
 **User request:** "favebook video is a constant one. use the basement TV to test the videos
