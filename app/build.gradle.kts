@@ -20,8 +20,8 @@ android {
         applicationId = "dev.casttoall.app"
         minSdk = 24 // Cast SDK 23.0.0 requires API 24+ (spec said 23; raised to satisfy the pinned Cast SDK)
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     signingConfigs {

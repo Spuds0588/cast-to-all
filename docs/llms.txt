@@ -5,7 +5,7 @@
 ## Quick facts
 
 - Platform: Android 7.0 (API 24) or newer
-- Version: 1.0.0 (first public release, 2026-12-31)
+- Version: 1.1.0 (2027-01-02)
 - License: MIT
 - Price: Free, no ads, no accounts, no analytics
 - Cast protocols: Google Cast (Chromecast, Google TV), AirPlay 2, DLNA/UPnP (including Sonos speakers)
@@ -63,8 +63,8 @@
 
 - [Home page](https://spuds0588.github.io/cast-to-all/)
 - [Source code](https://github.com/Spuds0588/cast-to-all)
-- [Release v1.0.0](https://github.com/Spuds0588/cast-to-all/releases/tag/v1.0.0)
-- [APK download](https://github.com/Spuds0588/cast-to-all/releases/download/v1.0.0/cast-to-all-v1.0.0.apk)
+- [Release v1.1.0](https://github.com/Spuds0588/cast-to-all/releases/tag/v1.1.0)
+- [APK download](https://github.com/Spuds0588/cast-to-all/releases/download/v1.1.0/cast-to-all-v1.1.0.apk)
 - [README](https://github.com/Spuds0588/cast-to-all/blob/main/README.md)
 - [User guide and reference manual](https://github.com/Spuds0588/cast-to-all/blob/main/USER_GUIDE.md)
 - [FAQ](https://spuds0588.github.io/cast-to-all/#faq)

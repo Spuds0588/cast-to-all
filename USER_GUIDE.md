@@ -1,6 +1,6 @@
 # Cast to All — user guide and reference manual
 
-This is the full reference for Cast to All v1.0.0. For the short product overview, see
+This is the full reference for Cast to All v1.1.0. For the short product overview, see
 [README.md](README.md).
 
 **Home page:** <https://spuds0588.github.io/cast-to-all/> (source in [`docs/`](docs/)).
@@ -625,13 +625,13 @@ export ANDROID_HOME=/path/to/android-sdk
 ```
 
 The app uses AGP 9.3.1 with Kotlin 2.4.21 (see `agents.md` for why the Kotlin plugin is applied
-instead of AGP's built-in Kotlin). App version 1.0.0 (versionCode 1) is the first public
-release.
+instead of AGP's built-in Kotlin). App version 1.1.0 (versionCode 2) is the current public
+release; 1.0.0 (versionCode 1) was the first public release.
 
 Release signing reads a gitignored `keystore.properties` in the project root with `storeFile`,
 `storePassword`, `keyAlias`, and `keyPassword`. Keep this file and the keystore out of git.
 Without the file, `assembleRelease` falls back to the debug signing key for local testing.
-The GitHub release asset is named `cast-to-all-v1.0.0.apk` and attaches to tag `v1.0.0`.
+The GitHub release asset is named `cast-to-all-v1.1.0.apk` and attaches to tag `v1.1.0`.
 
 ## Testing with synthetic test pages
 

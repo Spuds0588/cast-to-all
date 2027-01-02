@@ -6,7 +6,7 @@ Cast video, audio, web pages, slides, photo and video galleries, your screen, li
 network files from Android to **Chromecast**, **AirPlay 2**, and **DLNA** displays. No app on
 the TV. No account. No ads.
 
-[Download v1.0.0 APK](https://github.com/Spuds0588/cast-to-all/releases/download/v1.0.0/cast-to-all-v1.0.0.apk)
+[Download v1.1.0 APK](https://github.com/Spuds0588/cast-to-all/releases/download/v1.1.0/cast-to-all-v1.1.0.apk)
 · [Home page](https://spuds0588.github.io/cast-to-all/)
 · [User guide and reference manual](USER_GUIDE.md)
 
@@ -68,12 +68,13 @@ You can also share a link or file to Cast to All from Chrome, Firefox, Brave, or
 
 ## Download
 
-- **Release:** [Cast to All v1.0.0](https://github.com/Spuds0588/cast-to-all/releases/tag/v1.0.0)
-  (signed APK, 14.9 MB)
+- **Release:** [Cast to All v1.1.0](https://github.com/Spuds0588/cast-to-all/releases/tag/v1.1.0)
+  (signed APK, 15.0 MB)
 - **Source:** clone this repository or download the ZIP. Build steps are in the
   [user guide](USER_GUIDE.md#build-from-source).
 
-Cast to All is at version 1.0.0. Its first release is verified on Chromecast hardware.
+Cast to All is at version 1.1.0. Version 1.1.0 adds shared video links, PowerPoint slides,
+image galleries, and auto-play video galleries, and is verified on Chromecast hardware.
 AirPlay and DLNA paths are implemented but were not tested on real receivers. Full test notes
 are in the [user guide](USER_GUIDE.md#known-limitations).
 
